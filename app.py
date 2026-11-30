@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.85"
+VERSAO = "4.86"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4136,10 +4136,18 @@ def reclassificar_eventos(eventos, para, motivo, qtd_parcial=None, comentario=No
             partes.append(f"falha: \"{comentario}\"")
         return f"Inspeção: {fmt_qtd(q)} peça(s) reclassificada(s) ({', '.join(partes)})"
 
+    if qtd_parcial is not None and len(eventos) == 1 and abs(qtd_parcial - (eventos[0]["quantidade"] or 0)) < 0.0001:
+        qtd_parcial = None  # v4.86: a quantidade inteira do evento = reclassificar o evento todo
     if qtd_parcial is not None:  # parcial: um único evento, dividido
         e = eventos[0]
-        if len(eventos) != 1 or qtd_parcial <= 0 or qtd_parcial >= (e["quantidade"] or 0):
-            return 0, 0, "Reclassificação parcial: marque um único evento e informe uma quantidade menor que a dele."
+        total = e["quantidade"] or 0
+        if len(eventos) != 1:
+            return 0, 0, "Só parte da quantidade: marque um único evento (o evento é dividido em dois)."
+        if qtd_parcial <= 0 or abs(qtd_parcial - round(qtd_parcial)) > 0.0001:
+            return 0, 0, "Só parte da quantidade: informe um número inteiro de peças, maior que zero."
+        if qtd_parcial > total:
+            return 0, 0, (f"Só parte da quantidade: {fmt_qtd(qtd_parcial)} é mais do que as {fmt_qtd(total)} peça(s) do evento. "
+                          f"Informe até {fmt_qtd(total)} — o que sobrar mantém a classificação original.")
         cat, com = alvo(e)
         if cat == e["categoria"] and com == e["comentario"]:
             return 0, 0, "Nada muda: o evento já está nessa categoria e com essa falha."

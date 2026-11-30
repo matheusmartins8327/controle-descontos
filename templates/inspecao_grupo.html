@@ -115,7 +115,7 @@
     <strong><span id="n-sel">0</span> evento(s) marcado(s)</strong> <small>(<span id="q-sel">0</span> peça(s))</small>
     <label>Categoria<select name="para"><option value="">— manter —</option>{% for c in ['A','B','C','D'] %}<option>{{ c }}</option>{% endfor %}</select></label>
     <label class="cresce">Falha encontrada <small>(vazio = manter)</small><input name="comentario" list="falhas-conhecidas" placeholder="Ex.: ACABAMENTO / AFIAÇÃO"></label>
-    <label>Só parte da quantidade<input name="quantidade" inputmode="decimal" placeholder="vazio = tudo" title="Só com um evento marcado: divide o evento"></label>
+    <label>Só parte da quantidade<input name="quantidade" inputmode="numeric" placeholder="vazio = tudo" title="Só com um evento marcado: essa quantidade recebe a nova categoria/falha e o restante mantém a classificação original"></label>
     <label class="cresce">Motivo *<input name="motivo" placeholder="Ex.: erro interno de classificação"></label>
     <datalist id="falhas-conhecidas">{% for t in falhas_conhecidas %}<option value="{{ t }}">{% endfor %}</datalist>
     <button class="btn primario">Reclassificar</button>
@@ -183,11 +183,32 @@
   if (mv) mv.addEventListener('click', () => { evs().forEach(c => { if (c.closest('tr').offsetParent !== null) c.checked = true; }); atualizar(); });
   const lp = document.getElementById('limpar-sel');
   if (lp) lp.addEventListener('click', () => { evs().forEach(c => c.checked = false); document.querySelectorAll('.sel-grupo-def').forEach(c => c.checked = false); atualizar(); });
+  // v4.86: "Só parte da quantidade" — um único evento, número inteiro, no máximo a quantidade dele
+  const qtdParcial = () => document.querySelector('#form-reclass input[name=quantidade]');
+  const dicaParcial = () => {
+    const inp = qtdParcial(); if (!inp) return;
+    const sel = evs().filter(c => c.checked);
+    inp.placeholder = sel.length === 1 ? 'vazio = tudo · máx. ' + parseFloat(sel[0].dataset.q || 0).toLocaleString('pt-BR') : 'vazio = tudo';
+  };
+  document.addEventListener('change', e => { if (e.target.classList && e.target.classList.contains('sel-ev')) dicaParcial(); });
+  const validarParcial = ev => {
+    const inp = qtdParcial(); if (!inp || !inp.value.trim()) return true;
+    const sel = evs().filter(c => c.checked);
+    const q = parseFloat(inp.value.replace(/\./g, '').replace(',', '.')), max = sel.length ? parseFloat(sel[0].dataset.q || 0) : 0;
+    let erro = '';
+    if (sel.length !== 1) erro = 'Só parte da quantidade: marque um único evento.';
+    else if (!(q > 0) || Math.abs(q - Math.round(q)) > 1e-9) erro = 'Só parte da quantidade: informe um número inteiro de peças, maior que zero.';
+    else if (q > max) erro = 'Só parte da quantidade: ' + q + ' é mais do que as ' + max + ' peça(s) do evento. Informe até ' + max + '.';
+    if (erro) { ev.preventDefault(); alert(erro); inp.focus(); return false; }
+    if (q < max && !confirm('Reclassificar ' + q + ' de ' + max + ' peça(s) do evento? As outras ' + (max - q) + ' mantêm a classificação original.')) { ev.preventDefault(); return false; }
+    return 'parcial';
+  };
   const f = document.getElementById('form-reclass');
   if (f) f.addEventListener('submit', ev => {
     const n = evs().filter(c => c.checked).length;
     if (!n) { ev.preventDefault(); alert('Marque os eventos a reclassificar.'); return; }
-    if (!confirm('Reclassificar ' + n + ' evento(s)?')) ev.preventDefault();
+    const parcial = validarParcial(ev); if (!parcial) return;
+    if (parcial !== 'parcial' && !confirm('Reclassificar ' + n + ' evento(s)?')) ev.preventDefault();
   });
 })();
 </script>
