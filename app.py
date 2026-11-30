@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.83"
+VERSAO = "4.84"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1379,6 +1379,20 @@ def data_envio_desconto(r, d):
     return (x or d["data_relatorio"] or "")[:10] or None
 
 
+def tipo_pendencia(acao):
+    """v4.84: tipo da pendência (para o filtro em lista da aba Pendências): o texto sem os detalhes variáveis
+    (datas, valores, campos que faltam). Ex.: "Coleta: falta Data da HAWB" -> "Coleta: completar a etapa"."""
+    t = acao.strip()
+    if t.startswith("Aguardando inspeção"):
+        return t
+    if t.startswith("Informar a cotação do pagamento"):
+        return "Informar a cotação do pagamento"
+    t = re.split(r":| \(| ·", t, maxsplit=1)[0].strip()
+    if t in TITULO_ETAPA.values():
+        return f"{t}: completar a etapa"
+    return t
+
+
 def listar_pendencias(invoices, perfil=None):
     """Pendências de todos os setores (todos veem tudo); as do setor do usuário vêm primeiro.
     Ver não dá permissão de preencher: cada tela continua restrita ao seu setor."""
@@ -1388,7 +1402,7 @@ def listar_pendencias(invoices, perfil=None):
 
     def add(r, acao, quem, data=None, valor=None, alerta=False, atencao=False):
         # alerta = vencido/atrasado (vermelho); atencao = vence em até 7 dias ou problema a corrigir (amarelo)
-        pend.append({"r": r, "acao": acao, "quem": quem, "data": data, "valor": valor, "alerta": alerta,
+        pend.append({"r": r, "acao": acao, "tipo": tipo_pendencia(acao), "quem": quem, "data": data, "valor": valor, "alerta": alerta,
                      "atencao": atencao and not alerta})
 
     lim_7 = somar_dias(hoje(), 7)

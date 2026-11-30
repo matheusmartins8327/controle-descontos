@@ -18,7 +18,7 @@
   <h2>Pendências <span class="cont">{{ pendencias|length }}</span></h2>
   <div class="rolagem">
   <table class="tabela-filtro" data-rotulo="pendências">
-    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="texto">O que fazer</th><th data-filtro="lista">Setor</th><th data-filtro="texto" data-tipo="data">Data</th><th class="num" data-filtro="lista" data-tipo="numero">Valor</th><th data-filtro="nenhum"></th></tr></thead>
+    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="lista">O que fazer</th><th data-filtro="lista">Setor</th><th data-filtro="texto" data-tipo="data">Data</th><th class="num" data-filtro="lista" data-tipo="numero">Valor</th><th data-filtro="nenhum"></th></tr></thead>
     {% for grupo, titulo in [(minhas, 'Minhas pendências · ' ~ SETORES.get(g.usuario.perfil, '')), (outras, 'Pendências de outros setores' if minhas or g.usuario.perfil in SETORES else 'Pendências dos setores')] if grupo %}
     <tbody class="grupo-pend {{ 'outras' if grupo is sameas outras }}">
       <tr class="titulo-grupo"><th colspan="7">{{ titulo }} <span class="cont">{{ grupo|length }}</span></th></tr>
@@ -26,7 +26,7 @@
       <tr class="{{ 'linha-alerta' if p.alerta }}{{ 'linha-atencao' if p.atencao }}">
         <td>{{ p.r.fornecedor }}</td>
         <td>{{ p.r.numero }}</td>
-        <td>{{ p.acao }}</td>
+        <td data-filtro="{{ p.tipo }}">{{ p.acao }}</td>
         <td><small>{{ SETORES[p.quem] }}</small></td>
         <td data-ordem="{{ p.data or '' }}">{{ p.data|data if p.data else '—' }}</td>
         <td class="num" data-ordem="{{ p.valor if p.valor is not none else '' }}" data-filtro="{{ p.r.moeda if p.valor is not none else '—' }}">{{ p.valor|moeda(p.r.moeda) if p.valor is not none else '—' }}</td>

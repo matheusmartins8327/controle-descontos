@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.83)
+# Controle de Invoices e Descontos (v4.84)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -146,6 +146,8 @@ v4.83: **conferência dos vínculos da inspeção**: eventos ligados a um invoic
 de entrada, nem pelo número) voltam a ser um invoice "Excel" separado. Roda uma vez ao abrir Inspeções depois da atualização,
 a cada importação, ao salvar o invoice ou a NF, e pelo botão "Conferir vínculo com o invoice" na tela de eventos (Engenharia).
 Invoices com relatório já enviado não mudam.
+v4.84: na aba Pendências, o filtro "O que fazer" é uma lista com o tipo de pendência (ex.: "Coleta: completar a etapa",
+"Pagar invoice", "Desconto aguardando aprovação do fornecedor"), sem os detalhes variáveis de cada linha.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
