@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.86"
+VERSAO = "4.87"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4055,7 +4055,7 @@ def ajustes_atuais(invoice_id):
     return {k: v for k, v in atuais.items() if v["pct_c"] is not None or v["pct_d"] is not None}
 
 
-def calcular_desconto_inspecao(r):
+def calcular_desconto_inspecao(r, original=False):
     """Cálculo do desconto do invoice a partir dos eventos (categoria final) e dos itens do invoice (preço FOB)."""
     from collections import Counter
     db = get_db()
@@ -4070,7 +4070,10 @@ def calcular_desconto_inspecao(r):
             it["qtd_invoice"] += x["quantidade"] or 0
     qtd = {}
     descr = {}
-    for e in db.execute("SELECT produto, descricao, categoria, quantidade FROM inspecao_eventos WHERE invoice_id = ?", (r["id"],)):
+    # v4.87: original=True calcula com a categoria do MEGA (antes das reclassificações), para medir o desconto reduzido
+    coluna = "COALESCE(categoria_original, categoria)" if original else "categoria"
+    for e in db.execute(f"SELECT produto, descricao, {coluna} AS categoria, quantidade FROM inspecao_eventos WHERE invoice_id = ?",
+                        (r["id"],)):
         k = str(e["produto"] or "").strip().upper()
         qtd.setdefault(k, Counter())[e["categoria"]] += e["quantidade"] or 0
         descr.setdefault(k, e["descricao"])
@@ -5586,6 +5589,135 @@ def relatorio_descontos(fmt=None):
                           for k in "ABCD"]}
     return render_template("rel_descontos.html", x=x, cartoes=cartoes, de=de, ate=ate, periodo=periodo, forn=forn,
                            fornecedores=fornecedores, qual_js=qual_js, rimp=rimp, aba="descontos")
+
+
+# ---------------------------------------------------------------------------
+# v4.87: acompanhamento das reclassificações da inspeção e do desconto reduzido por elas
+# ---------------------------------------------------------------------------
+def dados_reclassificacoes(de, ate, fornecedor_id=None):
+    """Reclassificações feitas no período (data da reclassificação) e o efeito no desconto.
+    Por invoice, o valor é exato: desconto calculado com as categorias originais do MEGA × com as categorias finais
+    (inclui reclassificações feitas antes, até na planilha). Por reclassificação, o valor é estimado com o preço FOB e os %
+    de C e D do item no cálculo atual: (% da categoria antiga − % da nova) × peças × preço."""
+    from collections import defaultdict
+    db = get_db()
+    sql = ("SELECT x.*, u.nome AS usuario, i.numero, i.moeda, f.nome AS fornecedor, i.fornecedor_id FROM inspecao_reclass x"
+           " LEFT JOIN usuarios u ON u.id = x.criado_por LEFT JOIN invoices i ON i.id = x.invoice_id"
+           " LEFT JOIN fornecedores f ON f.id = i.fornecedor_id"
+           " WHERE substr(x.criado_em, 1, 10) BETWEEN ? AND ?")
+    params = [de, ate]
+    if fornecedor_id:
+        sql += " AND i.fornecedor_id = ?"
+        params.append(fornecedor_id)
+    linhas = [dict(x) for x in db.execute(sql + " ORDER BY x.criado_em DESC, x.id DESC", params)]
+    invoices, calc = {}, {}
+    for iid in {x["invoice_id"] for x in linhas if x["invoice_id"]}:
+        inv = db.execute(SQL_INVOICE + " WHERE i.id = ?", (iid,)).fetchone()
+        if inv is None or inv["cancelado_em"]:
+            continue
+        r = calcular(inv)
+        atual, orig = calcular_desconto_inspecao(r), calcular_desconto_inspecao(r, original=True)
+        calc[iid] = {l["chave"]: l for l in atual["linhas"]}
+        pecas = sum(x["quantidade"] or 0 for x in linhas if x["invoice_id"] == iid and x["de"] != x["para"])
+        invoices[iid] = {"id": iid, "fornecedor": r["fornecedor"], "invoice": r["numero"], "moeda": r["moeda"],
+                         "original": orig["total"], "atual": atual["total"], "reduzido": round(orig["total"] - atual["total"], 2),
+                         "pecas": pecas, "reclass": sum(1 for x in linhas if x["invoice_id"] == iid),
+                         "situacao": SITUACAO_DESCONTO_CURTA.get(r["desconto"]["status"]) if r["desconto"] else
+                         ("Sem desconto" if r["tem_desconto"] == 0 else "Relatório pendente")}
+    for x in linhas:
+        x["valor"] = None
+        x["moeda"] = x["moeda"] or ""
+        l = calc.get(x["invoice_id"], {}).get(str(x["produto"] or "").strip().upper())
+        if l and l["preco"] is not None and x["de"] in ("A", "B", "C", "D") and x["para"] in ("A", "B", "C", "D"):
+            p_ = {"A": 0, "B": 0, "C": l["pct_c"], "D": l["pct_d"]}
+            x["valor"] = round((p_[x["de"]] - p_[x["para"]]) / 100 * (x["quantidade"] or 0) * l["preco"], 2)
+        x["mudou_categoria"] = bool(x["de"] and x["para"] and x["de"] != x["para"])
+        x["fornecedor"] = x["fornecedor"] or fornecedor_sistema(
+            (db.execute("SELECT fornecedor_excel FROM inspecao_eventos WHERE grupo = ? LIMIT 1", (x["grupo"],)).fetchone()
+             or {"fornecedor_excel": None})["fornecedor_excel"]) or "—"
+        x["invoice"] = x["numero"] or (x["grupo"][4:] if x["grupo"].startswith("xls:") else x["grupo"])
+    moedas = sorted({v["moeda"] for v in invoices.values()}, key=lambda m: (m != "USD", m))
+    resumo = {m: {"reduzido": round(sum(v["reduzido"] for v in invoices.values() if v["moeda"] == m), 2),
+                  "original": round(sum(v["original"] for v in invoices.values() if v["moeda"] == m), 2)} for m in moedas}
+    por_mes, por_forn, por_motivo = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float)), defaultdict(float)
+    for x in linhas:
+        if x["valor"]:
+            por_mes[x["moeda"]][x["criado_em"][:7]] += x["valor"]
+            por_forn[x["moeda"]][x["fornecedor"]] += x["valor"]
+        if x["mudou_categoria"]:
+            por_motivo[(x["motivo"] or "").strip()[:60] or "—"] += x["quantidade"] or 0
+    graf_mes = {m: [(rimp.mes_ano(k + "-01"), round(v, 2)) for k, v in sorted(d.items())] for m, d in por_mes.items()}
+    graf_forn = {m: sorted(((k, round(v, 2)) for k, v in d.items()), key=lambda t: -t[1])[:12] for m, d in por_forn.items()}
+    graf_motivo = sorted(((k, round(v)) for k, v in por_motivo.items()), key=lambda t: -t[1])[:10]
+    return {"linhas": linhas, "invoices": sorted(invoices.values(), key=lambda v: -v["reduzido"]), "moedas": moedas,
+            "resumo": resumo, "graf_mes": graf_mes, "graf_forn": graf_forn, "graf_motivo": graf_motivo,
+            "pecas": sum(x["quantidade"] or 0 for x in linhas if x["mudou_categoria"]),
+            "so_falha": sum(1 for x in linhas if not x["mudou_categoria"])}
+
+
+def _cartoes_reclass(x):
+    def por_moeda(dic, fmt):
+        return " · ".join(fmt(m, v) for m, v in dic.items()) or "—"
+    return [
+        ("Reclassificações", str(len(x["linhas"])), "neutro",
+         f"{x['so_falha']} só corrigiram a falha" if x["so_falha"] else ""),
+        ("Peças que mudaram de categoria", rimp.num(x["pecas"], 0), "neutro", ""),
+        ("Desconto reduzido", por_moeda({m: v["reduzido"] for m, v in x["resumo"].items()}, lambda m, v: fmt_moeda(v, m)),
+         "amarelo" if any(v["reduzido"] > TOLERANCIA for v in x["resumo"].values()) else "neutro",
+         "desconto pelas categorias do MEGA − desconto atual"),
+        ("% do desconto original", por_moeda({m: (v["reduzido"] / v["original"] if v["original"] else None)
+                                               for m, v in x["resumo"].items()},
+                                              lambda m, v: ("—" if v is None else rimp.num(v * 100, 1, "%"))
+                                              + (f" ({m})" if len(x["resumo"]) > 1 else "")),
+         "neutro", "quanto do desconto deixou de ser cobrado"),
+        ("Invoices afetados", str(len(x["invoices"])), "neutro", ""),
+    ]
+
+
+@app.route("/relatorios/reclassificacoes")
+@app.route("/relatorios/reclassificacoes.<fmt>")
+@login_obrigatorio
+def relatorio_reclassificacoes(fmt=None):
+    de, ate = _periodo_descontos()
+    if not request.args.get("de"):  # padrão: últimos 12 meses
+        h = date.fromisoformat(hoje())
+        de, ate = (h.replace(day=1) - timedelta(days=330)).replace(day=1).isoformat(), h.isoformat()
+    forn = request.args.get("fornecedor", type=int)
+    x = dados_reclassificacoes(de, ate, forn)
+    cartoes = _cartoes_reclass(x)
+    periodo = _txt_periodo(de, ate)
+    nome = f"reclassificacoes-{de}-a-{ate}"
+    cab_inv = ["Fornecedor", "Invoice", "Moeda", "Desconto pelas categorias do MEGA", "Desconto atual", "Reduzido", "% reduzido",
+               "Peças reclassificadas", "Situação do desconto"]
+    lin_inv = [[v["fornecedor"], v["invoice"], v["moeda"], v["original"], v["atual"], v["reduzido"],
+                round(v["reduzido"] / v["original"] * 100, 1) if v["original"] else "—", v["pecas"], v["situacao"]]
+               for v in x["invoices"]]
+    cab_det = ["Data", "Fornecedor", "Invoice", "Produto", "De", "Para", "Peças", "Falha antes", "Falha depois", "Motivo", "Por",
+               "Valor estimado"]
+    lin_det = [[rimp.dma(l["criado_em"]), l["fornecedor"], l["invoice"], l["produto"], l["de"], l["para"], l["quantidade"],
+                l["comentario"], l["comentario_novo"] or "", l["motivo"], l["usuario"] or "",
+                l["valor"] if l["valor"] is not None else "—"] for l in x["linhas"]]
+    if fmt == "xlsx":
+        abas = [{"nome": "Por invoice", "titulo": f"Reclassificações · {periodo}", "cab": cab_inv, "linhas": lin_inv},
+                {"nome": "Reclassificações", "cab": cab_det, "linhas": lin_det}]
+        return _baixar(exp_imp.xlsx(abas), nome + ".xlsx", XLSX_MIME)
+    if fmt == "pdf":
+        if not _pdf_disponivel():
+            return redirect(url_for("relatorio_reclassificacoes", de=de, ate=ate, fornecedor=forn))
+        pdf = exp_imp.Pdf("Reclassificações da inspeção", periodo, paisagem=True)
+        pdf.cartoes(cartoes, 5)
+        graf = [(f"Desconto reduzido por mês ({m}, estimado)", s_, "n", False) for m, s_ in x["graf_mes"].items()]
+        graf += [(f"Desconto reduzido por fornecedor ({m}, estimado)", s_, "n", False) for m, s_ in x["graf_forn"].items()]
+        graf.append(("Peças reclassificadas por motivo", x["graf_motivo"], "n", False))
+        pdf.graficos_lado_a_lado(graf)
+        pdf.h2("Por invoice")
+        pdf.tabela(cab_inv, lin_inv, [12, 10, 5, 10, 9, 9, 6, 7, 12], vazio="Nenhuma reclassificação no período.")
+        pdf.h2("Reclassificações")
+        pdf.tabela(cab_det, lin_det, [6, 9, 9, 7, 3, 3, 4, 12, 10, 14, 8, 7], vazio="Nenhuma reclassificação no período.")
+        return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
+    fornecedores = get_db().execute("SELECT id, nome FROM fornecedores ORDER BY nome").fetchall()
+    return render_template("rel_reclassificacoes.html", x=x, cartoes=cartoes, de=de, ate=ate, periodo=periodo, forn=forn,
+                           fornecedores=fornecedores, rimp=rimp, aba="reclassificacoes")
 
 
 FILTROS_SEMANAL = {"a_entregar": "A entregar", "entregues": "Entregues", "todos": "Todos"}

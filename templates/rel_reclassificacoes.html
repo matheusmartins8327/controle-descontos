@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Reclassificações{% endblock %}
+{% block conteudo %}
+{% include "_rel_abas.html" %}
+<form class="barra-acoes" method="get" action="{{ url_for('relatorio_reclassificacoes') }}">
+  <label>De<input type="date" name="de" value="{{ de }}" required></label>
+  <label>Até<input type="date" name="ate" value="{{ ate }}" required></label>
+  <label>Fornecedor<select name="fornecedor"><option value="">Todos</option>{% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if forn == f.id }}>{{ f.nome }}</option>{% endfor %}</select></label>
+  <button class="btn primario">Gerar relatório</button>
+  <span class="espaco"></span>
+  <a class="btn" href="{{ url_for('relatorio_reclassificacoes', fmt='pdf', de=de, ate=ate, fornecedor=forn) }}">Baixar PDF</a>
+  <a class="btn" href="{{ url_for('relatorio_reclassificacoes', fmt='xlsx', de=de, ate=ate, fornecedor=forn) }}">Baixar Excel</a>
+</form>
+<p class="sub">Reclassificações feitas no período (pela data da reclassificação). O desconto reduzido de cada invoice é exato:
+  desconto calculado com as categorias originais do MEGA menos o desconto atual. Nos gráficos, o valor de cada reclassificação
+  é estimado com o preço FOB e os % de C e D do item.</p>
+
+{% include "_rel_cartoes.html" %}
+
+<div class="graficos">
+  {% for m, s in x.graf_mes.items() %}
+  <div class="grafico"><h3>Desconto reduzido por mês <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="n"></canvas></div></div>
+  {% endfor %}
+  {% for m, s in x.graf_forn.items() %}
+  <div class="grafico"><h3>Desconto reduzido por fornecedor <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="n"></canvas></div></div>
+  {% endfor %}
+  <div class="grafico"><h3>Peças reclassificadas por motivo</h3><div class="area"><canvas data-serie='{{ x.graf_motivo|tojson }}' data-formato="n"></canvas></div></div>
+</div>
+
+<section class="bloco">
+  <h2>Por invoice <small>· maior redução primeiro</small></h2>
+  {% if x.invoices %}
+  <div class="rolagem"><table class="tabela-rel">
+    <thead><tr><th>Fornecedor</th><th>Invoice</th><th class="num">Desconto pelo MEGA</th><th class="num">Desconto atual</th><th class="num">Reduzido</th><th class="num">%</th><th class="num">Peças</th><th>Situação</th></tr></thead>
+    <tbody>{% for v in x.invoices %}<tr><td>{{ v.fornecedor }}</td><td><a href="{{ url_for('inspecao_grupo', grupo='inv:' ~ v.id) }}#fechamento">{{ v.invoice }}</a></td>
+      <td class="num">{{ v.original|moeda(v.moeda) }}</td><td class="num">{{ v.atual|moeda(v.moeda) }}</td>
+      <td class="num"><strong>{{ v.reduzido|moeda(v.moeda) }}</strong></td><td class="num">{{ rimp.num(v.reduzido / v.original * 100, 1, '%') if v.original else '—' }}</td>
+      <td class="num">{{ v.pecas|qtd }}</td><td><small>{{ v.situacao }}</small></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vazio">Nenhum invoice do sistema com reclassificação no período.</p>{% endif %}
+</section>
+
+<section class="bloco">
+  <h2>Reclassificações <small>· {{ x.linhas|length }}</small></h2>
+  {% if x.linhas %}
+  <div class="rolagem"><table class="tabela-rel">
+    <thead><tr><th>Data</th><th>Fornecedor</th><th>Invoice</th><th>Produto</th><th>Categoria</th><th class="num">Peças</th><th>Falha</th><th>Motivo</th><th>Por</th><th class="num">Valor estimado</th></tr></thead>
+    <tbody>{% for l in x.linhas %}<tr><td>{{ l.criado_em|data }}</td><td>{{ l.fornecedor }}</td>
+      <td><a href="{{ url_for('inspecao_grupo', grupo=l.grupo) }}">{{ l.invoice }}</a></td><td>{{ l.produto }}</td>
+      <td>{% if l.mudou_categoria %}{{ l.de }} → <strong>{{ l.para }}</strong>{% else %}<small>{{ l.para or '—' }} (mantida)</small>{% endif %}{% if l.parcial %} <small>(parcial)</small>{% endif %}</td>
+      <td class="num">{{ l.quantidade|qtd }}</td>
+      <td><small>{{ l.comentario or '' }}{% if l.comentario_novo %} → <strong>{{ l.comentario_novo }}</strong>{% endif %}</small></td>
+      <td><small>{{ l.motivo }}</small></td><td><small>{{ l.usuario or '—' }}</small></td>
+      <td class="num">{{ l.valor|moeda(l.moeda) if l.valor is not none and l.moeda else '—' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vazio">Nenhuma reclassificação no período.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}{% include "_rel_graficos_js.html" %}{% endblock %}

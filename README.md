@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.86)
+# Controle de Invoices e Descontos (v4.87)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -169,6 +169,10 @@ com as mesmas regras de status da aba Importação e recalculados a cada abertur
 - **Descontos** (v4.73): período (padrão desde a v4.80: o último mês fechado que teve inspeção concluída) e fornecedor; 5 cartões (invoices inspecionados, total de descontos,
   % sobre o valor inspecionado, % de peças C+D, saldo a deduzir), descontos por mês, % de desconto por fornecedor, qualidade
   A/B/C/D por fornecedor (piores primeiro) e a lista do que está em aberto (aguardando envio/aprovação ou com saldo); PDF e Excel.
+- **Reclassificações** (v4.87): reclassificações feitas no período e o **desconto reduzido** por elas. Por invoice, o valor é
+  exato (desconto calculado com as categorias originais do MEGA − desconto atual); por reclassificação, estimado com o preço FOB e
+  os % de C e D do item. Cartões, desconto reduzido por mês e por fornecedor, peças por motivo, tabela por invoice e a lista
+  detalhada (categoria e falha antes/depois, motivo, quem fez); PDF e Excel.
 - **Alertas** no Painel: ETA vencida, prazo de resposta da exigência vencido, parado em canal amarelo/vermelho há 5+ dias, entrega
   prevista vencida, HAWB não preenchida, sem atualização há 7+ dias.
 No Desembaraço há também **Ação tomada na exigência** e **Prazo de resposta da exigência** (opcionais).
