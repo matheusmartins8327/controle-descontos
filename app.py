@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.84"
+VERSAO = "4.85"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2280,6 +2280,8 @@ def invoice_editar(id):
                 db.commit()
                 flash("Eventos de inspeção que não batem com este invoice (NF ou número) foram desvinculados e voltaram "
                       "a aparecer como invoice do Excel.", "aviso-box")
+            if atualizar_vinculos_inspecao():
+                flash("Eventos de inspeção de recebimento deste invoice foram ligados a ele.", "ok")
             flash("Invoice atualizado.", "ok")
             salvar_invoice_assinado_form(id)
             avisar_cadastro_pendente(id)
@@ -2377,8 +2379,8 @@ def invoice_etapa(id, etapa):
     if erro:
         flash(erro, "erro")
         return redirect(url_for("invoice_detalhe", id=id) + f"#etapa-{etapa}")
-    if "numero_nf" in novos and conferir_vinculos(id):  # v4.83: NF trocada: confere os eventos de inspeção ligados
-        get_db().commit()
+    if "numero_nf" in novos and atualizar_vinculos_inspecao(id):  # v4.85: NF salva: liga/desliga a inspeção
+        flash("Eventos de inspeção de recebimento com esta NF foram ligados ao invoice.", "ok")
     # salvar sempre funciona; a etapa só é concluída com todas as informações obrigatórias
     falta = etapa_faltando(dict(r, **novos), etapa)
     if falta:
@@ -2662,10 +2664,14 @@ def importacao_salvar(id):
     if falta_cadastro:
         flash(f"{r['numero']}: complete o cadastro antes da logística. Falta: " + ", ".join(falta_cadastro) + ".", "erro")
         return volta
+    nf_mudou = False
     for etapa in ORDEM_LOGISTICA:
-        erro, _novos = aplicar_etapa(r, etapa, request.form)
+        erro, novos = aplicar_etapa(r, etapa, request.form)
         if erro:
             flash(f"{r['numero']}: {erro} Nada desta etapa foi salvo.", "erro")
+        nf_mudou = nf_mudou or "numero_nf" in (novos or {})
+    if nf_mudou and atualizar_vinculos_inspecao(id):  # v4.85
+        flash(f"{r['numero']}: eventos de inspeção de recebimento com esta NF foram ligados ao invoice.", "ok")
     r = carregar_invoice(id)
     if r["data_chegada"] and not r["nf_liberada"] and r["situacao"] in ORDEM_LOGISTICA:
         falta = etapa_faltando(r, r["situacao"])
@@ -3575,6 +3581,15 @@ def conferir_vinculos(invoice_id=None):
     return movidos
 
 
+def atualizar_vinculos_inspecao(iid=None):
+    """v4.85: depois de salvar o número/NF de um invoice: desliga o que não bate (conferir_vinculos) e liga os eventos
+    do Excel que agora encontram um invoice (pela NF de entrada ou pelo número). Faz commit. Devolve quantos ligou."""
+    conferir_vinculos(iid)
+    ligados = religar_grupos()
+    get_db().commit()
+    return ligados
+
+
 def conferir_vinculos_uma_vez():
     """Na primeira vez depois da atualização, confere todos os vínculos já gravados."""
     if config("v483_vinculos"):
@@ -3781,6 +3796,8 @@ def inspecoes():
     from collections import Counter
     db = get_db()
     conferir_vinculos_uma_vez()
+    if religar_grupos():  # v4.85: NF ou número cadastrados depois da importação
+        db.commit()
     glos = glossario()
     resumo = {}
     for e in db.execute("SELECT grupo, invoice_id, invoice_excel, numero_nf, fornecedor_excel, quantidade, categoria,"
@@ -3935,6 +3952,12 @@ def inspecao_grupo(grupo):
     from collections import Counter, OrderedDict
     db = get_db()
     eventos = db.execute("SELECT * FROM inspecao_eventos WHERE grupo = ? ORDER BY produto, ordem", (grupo,)).fetchall()
+    if eventos and grupo.startswith("xls:") and religar_grupos():  # v4.85: o invoice do sistema já pode ter a NF
+        db.commit()
+        novo = db.execute("SELECT grupo FROM inspecao_eventos WHERE id = ?", (eventos[0]["id"],)).fetchone()
+        if novo and novo["grupo"] != grupo:
+            flash("Estes eventos foram ligados ao invoice do sistema (NF ou número do invoice).", "ok")
+            return redirect(url_for("inspecao_grupo", grupo=novo["grupo"]))
     if not eventos:
         abort(404)
     glos = glossario()
@@ -4286,6 +4309,8 @@ def inspecoes_base():
     """Base de dados de inspeção (todos os invoices), com filtros e reclassificação em lote."""
     db = get_db()
     conferir_vinculos_uma_vez()
+    if religar_grupos():  # v4.85: NF ou número cadastrados depois da importação
+        db.commit()
     admin = g.usuario["perfil"] == "admin"
     if request.method == "POST":
         if not admin:
