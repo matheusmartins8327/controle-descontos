@@ -27,6 +27,8 @@
 
 <section class="bloco">
   <h2>Backups do banco de dados <small>· pasta instance/backups</small></h2>
+  <p class="sub">{{ uso_backups[0] }} cópia(s) ocupando {{ '%.1f'|format(uso_backups[1] / 1048576) }} MB. Ficam no máximo 15 cópias e ~150 MB
+    (as mais antigas são apagadas sozinhas; sem espaço em disco, o backup apaga cópias antigas e tenta de novo).</p>
   {% if backups %}
   <ul class="historico">{% for b in backups %}<li>{{ b }}</li>{% endfor %}</ul>
   {% else %}<p class="vazio">Nenhum backup ainda. Eles são criados a cada atualização e diariamente no servidor.</p>{% endif %}

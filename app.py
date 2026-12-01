@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.89"
+VERSAO = "4.90"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5839,17 +5839,93 @@ def arquivo_wsgi():
     return encontrados[0] if encontrados else None
 
 
+BACKUPS_MAX = 15  # v4.90: antes eram 30 cópias, que podiam lotar os 512 MB do plano gratuito
+BACKUPS_MB = 150  # e no máximo ~150 MB de backups no total (as 3 cópias mais novas sempre ficam)
+
+
+def limpar_backups(manter=BACKUPS_MAX, limite_mb=BACKUPS_MB):
+    """Apaga os backups mais antigos: no máximo `manter` cópias e ~`limite_mb` MB (as 3 mais novas sempre ficam)."""
+    pasta = os.path.join(INSTANCE_DIR, "backups")
+    if not os.path.isdir(pasta):
+        return
+    total = 0
+    for n, nome in enumerate(sorted((f for f in os.listdir(pasta) if f.endswith(".db")), reverse=True)):
+        caminho = os.path.join(pasta, nome)
+        try:
+            total += os.path.getsize(caminho)
+            if n >= manter or (n >= 3 and total > limite_mb * 1024 * 1024):
+                os.remove(caminho)
+        except OSError:
+            pass
+
+
 def backup_banco(sufixo=""):
+    """Cópia do banco em instance/backups. v4.90: nunca derruba quem chamou (atualização, exclusões, tarefa diária):
+    se falhar (ex.: disco cheio), apaga cópias antigas e tenta de novo; se ainda falhar, devolve None e registra no log."""
     if not os.path.exists(DB_PATH):
         return None
     pasta = os.path.join(INSTANCE_DIR, "backups")
-    os.makedirs(pasta, exist_ok=True)
     destino = os.path.join(pasta, f"descontos-{agora_dt():%Y%m%d-%H%M%S}{sufixo}.db")
-    with sqlite3.connect(DB_PATH) as origem, sqlite3.connect(destino) as copia:
-        origem.backup(copia)
-    for antigo in sorted(f for f in os.listdir(pasta) if f.endswith(".db"))[:-30]:
-        os.remove(os.path.join(pasta, antigo))
-    return destino
+    for tentativa, manter in enumerate((BACKUPS_MAX - 1, 2)):
+        try:
+            os.makedirs(pasta, exist_ok=True)
+            limpar_backups(manter=manter)
+            with sqlite3.connect(DB_PATH) as origem, sqlite3.connect(destino) as copia:
+                origem.backup(copia)
+            limpar_backups()
+            return destino
+        except (sqlite3.Error, OSError):
+            app.logger.exception("Falha no backup do banco (tentativa %d)", tentativa + 1)
+            try:
+                os.remove(destino)  # cópia pela metade ocupa espaço e não serve
+            except OSError:
+                pass
+    return None
+
+
+def uso_backups():
+    pasta = os.path.join(INSTANCE_DIR, "backups")
+    if not os.path.isdir(pasta):
+        return 0, 0
+    tam = [os.path.getsize(os.path.join(pasta, f)) for f in os.listdir(pasta) if f.endswith(".db")]
+    return len(tam), sum(tam)
+
+
+def instalar_atualizacao():
+    """Botão "Verificar e instalar atualização": git fetch + reset no main, pip se o requirements mudou, reload."""
+    antes = git("rev-parse", "HEAD")[1]
+    cod, saida = git("fetch", "origin", "main")
+    if cod != 0:
+        flash(f"Não foi possível consultar o GitHub: {saida}", "erro")
+        return redirect(url_for("sistema"))
+    if git("rev-parse", "origin/main")[1] == antes:
+        flash("O sistema já está na versão mais recente.", "ok")
+        return redirect(url_for("sistema"))
+    if not backup_banco("-antes-atualizacao"):
+        flash("Aviso: não foi possível fazer o backup do banco antes da atualização (falta de espaço em disco?)."
+              " A atualização continuou.", "erro")
+    # o servidor não deve ter alterações locais no código: fica idêntico ao GitHub
+    req_antes = git("rev-parse", "HEAD:requirements.txt")[1]
+    cod, saida = git("reset", "--hard", "origin/main")
+    if cod != 0:
+        flash(f"Falha ao atualizar: {saida}", "erro")
+        return redirect(url_for("sistema"))
+    if git("rev-parse", "HEAD:requirements.txt")[1] != req_antes:  # bibliotecas novas: instala antes de reiniciar
+        cmd = [sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
+               os.path.join(BASE_DIR, "requirements.txt")]
+        if sys.prefix == getattr(sys, "base_prefix", sys.prefix):
+            cmd.insert(4, "--user")
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=300)
+        except Exception:
+            app.logger.exception("Falha ao instalar as dependências")
+    wsgi = arquivo_wsgi()
+    if wsgi:
+        os.utime(wsgi, None)
+        flash("Atualização instalada. O sistema está reiniciando: aguarde alguns segundos e recarregue a página.", "ok")
+    else:
+        flash("Atualização baixada. Feche e abra o sistema novamente para aplicá-la.", "ok")
+    return redirect(url_for("sistema"))
 
 
 @app.route("/sistema", methods=["GET", "POST"])
@@ -5857,44 +5933,19 @@ def backup_banco(sufixo=""):
 def sistema():
     usa_git = os.path.isdir(os.path.join(BASE_DIR, ".git"))
     if request.method == "POST" and usa_git:
-        antes = git("rev-parse", "HEAD")[1]
-        cod, saida = git("fetch", "origin", "main")
-        if cod != 0:
-            flash(f"Não foi possível consultar o GitHub: {saida}", "erro")
+        try:
+            return instalar_atualizacao()
+        except Exception as e:  # v4.90: mostra o motivo na tela em vez de "Internal Server Error"
+            app.logger.exception("Falha na atualização")
+            flash(f"Falha ao atualizar: {type(e).__name__}: {e}", "erro")
             return redirect(url_for("sistema"))
-        if git("rev-parse", "origin/main")[1] == antes:
-            flash("O sistema já está na versão mais recente.", "ok")
-            return redirect(url_for("sistema"))
-        backup_banco("-antes-atualizacao")
-        # o servidor não deve ter alterações locais no código: fica idêntico ao GitHub
-        req_antes = git("rev-parse", "HEAD:requirements.txt")[1]
-        cod, saida = git("reset", "--hard", "origin/main")
-        if cod != 0:
-            flash(f"Falha ao atualizar: {saida}", "erro")
-            return redirect(url_for("sistema"))
-        if git("rev-parse", "HEAD:requirements.txt")[1] != req_antes:  # bibliotecas novas: instala antes de reiniciar
-            cmd = [sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
-                   os.path.join(BASE_DIR, "requirements.txt")]
-            if sys.prefix == getattr(sys, "base_prefix", sys.prefix):
-                cmd.insert(4, "--user")
-            try:
-                subprocess.run(cmd, capture_output=True, timeout=300)
-            except Exception:
-                app.logger.exception("Falha ao instalar as dependências")
-        wsgi = arquivo_wsgi()
-        if wsgi:
-            os.utime(wsgi, None)
-            flash("Atualização instalada. O sistema está reiniciando: aguarde alguns segundos e recarregue a página.", "ok")
-        else:
-            flash("Atualização baixada. Feche e abra o sistema novamente para aplicá-la.", "ok")
-        return redirect(url_for("sistema"))
     commit = git("log", "-1", "--format=%h · %cd · %s", "--date=format:%d/%m/%Y %H:%M")[1] if usa_git else None
     backups = sorted(os.listdir(os.path.join(INSTANCE_DIR, "backups")), reverse=True)[:10] \
         if os.path.isdir(os.path.join(INSTANCE_DIR, "backups")) else []
     uso = get_db().execute("SELECT COUNT(*), COALESCE(SUM(tamanho), 0) FROM arquivos").fetchone()
     contagem_invoices = {t: get_db().execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                          for t in ("invoices", "descontos", "pagamentos", "lancamentos")}
-    return render_template("sistema.html", usa_git=usa_git, commit=commit, backups=backups,
+    return render_template("sistema.html", usa_git=usa_git, commit=commit, backups=backups, uso_backups=uso_backups(),
                            anexos_qtd=uso[0], anexos_bytes=uso[1], contagem_invoices=contagem_invoices,
                            rede_mapeamentos=config("rede_mapeamentos", ""),
                            rede_ultima=json.loads(config("rede_ultima_verificacao") or "null"),

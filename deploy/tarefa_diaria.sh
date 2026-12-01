@@ -16,13 +16,13 @@ WSGI="${WSGI:-$(localizar_wsgi || true)}"
 set -e
 cd "$DIR"
 
-$PY -c "import app; print('Backup:', app.backup_banco('-diario'))"
+$PY -c "import app; print('Backup:', app.backup_banco('-diario'))" || true  # sem backup, a atualização segue
 # resumo diário de pendências do Financeiro e reenvio de e-mails na fila
 $PY -c "import app; print('E-mails:', app.tarefa_diaria())" || true
 
 git fetch -q origin main
 if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
-  $PY -c "import app; app.backup_banco('-antes-atualizacao')"
+  $PY -c "import app; app.backup_banco('-antes-atualizacao')" || true
   git reset -q --hard origin/main  # o servidor fica idêntico ao GitHub
   $PY -m pip install --user -q --disable-pip-version-check --no-warn-script-location -r requirements.txt
   touch "$WSGI"
