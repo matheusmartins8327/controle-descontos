@@ -1,0 +1,57 @@
+# Controle de Invoices e Descontos — guia para o Claude
+
+Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices de importação: cadastro → logística
+(coleta, embarque, desembaraço, transporte) → inspeção de recebimento → desconto ao fornecedor → pagamento → dedução/liberação.
+**Tudo em português do Brasil**: telas, mensagens, commits e respostas ao usuário.
+
+## Stack e hospedagem
+- Flask + sqlite3 (sem ORM) + Jinja. Excel com openpyxl, PDF com reportlab, leitura de PDF da DUIMP com pypdf.
+- Gráficos de tela: Chart.js 4.4.1 servido localmente (`static/vendor/`), não por CDN.
+- Produção: PythonAnywhere (plano gratuito), a partir do GitHub `main`. O usuário atualiza em **Sistema → "Verificar e
+  instalar atualização"** (git reset + pip install se `requirements.txt` mudou) e depois **Reload**. Não temos acesso ao
+  banco de produção: mudanças de dados precisam ser feitas por funcionalidade/migração no código.
+- Futuro: migração para um servidor dedicado na empresa.
+
+## Mapa dos arquivos
+- `app.py` (~8 mil linhas): tudo do Flask — esquema (`SCHEMA`) e migrações (`init_db`), cálculos, rotas, e-mails.
+- `relatorios_imp.py`: regras puras dos relatórios da importação (status, indicadores, mensal, semanal, alertas).
+- `exportar_imp.py`: Excel (`xlsx`) e PDF (`Pdf`) dos relatórios.
+- `inspecoes.py`: leitura da planilha do Agregador MEGA (formatos antigo e INSPECAO_RECEBIMENTOS.xlsm) e tradução por termo.
+- `relatorio.py`: Excel em inglês e e-mail HTML (compatível com Outlook) do relatório de inspeção ao fornecedor.
+- `duimp.py`: leitura do extrato da DUIMP (PDF).
+- `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
+  (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
+
+## Conceitos centrais (app.py)
+- `calcular(inv)` monta o invoice com todos os derivados; `situacao(r)`: CRIACAO → COLETA → EMBARQUE → DESEMBARACO →
+  CHEGADA → INSPECAO → PAGAMENTO → DEDUCAO → LIBERACAO → SWIFT → CONCLUIDO (ou CANCELADO).
+- `CAMPOS_ETAPA` (campo, rótulo, tipo, obrigatório) define as etapas logísticas; `aplicar_etapa` grava.
+- `criacao_faltando`, `etapa_faltando`, `listar_pendencias` (aba Pendências), `progresso_fluxo` (Painel).
+- Perfis: `admin` = Engenharia de Processos, `importacao`, `financeiro`, `consulta`. `pode(perfil)` (admin pode tudo).
+- Inspeção: eventos em `inspecao_eventos`, agrupados por `grupo` = `inv:<id>` (ligado ao invoice) ou `xls:<invoice do Excel>`.
+  Vínculo pela NF de entrada ou pelo número (`vincular_eventos`, `religar_grupos`, `conferir_vinculos`). A importação semanal
+  troca só os eventos no período de laudos do arquivo (`janela_laudos`). Reclassificações em `inspecao_reclass`.
+- Desconto: `calcular_desconto_inspecao(r)` (política por fornecedor; `original=True` = categorias do MEGA); versões em
+  `relatorios_versoes`; envio/registro aplica a versão ao desconto (`aplicar_versao_no_desconto`).
+- Invoices `historico=1` (carga de histórico) não geram pendências de cadastro/logística.
+- Notificações por e-mail comparam "fotografias" do invoice (`processar_notificacoes`).
+
+## Regras que o usuário pediu (manter)
+- Nome do fornecedor sempre como cadastrado no sistema (nunca em maiúsculas), inclusive nos e-mails.
+- Qualquer número sem dados suficientes aparece como "—", nunca zero inventado. Moedas diferentes nunca se somam.
+- Cada download (Excel/PDF) recalcula com os dados atuais; tela, Excel e PDF usam as mesmas funções.
+- Mudanças em dados existentes: migração única marcada em `configuracoes` (ex.: chave `v471_fim_inspecao`).
+
+## Como trabalhar
+- **Versão**: a cada entrega, incrementar `VERSAO` em `app.py` (ex.: "4.87" → "4.88") e o título do `README.md`, e
+  acrescentar no README um parágrafo "vX.YY: …" explicando a mudança em linguagem de usuário.
+- **Commits**: mensagem "vX.YY: resumo em português", autor "Matheus Martins", seguindo as linhas de atribuição indicadas
+  pela sessão; push direto em `main` (autorizado), com nova tentativa em caso de erro de rede.
+- **Nunca** colocar no repositório (que é público): senhas (ex.: SMTP), o link da pasta do OneDrive, e-mails pessoais, dados
+  reais de fornecedores/inspeção, nem identificadores de modelo de IA. Antes do commit, apagar `instance/backups/*antes-de-*`.
+- **Testes**: não há suíte no repositório. Teste com um banco temporário:
+  `DESCONTOS_DB=<scratchpad>/t/r.db PYTHONPATH=$PWD python3 script.py`, usando `app.app.test_client()`
+  (configuração inicial em `/configuracao-inicial` com o código de `instance/codigo_instalacao.txt`; pegar o `csrf_token`
+  de uma página depois do login). Para ver telas: Playwright (Chromium já instalado) com o servidor em uma porta local.
+- Dependências: `pip install --ignore-installed blinker -r requirements.txt` (o blinker do Debian atrapalha o pip).
+- Respostas ao usuário: em português, objetivas, dizendo o que mudou, como usar e o que foi testado; pedir reload/atualização.
