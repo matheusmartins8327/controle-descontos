@@ -54,6 +54,38 @@ def xlsx(abas):
     return buf.getvalue()
 
 
+def xlsx_leve(nome, titulo, cab, linhas, larguras, n_linhas=0):
+    """v4.89: planilha grande (milhares de linhas) em modo write-only: grava linha a linha, sem guardar a planilha
+    inteira na memória e sem estilo célula a célula (o plano gratuito do servidor derruba o processo pesado).
+    linhas pode ser um gerador."""
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(nome[:31])
+    for j, larg in enumerate(larguras, start=1):
+        ws.column_dimensions[get_column_letter(j)].width = larg
+    ws.freeze_panes = "A4"
+    ws.auto_filter.ref = f"A3:{get_column_letter(len(cab))}{3 + n_linhas}"
+    t = WriteOnlyCell(ws, value=titulo)
+    t.font = Font(bold=True, size=13, color=AZUL)
+    ws.append([t])
+    ws.append([])
+    fonte, fundo, alinh = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=AZUL), Alignment(vertical="center", wrap_text=True)
+    cabecalho = []
+    for c in cab:
+        cel = WriteOnlyCell(ws, value=c)
+        cel.font, cel.fill, cel.alignment = fonte, fundo, alinh
+        cabecalho.append(cel)
+    ws.append(cabecalho)
+    for linha in linhas:
+        ws.append(linha)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def xlsx_canal(titulo, periodo, cab, linhas):
     """Planilha "IMPORTAÇÕES PARAMETRIZADAS EM CANAL ...": título, cabeçalho com fundo amarelo, bordas finas."""
     from openpyxl import Workbook
