@@ -53,7 +53,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.87"
+VERSAO = "4.88"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4368,7 +4368,59 @@ def inspecoes_base():
     fornecedores = sorted({o["fornecedor"] for o in opcoes if o["fornecedor"]}, key=str.lower)
     return render_template("inspecoes_base.html", linhas=linhas, total=total, pecas=pecas, args=args, pagina=pagina,
                            opcoes_invoice=opcoes, opcoes_fornecedor=fornecedores, falhas_conhecidas=falhas_conhecidas(args.get("invoice") or None),
-                           paginas=paginas, admin=admin, filtrado=any(args.values()))
+                           paginas=paginas, admin=admin, filtrado=any(args.values()),
+                           args_preenchidos={k: v for k, v in args.items() if v})
+
+
+@app.route("/inspecoes-base.xlsx")
+@login_obrigatorio
+def inspecoes_base_xlsx():
+    """v4.88: Excel da base de dados de inspeção com os filtros da tela (todas as páginas). Com filtros de coluna
+    ativos na tabela, a tela envia os eventos visíveis (ids) e só eles vão para o arquivo."""
+    db = get_db()
+    args = {k: request.args.get(k, "") for k in FILTROS_BASE}
+    where, params = consulta_base(args)
+    ids = [int(x) for x in request.args.get("ids", "").split(",") if x.strip().isdigit()]
+    if request.args.get("ids") is not None:  # filtro de coluna ativo: só os visíveis (pode ser nenhum)
+        where += f" AND e.id IN ({','.join('?' * len(ids))})" if ids else " AND 0"
+        params = params + ids
+    eventos = db.execute(f"SELECT e.*, i.numero AS invoice_sistema, COALESCE(f.nome, fm.nome_sistema) AS fornecedor_sistema,"
+                         f" u.nome AS reclass_por_nome {SQL_BASE} LEFT JOIN usuarios u ON u.id = e.reclass_por WHERE {where}"
+                         " ORDER BY substr(COALESCE(e.report_date, ''), 1, 10) DESC, e.grupo, e.produto, e.ordem", params).fetchall()
+    glos = glossario()
+    cab = ["Fornecedor", "Invoice", "Vínculo", "NF de entrada", "Item", "Descrição", "Código MEGA", "Lote", "Qtd.",
+           "Categoria", "Categoria original (MEGA)", "Comentário (MEGA)", "Comentário original", "Inglês", "Critério",
+           "Report date", "Data da inspeção", "Inspetor", "Reclassificado em", "Reclassificado por", "Motivo da reclassificação"]
+    linhas = []
+    for e in eventos:
+        reclass = e["categoria"] != e["categoria_original"] or e["reclass_em"]
+        linhas.append([e["fornecedor_sistema"] or e["fornecedor_excel"] or "—",
+                       e["invoice_sistema"] or e["invoice_excel"] or "—",
+                       "Sistema" if e["invoice_id"] else "Só no Excel",
+                       e["numero_nf"] or "", e["produto"] or "", e["descricao"] or "", e["codigo_mega"] or "", e["lote"] or "",
+                       e["quantidade"], e["categoria"] or "", e["categoria_original"] or "", e["comentario"] or "",
+                       e["comentario_original"] or "", insp.traduzir(e["comentario"], glos)[0] or "", e["criterio"] or "",
+                       fmt_data((e["report_date"] or "")[:10]) if e["report_date"] else "—",
+                       fmt_data((e["data_inspecao"] or "")[:10]) if e["data_inspecao"] else "—",
+                       e["inspetor"] or "",
+                       fmt_data((e["reclass_em"] or "")[:10]) if reclass and e["reclass_em"] else "",
+                       (e["reclass_por_nome"] or "") if reclass else "", (e["reclass_motivo"] or "") if reclass else ""])
+    descricao = {"fornecedor": "Fornecedor", "item": "Item", "categoria": "Categoria", "defeito": "Defeito",
+                 "de": "Report date de", "ate": "até"}
+    partes = [f"{descricao[k]}: {fmt_data(v) if k in ('de', 'ate') else v}" for k, v in args.items() if v and k in descricao]
+    if args.get("invoice"):
+        o = db.execute(f"SELECT COALESCE(i.numero, e.invoice_excel, e.grupo) {SQL_BASE} WHERE e.grupo = ? LIMIT 1",
+                       (args["invoice"],)).fetchone()
+        partes.append(f"Invoice: {o[0] if o else args['invoice']}")
+    if args.get("reclass") == "1":
+        partes.append("só reclassificados")
+    if request.args.get("ids") is not None:
+        partes.append("filtros de coluna da tabela")
+    pecas = sum(e["quantidade"] or 0 for e in eventos)
+    titulo = (f"Base de dados de inspeção — {len(linhas)} evento(s), {fmt_num(pecas, 0)} peça(s) · "
+              f"{'; '.join(partes) if partes else 'sem filtros'} · gerado em {fmt_data(hoje())}")
+    conteudo = exp_imp.xlsx([{"nome": "Base de inspeção", "titulo": titulo, "cab": cab, "linhas": linhas}])
+    return resposta_xlsx(conteudo, f"base-inspecao-{hoje()}.xlsx")
 
 
 @app.route("/invoices/<int:id>/desconto-ajuste", methods=["POST"])

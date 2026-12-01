@@ -20,6 +20,7 @@
     <label class="flag-etapa"><input type="checkbox" name="reclass" value="1" {{ 'checked' if args.reclass == '1' }}> Só reclassificados</label>
   </div>
   <div class="linha-form"><button class="btn primario">Filtrar</button>{% if filtrado %}<a class="btn link" href="{{ url_for('inspecoes_base') }}">Limpar</a>{% endif %}
+    <a class="btn" id="exportar-base" href="{{ url_for('inspecoes_base_xlsx', **args_preenchidos) }}" title="Excel com todos os eventos do filtro (todas as páginas). Com filtros de coluna ativos na tabela, só as linhas visíveis.">Exportar Excel</a>
     <span class="sub"><strong>{{ total }}</strong> evento(s) · {{ pecas|qtd }} peça(s){% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</span></div>
 </form>
 
@@ -47,7 +48,7 @@
         <th data-filtro="lista">Cat.</th><th data-filtro="texto">Comentário (MEGA)</th><th data-filtro="texto">Inglês</th><th data-filtro="texto" data-tipo="data">Report date</th><th data-filtro="lista">Inspetor</th></tr></thead>
       <tbody>
       {% for x in linhas %}{% set e = x.e %}
-        <tr>{% if admin %}<td><input type="checkbox" name="evento" value="{{ e.id }}" class="sel-ev" data-q="{{ e.quantidade or 0 }}"></td>{% endif %}
+        <tr data-id="{{ e.id }}">{% if admin %}<td><input type="checkbox" name="evento" value="{{ e.id }}" class="sel-ev" data-q="{{ e.quantidade or 0 }}"></td>{% endif %}
           <td><small>{{ e.fornecedor_sistema or e.fornecedor_excel or '—' }}</small></td>
           <td><a href="{{ url_for('inspecao_grupo', grupo=e.grupo) }}">{{ e.invoice_sistema or e.invoice_excel or '—' }}</a>{% if not e.invoice_id %} <small class="etiqueta-xls">Excel</small>{% endif %}</td>
           <td>{{ e.produto }}</td><td class="num">{{ e.quantidade|qtd }}</td>
@@ -76,6 +77,18 @@
       if (si.selectedOptions[0] && si.selectedOptions[0].hidden) si.value = ''; };
     sf.addEventListener('change', filtrar); filtrar();
   }
+  // v4.88: exportar — com filtro de coluna ativo, só as linhas visíveis da tabela
+  const exp = document.getElementById('exportar-base');
+  if (exp) exp.addEventListener('click', ev => {
+    const linhas = Array.from(document.querySelectorAll('table.tabela-filtro tbody tr[data-id]'));
+    const ativo = Array.from(document.querySelectorAll('table.tabela-filtro .linha-filtros select, table.tabela-filtro .linha-filtros input')).some(c => c.value);
+    if (!ativo) return;
+    const vis = linhas.filter(tr => !tr.hidden).map(tr => tr.dataset.id);
+    if (!vis.length) { ev.preventDefault(); alert('Nenhuma linha visível com os filtros de coluna.'); return; }
+    ev.preventDefault();
+    const u = new URL(exp.href, location.href); u.searchParams.set('ids', vis.join(','));
+    location.href = u.toString();
+  });
   const evs = () => Array.from(document.querySelectorAll('.sel-ev'));
   const atualizar = () => {
     const sel = evs().filter(c => c.checked), n = document.getElementById('n-sel'); if (!n) return;
