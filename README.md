@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.91)
+# Controle de Invoices e Descontos (v4.92)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -177,6 +177,12 @@ defeitos que não vão ao fornecedor (sem mudar o desconto, e as reclassificaç�
 Pendências; mudança depois da aprovação deixa o relatório "Desatualizado". C + D acima de 20% faz o relatório pedir uma solução
 ao fornecedor (o limite não aparece no relatório). O envio diário automático dos aprovados fica desativado por enquanto: baixe os
 PDFs (um por item ou .zip do invoice) e use "Marcar como enviado".
+
+v4.92: a aba **Relatórios** agora é organizada em três áreas, escolhidas no topo da tela: **Importação** (Indicadores,
+Itens por situação, Importações por canal, Relatório mensal e Resumo semanal), **Qualidade** (Descontos e
+Reclassificações) e **Financeiro** (ainda sem relatórios próprios; por enquanto indica o Fluxo de pagamentos). Dentro de
+cada área, os relatórios aparecem como sub-abas, como antes. A aba **Relatórios de Qualidade** (relatórios por item
+ao fornecedor, usada pelo CQR) continua separada, com um atalho a partir de Relatórios → Qualidade.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

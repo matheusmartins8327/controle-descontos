@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Relatórios do Financeiro{% endblock %}
+{% block conteudo %}
+{% include "_rel_abas.html" %}
+<section class="bloco">
+  <h2>Em breve</h2>
+  <p>Os relatórios do Financeiro ainda estão sendo preparados e vão aparecer aqui.</p>
+  <p>Enquanto isso, a previsão de pagamentos, liberações e custos estimados (com exportação para Excel) está em
+    <a href="{{ url_for('fluxo_pagamentos') }}">Fluxo de pagamentos</a>.</p>
+</section>
+{% endblock %}

@@ -801,6 +801,10 @@ select.tipo-antigo { border-color: #e0a800; background: #fffbea; }
 .detalhe-imp { color: var(--suave); }
 
 /* v4.66: relatórios da importação */
+.grupos-rel { display: inline-flex; gap: .25rem; background: #eef3fb; border: 1px solid var(--borda); border-radius: 999px; padding: .25rem; margin: 0 0 .8rem; flex-wrap: wrap; }
+.grupos-rel a { padding: .4rem 1.1rem; border-radius: 999px; text-decoration: none; color: var(--suave); font-weight: 600; }
+.grupos-rel a:hover { color: var(--pri-escuro); background: #fff; }
+.grupos-rel a.ativo { background: var(--pri); color: #fff; }
 .subabas { display: flex; gap: .3rem; flex-wrap: wrap; border-bottom: 1px solid var(--borda); margin: 0 0 1.2rem; }
 .subabas a { padding: .5rem .9rem; text-decoration: none; color: var(--suave); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
 .subabas a:hover { color: var(--pri-escuro); }

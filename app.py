@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.91"
+VERSAO = "4.92"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5672,6 +5672,12 @@ def _periodo_descontos():
         prox = (ref.replace(day=28) + timedelta(days=4)).replace(day=1)
         ate = (prox - timedelta(days=1)).isoformat()
     return (de, ate) if de <= ate else (ate, de)
+
+
+@app.route("/relatorios/financeiro")
+@login_obrigatorio
+def relatorio_financeiro():
+    return render_template("rel_financeiro.html", aba="financeiro")
 
 
 @app.route("/relatorios/descontos")

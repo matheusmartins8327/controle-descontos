@@ -1,13 +1,28 @@
+{% set grupos_rel = [
+  ('importacao', 'Importação', [('indicadores', 'Indicadores', 'relatorios'), ('itens', 'Itens por situação', 'relatorio_itens'),
+                                ('canal', 'Importações por canal', 'relatorio_canal'), ('mensal', 'Relatório mensal', 'relatorio_mensal'),
+                                ('semanal', 'Resumo semanal', 'relatorio_semanal')]),
+  ('qualidade', 'Qualidade', [('descontos', 'Descontos', 'relatorio_descontos'), ('reclassificacoes', 'Reclassificações', 'relatorio_reclassificacoes')]),
+  ('financeiro', 'Financeiro', [('financeiro', 'Visão geral', 'relatorio_financeiro')]),
+] %}
+{% set ns = namespace(grupo='importacao') %}
+{% for gk, _r, itens in grupos_rel %}{% for k, _rot, _ep in itens %}{% if k == aba %}{% set ns.grupo = gk %}{% endif %}{% endfor %}{% endfor %}
 <h1>Relatórios</h1>
-{% if aba in ('descontos', 'reclassificacoes') %}<p class="sub">Descontos e qualidade da inspeção de recebimento, calculados na hora com os dados atuais (tela, Excel e PDF iguais).
-  Valores em moedas diferentes nunca são somados. "—" = sem dados suficientes.</p>
+<nav class="grupos-rel" aria-label="Áreas dos relatórios">
+  {% for gk, rot, itens in grupos_rel %}
+  <a href="{{ url_for(itens[0][2]) }}" class="{{ 'ativo' if ns.grupo == gk }}">{{ rot }}</a>
+  {% endfor %}
+</nav>
+{% if ns.grupo == 'qualidade' %}<p class="sub">Descontos e qualidade da inspeção de recebimento, calculados na hora com os dados atuais (tela, Excel e PDF iguais).
+  Valores em moedas diferentes nunca são somados. "—" = sem dados suficientes.
+  Relatórios por item para o fornecedor (fotos do CQR): <a href="{{ url_for('qualidade') }}">Relatórios de Qualidade</a>.</p>
+{% elif ns.grupo == 'financeiro' %}<p class="sub">Relatórios do Financeiro (pagamentos, liberações e deduções).</p>
 {% else %}<p class="sub">Tudo é calculado a partir das datas preenchidas nos processos, na hora em que a tela abre ou o arquivo é baixado
-  (a tela, o Excel e o PDF usam as mesmas regras). "—" = sem dados suficientes. Os invoices da carga de histórico ficam de fora.
-  Fluxo financeiro: <a href="{{ url_for('fluxo_pagamentos') }}">Fluxo de pagamentos</a>.</p>{% endif %}
+  (a tela, o Excel e o PDF usam as mesmas regras). "—" = sem dados suficientes. Os invoices da carga de histórico ficam de fora.</p>{% endif %}
+{% for gk, _r, itens in grupos_rel if gk == ns.grupo and itens|length > 1 %}
 <nav class="subabas">
-  {% for k, rot, ep in [('indicadores', 'Indicadores', 'relatorios'), ('itens', 'Itens por situação', 'relatorio_itens'),
-                        ('canal', 'Importações por canal', 'relatorio_canal'), ('mensal', 'Relatório mensal', 'relatorio_mensal'),
-                        ('semanal', 'Resumo semanal', 'relatorio_semanal'), ('descontos', 'Descontos', 'relatorio_descontos'), ('reclassificacoes', 'Reclassificações', 'relatorio_reclassificacoes')] %}
+  {% for k, rot, ep in itens %}
   <a href="{{ url_for(ep) }}" class="{{ 'ativo' if aba == k }}">{{ rot }}</a>
   {% endfor %}
 </nav>
+{% endfor %}
