@@ -972,3 +972,13 @@ tr.q-oculto td:last-child { text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) { .lateral { transition: none; } }
 @media print { .lateral, .lateral-fundo, .topo { display: none !important; } .app-corpo { margin-left: 0; } }
+
+/* v4.98: DUIMP anexada direto na aba Importação */
+.duimp-chip { flex: 0 0 auto; font-size: .8rem; margin-right: .5rem; }
+.duimp-chip .tem { color: #1e7a3c; background: #e6f4ea; border: 1px solid #b7dfc3; border-radius: 99px; padding: .12rem .55rem;
+  text-decoration: none; font-weight: 600; }
+.duimp-chip .tem:hover { background: #d4ecdc; }
+.duimp-chip .falta { color: var(--suave); }
+.duimp-chip .btn-anexar { background: #fff; }
+.imp-duimp { margin: .3rem 0 .6rem; }
+.imp-etapa label.btn-anexar { flex-direction: row; display: inline-flex; align-items: center; gap: .3rem; }

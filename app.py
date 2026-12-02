@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.97"
+VERSAO = "4.98"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2508,6 +2508,9 @@ def importacao():
         r["resumo_imp"] = resumo_importacao(r)
     ordem = {e: i for i, e in enumerate(ETAPAS_IMPORTACAO)}
     lista.sort(key=lambda r: (ordem[r["situacao"]], r["data_prog_chegada"] or r["eta_planejado"] or "9999", r["id"]))
+    duimps = arquivos_de("duimp", [r["id"] for r in lista])  # v4.98: DUIMP anexada direto na aba
+    for r in lista:
+        r["duimp_arquivos"] = duimps.get(r["id"], [])
     contagem = {e: sum(1 for r in lista if r["situacao"] == e) for e in ETAPAS_IMPORTACAO}
     total = len(lista)
     grupos_info = info_grupos(lista)
@@ -6697,8 +6700,9 @@ def duimp_anexar(id):
         pdf = get_db().execute("SELECT id FROM arquivos WHERE origem = 'duimp' AND origem_id = ? AND lower(nome) LIKE '%.pdf'"
                                " ORDER BY id DESC", (id,)).fetchone() if salvos else None
         if pdf and not request.form.get("sem_leitura"):
-            return redirect(url_for("duimp_dados", id=id, arquivo=pdf["id"]))
-    return redirect(url_for("invoice_detalhe", id=r["id"]) + "#etapa-DESEMBARACO")
+            voltar = voltar_seguro(None)
+            return redirect(url_for("duimp_dados", id=id, arquivo=pdf["id"], voltar=voltar))
+    return redirect(voltar_seguro(url_for("invoice_detalhe", id=r["id"]) + "#etapa-DESEMBARACO"))
 
 
 # ---------------------------------------------------------------------------
@@ -6833,7 +6837,7 @@ def duimp_dados(id):
         if erros:
             for e in erros:
                 flash(e, "erro")
-            return redirect(url_for("duimp_dados", id=id))
+            return redirect(url_for("duimp_dados", id=id, voltar=voltar_seguro(None)))
         arquivo_id = f.get("arquivo_id", type=int)
         valores = [dados[c] for c in leitor_duimp.CAMPOS]
         if atual:
@@ -6871,7 +6875,7 @@ def duimp_dados(id):
                          + (" · lançamentos: " + "; ".join(feitos) if feitos else ""))
         db.commit()
         flash("Dados da DUIMP salvos." + (f" Lançamentos financeiros: {'; '.join(feitos)}." if feitos else ""), "ok")
-        return redirect(url_for("invoice_detalhe", id=id) + "#fator")
+        return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#fator"))
     # GET: lê o PDF escolhido (ou mostra os dados já salvos)
     arquivo_id = request.args.get("arquivo", type=int)
     lidos, avisos = None, []
@@ -6909,7 +6913,7 @@ def duimp_dados(id):
         linhas.append({"campo": campo, "categoria": categoria, "valor": valor, "existentes": ja, "padrao": padrao,
                        "recuperavel": RECUPERAVEL[categoria]})
     arquivos_pdf = [x for x in r["duimp_arquivos"] if x["nome"].lower().endswith(".pdf")]
-    return render_template("duimp_dados.html", r=r, d=base, avisos=avisos, lidos=bool(lidos), linhas=linhas,
+    return render_template("duimp_dados.html", voltar=voltar_seguro(None), r=r, d=base, avisos=avisos, lidos=bool(lidos), linhas=linhas,
                            arquivo_id=arquivo_id, atual=atual, arquivos_pdf=arquivos_pdf)
 
 
@@ -8462,7 +8466,7 @@ def invoice_do_documento(origem, origem_id):
 
 
 def voltar_seguro(padrao):
-    v = request.form.get("voltar") or ""
+    v = request.form.get("voltar") or request.args.get("voltar") or ""
     return v if v.startswith("/") and not v.startswith("//") else padrao
 
 

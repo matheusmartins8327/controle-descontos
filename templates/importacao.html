@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_documentos.html" import arquivos, botao_anexar %}
 {% block titulo %}Importação{% endblock %}
 {% block conteudo %}
 {% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro (1)', 'COLETA': 'Coleta (2)', 'EMBARQUE': 'Embarque (3)', 'DESEMBARACO': 'Desembaraço (4)', 'CHEGADA': 'Transporte Terrestre (5)'} %}
@@ -7,6 +8,9 @@
     <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span></span>
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
+    {% if r.situacao != 'CRIACAO' %}{% set volta = url_for('importacao', etapa=etapa, q=busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
+    <span class="duimp-chip">{% if r.duimp_arquivos %}<a class="tem" href="{{ url_for('arquivo_ver', aid=r.duimp_arquivos[-1].id) }}" target="_blank" rel="noopener" title="Abrir a DUIMP anexada ({{ r.duimp_arquivos[-1].nome }})">✔ DUIMP</a>
+      {% elif editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP') }}{% else %}<span class="falta" title="DUIMP ainda não anexada">sem DUIMP</span>{% endif %}</span>{% endif %}
     <span class="seta">▾</span>
   </summary>
   <div class="pl-corpo">
@@ -38,13 +42,20 @@
           </label>
           {% endif %}
           {% endfor %}
+          {% if e == 'DESEMBARACO' %}<div class="campo-arquivo arquivos imp-duimp"><span class="rotulo-arq">DUIMP (arquivo) *</span>
+            {{ arquivos(r.duimp_arquivos, False, 'DUIMP') }}
+            {% if editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP' if not r.duimp_arquivos else 'Anexar outro') }}
+            {% if r.duimp_arquivos %}<a class="btn pequeno link" href="{{ url_for('duimp_dados', id=r.id, voltar=volta) }}">Dados da DUIMP / fator</a>{% endif %}
+            {% elif not r.duimp_arquivos %}—{% endif %}</div>{% endif %}
           {% if e == 'EMBARQUE' %}<small class="imp-obs">Banco de débito (Financeiro): <b>{{ r.banco_debito or 'pendente' }}</b></small>{% endif %}
         </div>
       {% endfor %}
       </fieldset>
       {% if editar %}<div class="linha-form"><button class="btn primario">Salvar {{ r.numero }}</button>
-        <small>Anexos (DUIMP etc.) ficam na <a href="{{ url_for('invoice_detalhe', id=r.id) }}#etapa-DESEMBARACO">tela do invoice</a>.</small></div>{% endif %}
+        <small>A DUIMP é anexada aqui mesmo (Desembaraço); os demais anexos ficam na <a href="{{ url_for('invoice_detalhe', id=r.id) }}">tela do invoice</a>.</small></div>{% endif %}
     </form>
+    {% if editar %}<form id="f-duimp-{{ r.id }}" method="post" action="{{ url_for('duimp_anexar', id=r.id) }}" enctype="multipart/form-data" class="form-anexar oculto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ volta }}"></form>{% endif %}
     {% endif %}
   </div>
 </details>

@@ -2,7 +2,7 @@
 {% block titulo %}DUIMP · {{ r.numero }}{% endblock %}
 {% block conteudo %}
 {% set m = r.moeda %}
-<p class="voltar"><a href="{{ url_for('invoice_detalhe', id=r.id) }}#fator">← {{ r.fornecedor }} · {{ r.numero }}</a></p>
+<p class="voltar"><a href="{{ voltar or url_for('invoice_detalhe', id=r.id) ~ '#fator' }}">← {{ r.fornecedor }} · {{ r.numero }}</a></p>
 <h1>Dados da DUIMP</h1>
 <p class="sub">{% if lidos %}Valores lidos do PDF da DUIMP. <strong>Confira cada campo</strong> (corrija o que for preciso) e salve.
   {% elif atual %}Dados já conferidos em {{ atual.conferido_em|data }}. Corrija se necessário.
@@ -12,7 +12,7 @@
 {% if arquivos_pdf %}
 <div class="linha-form ler-pdf">
   <span>Ler de um PDF da DUIMP anexado:</span>
-  {% for a in arquivos_pdf %}<a class="btn pequeno {{ 'primario' if arquivo_id == a.id and lidos }}" href="{{ url_for('duimp_dados', id=r.id, arquivo=a.id) }}">{{ a.nome }}</a>
+  {% for a in arquivos_pdf %}<a class="btn pequeno {{ 'primario' if arquivo_id == a.id and lidos }}" href="{{ url_for('duimp_dados', id=r.id, arquivo=a.id, voltar=voltar) }}">{{ a.nome }}</a>
   <a class="btn pequeno link" href="{{ url_for('arquivo_ver', aid=a.id) }}" target="_blank" rel="noopener">ver</a>{% endfor %}
 </div>
 {% endif %}
@@ -22,6 +22,7 @@
 <form method="post" class="bloco">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="arquivo_id" value="{{ arquivo_id or '' }}">
+  {% if voltar %}<input type="hidden" name="voltar" value="{{ voltar }}">{% endif %}
   <h2>Identificação e câmbio</h2>
   <div class="grade">
     <label>Número da DUIMP<input name="numero" value="{{ d.numero or '' }}" placeholder="26BR0000000000-0"></label>

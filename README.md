@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.97)
+# Controle de Invoices e Descontos (v4.98)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -216,6 +216,11 @@ invoices, ou para "Todos do período" (aí voltam os campos De/Até). Cartões, 
 
 v4.97: no gráfico da **Evolução do fornecedor**, a linha preta do % de C + D virou uma **linha azul com o % de A + B**
 (peças aprovadas), mais grossa e com pontos destacados. A tabela continua mostrando também o % de C + D.
+
+v4.98: na aba **Processos de importação** dá para **anexar a DUIMP sem abrir o invoice**. Na linha de cada invoice aparece o
+botão **Anexar DUIMP** (sem precisar expandir) ou o selo verde **✔ DUIMP** (clique para abrir o arquivo); ao expandir, o card
+**Desembaraço** mostra os arquivos da DUIMP, **Anexar outro** e **Dados da DUIMP / fator**. Ao anexar um PDF, abre a conferência
+dos dados da DUIMP como antes e, ao salvar, o sistema volta para a aba Importação com o invoice aberto.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
