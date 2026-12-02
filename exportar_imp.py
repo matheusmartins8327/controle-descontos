@@ -246,6 +246,10 @@ class Pdf:
         """Barras com o valor escrito em cima de cada uma (no máximo 12). serie: [(rótulo, valor)]"""
         self.historia.append(grafico(titulo, serie, formato, largura or self.largura, altura, cores))
 
+    def grafico_empilhado(self, titulo, rotulos, pcts, totais, cores, altura=190):
+        """v4.95: barras 100% empilhadas (A/B/C/D), com a % em cada parte que couber e o total de peças em cima."""
+        self.historia.append(grafico_empilhado(titulo, rotulos, pcts, totais, cores, self.largura, altura))
+
     def graficos_lado_a_lado(self, itens, altura=150):
         from reportlab.platypus import Table, TableStyle
         larg = self.largura / 2 - 6
@@ -338,6 +342,58 @@ def grafico(titulo, serie, formato, largura, altura, cores=None):
     ch.barLabels.fontName = "Helvetica-Bold"
     ch.barLabels.nudge = 7
     d.add(ch)
+    return d
+
+
+def grafico_empilhado(titulo, rotulos, pcts, totais, cores, largura, altura):
+    from reportlab.graphics.charts.barcharts import VerticalBarChart
+    from reportlab.graphics.shapes import Drawing, String
+    from reportlab.lib import colors
+    d = Drawing(largura, altura + 22)
+    d.add(String(0, altura + 10, txt(titulo), fontName="Helvetica-Bold", fontSize=9, fillColor=colors.HexColor("#1F2933")))
+    if not any(pcts):
+        d.add(String(largura / 2, altura / 2, "—  sem dados suficientes", fontName="Helvetica", fontSize=9,
+                     textAnchor="middle", fillColor=colors.HexColor("#777777")))
+        return d
+    cats = list(cores)
+    ch = VerticalBarChart()
+    ch.x, ch.y = 28, 40
+    ch.width, ch.height = largura - 36, altura - 70
+    ch.data = [[(p or {}).get(k, 0) for p in pcts] for k in cats]
+    ch.categoryAxis.style = "stacked"
+    ch.valueAxis.valueMin, ch.valueAxis.valueMax, ch.valueAxis.valueStep = 0, 100, 20
+    ch.valueAxis.labelTextFormat = "%d%%"
+    ch.valueAxis.labels.fontSize = 6.5
+    ch.categoryAxis.categoryNames = [txt(r) for r in rotulos]
+    ch.categoryAxis.labels.fontSize = 6.5
+    ch.categoryAxis.labels.angle = 30 if len(rotulos) > 8 else 0
+    ch.categoryAxis.labels.boxAnchor = "ne" if len(rotulos) > 8 else "n"
+    ch.barSpacing = 2
+    for i, k in enumerate(cats):
+        ch.bars[i].fillColor = colors.HexColor("#" + cores[k])
+        ch.bars[i].strokeColor = None
+    d.add(ch)
+    passo = ch.width / max(len(rotulos), 1)
+    for i, p in enumerate(pcts):  # % no meio de cada parte (só onde cabe)
+        base = 0
+        for k in cats:
+            v = (p or {}).get(k, 0)
+            if v >= 7:
+                d.add(String(ch.x + passo * (i + .5), ch.y + ch.height * (base + v / 2) / 100 - 2, f"{v:.0f}%",
+                             fontName="Helvetica-Bold", fontSize=6, textAnchor="middle",
+                             fillColor=colors.HexColor("#3A3000") if k == "B" else colors.white))
+            base += v
+    for i, t in enumerate(totais):
+        d.add(String(ch.x + passo * (i + .5), ch.y + ch.height + 4, _fmt(t) if t is not None else "—", fontName="Helvetica",
+                     fontSize=6.5, textAnchor="middle", fillColor=colors.HexColor("#333333")))
+    x = 28
+    for k in cats:
+        from reportlab.graphics.shapes import Rect
+        d.add(Rect(x, 4, 7, 7, fillColor=colors.HexColor("#" + cores[k]), strokeColor=None))
+        d.add(String(x + 10, 5, k, fontName="Helvetica", fontSize=7))
+        x += 30
+    d.add(String(x + 6, 5, txt("número em cima de cada barra = peças inspecionadas"), fontName="Helvetica-Oblique", fontSize=6.5,
+                 fillColor=colors.HexColor("#666666")))
     return d
 
 

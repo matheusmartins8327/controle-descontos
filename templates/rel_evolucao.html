@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block titulo %}Evolução da qualidade{% endblock %}
+{% block conteudo %}
+{% include "_rel_abas.html" %}
+<form class="barra-acoes evol-filtros" id="evol-form" method="get" action="{{ url_for('relatorio_evolucao') }}">
+  <div class="seletor-modo" role="radiogroup" aria-label="Agrupar">
+    {% for k, rot in modos.items() %}
+    <label><input type="radio" name="modo" value="{{ k }}" {{ 'checked' if x.modo == k }}><span>{{ rot }}</span></label>
+    {% endfor %}
+  </div>
+  <label>De<input type="month" name="de" value="{{ x.de }}" required></label>
+  <label>Até<input type="month" name="ate" value="{{ x.ate }}" required></label>
+  <label>Fornecedor<select name="fornecedor" data-opcoes="fornecedores"><option value="">Todos</option>
+    {% for f in x.opcoes.fornecedores %}<option {{ 'selected' if x.fornecedor == f }}>{{ f }}</option>{% endfor %}</select></label>
+  <label>Família<select name="familia" data-opcoes="familias"><option value="">Todas</option>
+    {% for f in x.opcoes.familias %}<option {{ 'selected' if x.familia == f }}>{{ f }}</option>{% endfor %}</select></label>
+  <label>Item<select name="item" data-opcoes="itens" class="evol-item"><option value="">Todos</option>
+    {% for k, d in x.opcoes.itens %}<option value="{{ k }}" {{ 'selected' if x.item == k }}>{{ k }}{{ ' — ' ~ d if d }}</option>{% endfor %}</select></label>
+  <noscript><button class="btn primario">Gerar relatório</button></noscript>
+  <span class="espaco"></span>
+  <a class="btn" id="evol-pdf" href="{{ url_for('relatorio_evolucao', fmt='pdf', **request.args) }}">Baixar PDF</a>
+  <a class="btn" id="evol-xlsx" href="{{ url_for('relatorio_evolucao', fmt='xlsx', **request.args) }}">Baixar Excel</a>
+</form>
+
+<div id="evol-cartoes">{% include "_rel_cartoes.html" %}</div>
+
+<div class="graficos">
+  <div class="grafico largo">
+    <h3>% de peças por categoria <small id="evol-sub">· {{ periodo }}</small></h3>
+    <p class="evol-legenda">Cada barra soma 100%. O número em cima é o total de peças inspecionadas
+      <span id="evol-sub-col">{{ 'no mês' if x.modo == 'mes' else 'no invoice' }}</span>; "—" = sem inspeção.
+      A linha mostra o % de C + D (clique na legenda para esconder ou mostrar uma categoria).</p>
+    <div class="evol-rolagem"><div class="area evol-area" id="evol-area"><canvas id="evol-canvas"></canvas></div></div>
+  </div>
+</div>
+
+<section class="bloco">
+  <h2 id="evol-tab-titulo">{{ 'Por mês' if x.modo == 'mes' else 'Por invoice' }}</h2>
+  <div class="rolagem"><table class="tabela-rel" id="evol-tabela"></table></div>
+</section>
+<script type="application/json" id="evol-dados">{{ x|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart-4.4.1.umd.js') }}"></script>
+<script>
+(function () {
+  var CORES = {{ {'A': '#' ~ cores.A, 'B': '#' ~ cores.B, 'C': '#' ~ cores.C, 'D': '#' ~ cores.D}|tojson }};
+  var URL_BASE = {{ url_for('relatorio_evolucao')|tojson }}, URL_INV = {{ url_for('invoice_detalhe', id=0)|tojson }};
+  var form = document.getElementById('evol-form'), grafico = null, pedido = 0, colsAtuais = [];
+  function num(v, casas) {
+    if (v === null || v === undefined) return '—';
+    return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 });
+  }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+  function params() {
+    var p = new URLSearchParams(new FormData(form));
+    Array.from(p.keys()).forEach(function (k) { if (!p.get(k)) p.delete(k); });
+    return p;
+  }
+  function preencher(sel, lista, valor, todos) {
+    var h = '<option value="">' + todos + '</option>';
+    lista.forEach(function (o) {
+      var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? (o[0] + (o[1] ? ' — ' + o[1] : '')) : o;
+      h += '<option value="' + esc(v) + '"' + (v === valor ? ' selected' : '') + '>' + esc(t) + '</option>';
+    });
+    sel.innerHTML = h;
+  }
+  function cartoes(lista) {
+    document.getElementById('evol-cartoes').innerHTML = '<section class="cartoes-rel">' + lista.map(function (c) {
+      return '<div class="cartao-rel c-' + c[2] + '"><span class="v">' + esc(c[1]) + '</span><span class="r">' + esc(c[0]) + '</span>' +
+        (c[3] ? '<small>' + esc(c[3]) + '</small>' : '') + '</div>';
+    }).join('') + '</section>';
+  }
+  function tabela(x) {
+    var porMes = x.modo === 'mes';
+    var h = '<thead><tr>' + (porMes ? '<th>Mês</th>' : '<th>Invoice</th><th>Fornecedor</th><th>Primeiro laudo</th>') +
+      '<th class="num">Peças inspecionadas</th>' + ['A', 'B', 'C', 'D'].map(function (k) {
+        return '<th class="num"><span class="evol-ponto" style="background:' + CORES[k] + '"></span>' + k + '</th>'; }).join('') +
+      '<th class="num">% C + D</th></tr></thead><tbody>';
+    if (!x.colunas.length) h += '<tr><td colspan="9" class="vazio">Nenhuma inspeção no período e filtros escolhidos.</td></tr>';
+    x.colunas.forEach(function (c) {
+      var inv = c.iid ? '<a href="' + URL_INV.replace(/0$/, c.iid) + '">' + esc(c.rotulo) + '</a>' : esc(c.rotulo);
+      h += '<tr>' + (porMes ? '<td>' + esc(c.rotulo) + '</td>' :
+        '<td>' + inv + '</td><td>' + esc(c.fornecedor) + '</td><td>' + esc(c.detalhe.split(' · ').pop()) + '</td>') +
+        '<td class="num"><strong>' + num(c.total) + '</strong></td>' + ['A', 'B', 'C', 'D'].map(function (k) {
+          return '<td class="num">' + (c.pct ? num(c.pct[k], 1) + '% <small>(' + num(c.qtd[k]) + ')</small>' : '—') + '</td>'; }).join('') +
+        '<td class="num"><strong>' + (c.pct ? num(c.pct.C + c.pct.D, 1) + '%' : '—') + '</strong></td></tr>';
+    });
+    document.getElementById('evol-tabela').innerHTML = h + '</tbody>';
+  }
+  var textos = {
+    id: 'evolTextos',
+    afterDatasetsDraw: function (chart) {
+      var ctx = chart.ctx, cols = colsAtuais;
+      ctx.save(); ctx.textAlign = 'center';
+      chart.data.datasets.forEach(function (ds, i) {
+        if (ds.type === 'line' || !chart.isDatasetVisible(i)) return;
+        chart.getDatasetMeta(i).data.forEach(function (bar, j) {
+          var v = ds.data[j]; if (!v) return;
+          var t = num(v, v < 10 ? 1 : 0) + '%';
+          ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = (ds.label === 'B') ? '#3a3000' : '#fff';
+          if (Math.abs(bar.base - bar.y) > 14 && bar.width > ctx.measureText(t).width + 4) ctx.fillText(t, bar.x, (bar.y + bar.base) / 2);
+        });
+      });
+      var meta = chart.getDatasetMeta(0), topo = chart.scales.y.getPixelForValue(100);
+      ctx.font = '700 12px system-ui, sans-serif'; ctx.fillStyle = '#212529'; ctx.textBaseline = 'bottom';
+      meta.data.forEach(function (bar, j) {
+        var c = cols[j];
+        ctx.fillText(c.total === null ? '—' : num(c.total) + ' pç', bar.x, topo - 4);
+      });
+      ctx.restore();
+    }
+  };
+  function desenhar(x) {
+    var area = document.getElementById('evol-area'), canvas = document.getElementById('evol-canvas');
+    if (typeof Chart === 'undefined') { area.innerHTML = '<p class="grafico-aviso">Não foi possível carregar a biblioteca de gráficos. Os números estão na tabela e no Excel/PDF.</p>'; return; }
+    if (grafico) { grafico.destroy(); grafico = null; }
+    var vazio = document.getElementById('evol-vazio');
+    if (vazio) vazio.remove();
+    if (!x.colunas.some(function (c) { return c.total; })) {
+      canvas.style.display = 'none';
+      area.insertAdjacentHTML('beforeend', '<p class="grafico-aviso" id="evol-vazio">— nenhuma inspeção no período e filtros escolhidos</p>');
+      area.style.minWidth = ''; return;
+    }
+    canvas.style.display = '';
+    colsAtuais = x.colunas;
+    area.style.minWidth = Math.max(0, x.colunas.length * (x.modo === 'mes' ? 56 : 70)) + 'px';
+    var rotulos = x.colunas.map(function (c) { return x.modo === 'mes' ? c.rotulo : [c.rotulo, c.detalhe]; });
+    var ds = ['A', 'B', 'C', 'D'].map(function (k) {
+      return { label: k, data: x.colunas.map(function (c) { return c.pct ? c.pct[k] : null; }), backgroundColor: CORES[k],
+               stack: 'cat', maxBarThickness: 64, order: 2 };
+    });
+    ds.push({ type: 'line', label: '% C + D', stack: 'linha', order: 1, data: x.colunas.map(function (c) { return c.pct ? Math.round((c.pct.C + c.pct.D) * 10) / 10 : null; }),
+              borderColor: '#1f2933', backgroundColor: '#1f2933', borderWidth: 2, pointRadius: 4, pointBorderColor: '#fff', pointBorderWidth: 1.5, spanGaps: true, tension: .2 });
+    grafico = new Chart(canvas, {
+      type: 'bar', data: { labels: rotulos, datasets: ds },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 22 } },
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom', labels: { sort: function (a, b) { return a.datasetIndex - b.datasetIndex; } } },
+          tooltip: { callbacks: {
+            title: function (it) { var c = x.colunas[it[0].dataIndex]; return [].concat(rotulos[it[0].dataIndex]).filter(Boolean).join(' · ') + ' — ' + (c.total === null ? 'sem inspeção' : num(c.total) + ' peças'); },
+            label: function (it) { var c = x.colunas[it.dataIndex]; if (it.raw === null) return null;
+              if (it.dataset.type === 'line') return '% C + D: ' + num(it.raw, 1) + '%';
+              return it.dataset.label + ': ' + num(it.raw, 1) + '% (' + num(c.qtd[it.dataset.label]) + ' pç)'; } } } },
+        scales: { x: { stacked: true, ticks: { autoSkip: false, maxRotation: 50, font: { size: 11 } } },
+                  y: { stacked: true, min: 0, max: 100, ticks: { callback: function (v) { return v + '%'; } } } }
+      },
+      plugins: [textos]
+    });
+  }
+  function aplicar(x) {
+    preencher(form.fornecedor, x.opcoes.fornecedores, x.fornecedor, 'Todos');
+    preencher(form.familia, x.opcoes.familias, x.familia, 'Todas');
+    preencher(form.item, x.opcoes.itens, x.item, 'Todos');
+    if (x.cartoes) cartoes(x.cartoes);
+    document.getElementById('evol-tab-titulo').textContent = x.modo === 'mes' ? 'Por mês' : 'Por invoice';
+    document.getElementById('evol-sub-col').textContent = x.modo === 'mes' ? 'no mês' : 'no invoice';
+    if (x.filtros_txt) document.getElementById('evol-sub').textContent = '· ' + x.filtros_txt;
+    tabela(x); desenhar(x);
+    var q = params().toString();
+    document.getElementById('evol-pdf').href = URL_BASE + '.pdf' + (q ? '?' + q : '');
+    document.getElementById('evol-xlsx').href = URL_BASE + '.xlsx' + (q ? '?' + q : '');
+    try { history.replaceState(null, '', URL_BASE + (q ? '?' + q : '')); } catch (e) {}
+  }
+  function atualizar() {
+    var n = ++pedido;
+    form.classList.add('carregando');
+    fetch(URL_BASE + '.json?' + params().toString(), { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (x) { if (n === pedido) aplicar(x); })
+      .catch(function () { if (n === pedido) form.submit(); })
+      .finally(function () { if (n === pedido) form.classList.remove('carregando'); });
+  }
+  form.addEventListener('change', function (ev) {
+    if ((ev.target.name === 'de' || ev.target.name === 'ate') && !ev.target.value) return;
+    atualizar();
+  });
+  form.addEventListener('submit', function (ev) { ev.preventDefault(); atualizar(); });
+  aplicar(JSON.parse(document.getElementById('evol-dados').textContent));
+})();
+</script>
+{% endblock %}

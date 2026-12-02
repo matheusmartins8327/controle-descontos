@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.94"
+VERSAO = "4.95"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5858,6 +5858,159 @@ def relatorio_reclassificacoes(fmt=None):
     fornecedores = get_db().execute("SELECT id, nome FROM fornecedores ORDER BY nome").fetchall()
     return render_template("rel_reclassificacoes.html", x=x, cartoes=cartoes, de=de, ate=ate, periodo=periodo, forn=forn,
                            fornecedores=fornecedores, rimp=rimp, aba="reclassificacoes")
+
+
+# ---------------------------------------------------------------------------
+# v4.95: evolução da qualidade do fornecedor (% A/B/C/D por mês ou por invoice), com filtros dinâmicos
+# ---------------------------------------------------------------------------
+MODOS_EVOLUCAO = {"mes": "Por mês", "invoice": "Por invoice"}
+
+
+def _periodo_evolucao():
+    """Meses 'AAAA-MM' do relatório de evolução. Padrão: os últimos 12 meses (incluindo o atual)."""
+    de, ate = request.args.get("de") or "", request.args.get("ate") or ""
+    ok = all(len(x) == 7 and x[4] == "-" and x[:4].isdigit() and x[5:].isdigit() and 1 <= int(x[5:]) <= 12 for x in (de, ate))
+    if not ok:
+        h = date.fromisoformat(hoje())
+        ate = h.strftime("%Y-%m")
+        m = h.year * 12 + h.month - 1 - 11
+        de = f"{m // 12:04d}-{m % 12 + 1:02d}"
+    return (de, ate) if de <= ate else (ate, de)
+
+
+def _meses_entre(de, ate):
+    a, b = int(de[:4]) * 12 + int(de[5:]) - 1, int(ate[:4]) * 12 + int(ate[5:]) - 1
+    return [f"{m // 12:04d}-{m % 12 + 1:02d}" for m in range(a, b + 1)]
+
+
+def dados_evolucao(modo, de, ate, fornecedor="", familia="", item=""):
+    """Qualidade A/B/C/D da base de inspeção ao longo do tempo. Data de cada evento: REPORT DATE (data do laudo) ou, sem ela,
+    a data da inspeção. Por mês: uma coluna por mês do período (mês sem inspeção = sem dados, nunca zero). Por invoice: uma
+    coluna por invoice, na ordem do primeiro laudo. Os filtros de família e item só oferecem o que existe nos filtros acima
+    deles; um valor escolhido que deixou de existir é ignorado."""
+    db = get_db()
+    data_ev = "substr(COALESCE(NULLIF(trim(e.report_date), ''), e.data_inspecao), 1, 10)"
+    forn_ev = "COALESCE(f.nome, fm.nome_sistema, trim(e.fornecedor_excel))"
+    sql = (f"SELECT {forn_ev} AS forn, e.grupo, COALESCE(i.numero, e.invoice_excel) AS invoice, i.id AS iid,"
+           f" {data_ev} AS dt, trim(COALESCE(e.familia, '')) AS familia, upper(trim(COALESCE(e.produto, ''))) AS produto,"
+           " MAX(e.descricao) AS descricao, e.categoria, SUM(e.quantidade) AS q "
+           + SQL_BASE + f" WHERE e.categoria IN ('A', 'B', 'C', 'D') AND substr({data_ev}, 1, 7) BETWEEN ? AND ?"
+           " GROUP BY 1, 2, 3, 4, 5, 6, 7, 9")
+    linhas = [dict(x) for x in db.execute(sql, (de, ate)) if (x["q"] or 0) > 0 and x["forn"]]
+    # opções em cascata: fornecedor → família → item
+    fornecedores = sorted({x["forn"] for x in linhas}, key=str.lower)
+    if fornecedor not in fornecedores:
+        fornecedor = ""
+    linhas = [x for x in linhas if not fornecedor or x["forn"] == fornecedor]
+    familias = sorted({x["familia"] for x in linhas if x["familia"]}, key=str.lower)
+    if familia not in familias:
+        familia = ""
+    linhas = [x for x in linhas if not familia or x["familia"] == familia]
+    itens = {}
+    for x in linhas:
+        if x["produto"]:
+            itens.setdefault(x["produto"], x["descricao"] or "")
+    if item not in itens:
+        item = ""
+    linhas = [x for x in linhas if not item or x["produto"] == item]
+    # colunas
+    cols = {}
+    if modo == "mes":
+        for m in _meses_entre(de, ate):
+            cols[m] = {"chave": m, "rotulo": rimp.mes_ano(m + "-01"), "detalhe": "", "data": m + "-01"}
+    for x in linhas:
+        if modo == "mes":
+            c = cols.get(x["dt"][:7])
+            if c is None:
+                continue
+        else:
+            c = cols.setdefault(x["grupo"], {"chave": x["grupo"], "rotulo": x["invoice"] or x["grupo"][4:], "iid": x["iid"],
+                                             "fornecedor": x["forn"], "data": x["dt"]})
+            c["data"] = min(c["data"], x["dt"])
+        c.setdefault("q", {"A": 0, "B": 0, "C": 0, "D": 0})[x["categoria"]] += x["q"] or 0
+    lista = sorted(cols.values(), key=lambda c: (c["data"], c["rotulo"]))
+    tot = {"A": 0, "B": 0, "C": 0, "D": 0}
+    varios = len({c.get("fornecedor") for c in lista}) > 1
+    for c in lista:
+        q = c.pop("q", None)
+        c["total"] = round(sum(q.values()), 3) if q else None
+        c["qtd"] = {k: round(v, 3) for k, v in q.items()} if q else None
+        c["pct"] = {k: round(v / c["total"] * 100, 1) for k, v in q.items()} if q and c["total"] else None
+        if modo == "invoice":
+            c["detalhe"] = (c["fornecedor"] + " · " if varios else "") + (rimp.dma(c["data"]) if c["data"] else "")
+        for k in tot:
+            tot[k] += (q or {}).get(k, 0)
+    total = sum(tot.values())
+    return {"modo": modo, "de": de, "ate": ate, "fornecedor": fornecedor, "familia": familia, "item": item,
+            "colunas": lista, "total": round(total, 3), "qtd": tot,
+            "pct": {k: round(v / total * 100, 1) for k, v in tot.items()} if total else None,
+            "n_invoices": len({x["grupo"] for x in linhas}),
+            "opcoes": {"fornecedores": fornecedores, "familias": familias,
+                       "itens": [[k, v] for k, v in sorted(itens.items())]}}
+
+
+def _cartoes_evolucao(x):
+    p = x["pct"] or {}
+    cd = (p["C"] + p["D"]) if p else None
+    return [("Peças inspecionadas", rimp.num(x["total"] or None, 0), "neutro", f"{x['n_invoices']} invoice(s)"),
+            ("% A", rimp.num(p.get("A"), 1, "%"), "verde" if p else "neutro", "aprovadas"),
+            ("% B", rimp.num(p.get("B"), 1, "%"), "neutro", ""),
+            ("% C", rimp.num(p.get("C"), 1, "%"), "neutro", ""),
+            ("% D", rimp.num(p.get("D"), 1, "%"), "vermelho" if p.get("D") else "neutro", ""),
+            ("% C + D", rimp.num(cd, 1, "%"), "amarelo" if cd else "neutro", "no período e filtros escolhidos")]
+
+
+def _filtros_evolucao_txt(x):
+    partes = [x["fornecedor"] or "Todos os fornecedores"]
+    if x["familia"]:
+        partes.append("família " + x["familia"])
+    if x["item"]:
+        partes.append("item " + x["item"])
+    return " · ".join(partes)
+
+
+@app.route("/relatorios/evolucao")
+@app.route("/relatorios/evolucao.<fmt>")
+@login_obrigatorio
+def relatorio_evolucao(fmt=None):
+    modo = request.args.get("modo") if request.args.get("modo") in MODOS_EVOLUCAO else "mes"
+    de, ate = _periodo_evolucao()
+    x = dados_evolucao(modo, de, ate, request.args.get("fornecedor", ""), request.args.get("familia", ""),
+                       request.args.get("item", ""))
+    cartoes = _cartoes_evolucao(x)
+    periodo = f"{rimp.mes_ano(de + '-01')} a {rimp.mes_ano(ate + '-01')}"
+    if fmt == "json":
+        x["cartoes"] = cartoes
+        x["filtros_txt"] = _filtros_evolucao_txt(x)
+        return jsonify(x)
+    pct = lambda c, k: c["pct"][k] if c["pct"] else "—"
+    cab = (["Mês"] if modo == "mes" else ["Invoice", "Fornecedor", "Primeiro laudo"]) + \
+          ["Peças inspecionadas", "A", "B", "C", "D", "% A", "% B", "% C", "% D", "% C + D"]
+    linhas = [([c["rotulo"]] if modo == "mes" else [c["rotulo"], c["fornecedor"], rimp.dma(c["data"])])
+              + [c["total"] if c["total"] is not None else "—"]
+              + [c["qtd"][k] if c["qtd"] else "—" for k in "ABCD"] + [pct(c, k) for k in "ABCD"]
+              + [round(c["pct"]["C"] + c["pct"]["D"], 1) if c["pct"] else "—"] for c in x["colunas"]]
+    titulo = f"Evolução da qualidade · {MODOS_EVOLUCAO[modo].lower()} · {periodo} · {_filtros_evolucao_txt(x)}"
+    nome = f"evolucao-qualidade-{modo}-{de}-a-{ate}"
+    if fmt == "xlsx":
+        return _baixar(exp_imp.xlsx([{"nome": "Evolução", "titulo": titulo, "cab": cab, "linhas": linhas}]), nome + ".xlsx", XLSX_MIME)
+    if fmt == "pdf":
+        if not _pdf_disponivel():
+            return redirect(url_for("relatorio_evolucao", **request.args))
+        pdf = exp_imp.Pdf("Evolução da qualidade", f"{MODOS_EVOLUCAO[modo].lower()} · {periodo} · {_filtros_evolucao_txt(x)}",
+                          paisagem=True)
+        pdf.cartoes(cartoes, 6)
+        cols = x["colunas"]
+        for i in range(0, max(len(cols), 1), 24):
+            parte = cols[i:i + 24]
+            pdf.grafico_empilhado("% de peças por categoria" + (" (continuação)" if i else ""),
+                                  [c["rotulo"] for c in parte], [c["pct"] for c in parte], [c["total"] for c in parte],
+                                  {k: rel.CORES[k] for k in "ABCD"})
+        pdf.h2("Tabela")
+        pdf.tabela(cab, linhas, vazio="Nenhuma inspeção no período e filtros escolhidos.")
+        return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
+    return render_template("rel_evolucao.html", x=x, cartoes=cartoes, modos=MODOS_EVOLUCAO, cores=rel.CORES,
+                           periodo=periodo, aba="evolucao")
 
 
 FILTROS_SEMANAL = {"a_entregar": "A entregar", "entregues": "Entregues", "todos": "Todos"}

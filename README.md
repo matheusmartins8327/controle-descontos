@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.94)
+# Controle de Invoices e Descontos (v4.95)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -198,6 +198,15 @@ v4.94: o menu lateral agora **abre sozinho quando o mouse chega perto da borda e
 afasta. Não há mais seta para expandir ou recolher. Fechado, ele mostra só os ícones; aberto, fica por cima da tela
 (o conteúdo não se mexe). Há um pequeno atraso para não abrir quando o mouse só passa pela borda. Pelo teclado (Tab),
 o menu abre ao receber o foco, e o Esc fecha. No celular continua igual: botão ☰ para abrir, × ou toque fora para fechar.
+
+v4.95: novo relatório **Relatórios → Qualidade → Evolução do fornecedor**: um gráfico de barras 100% empilhadas mostra, ao
+longo do tempo, o % de peças A, B, C e D, com a linha do % de C + D por cima. Duas configurações: **Por mês** (uma barra por
+mês do período; mês sem inspeção aparece com "—") e **Por invoice** (uma barra por invoice, na ordem do primeiro laudo). Em
+cima de cada barra aparece o **total de peças inspecionadas** daquele mês ou invoice. Os filtros (período, fornecedor,
+família e item) atualizam o gráfico na hora, sem recarregar a página, e cada um só oferece o que existe nos filtros acima
+dele (ex.: só as famílias do fornecedor escolhido). Abaixo do gráfico, a tabela com as quantidades e os %, e os botões
+Baixar PDF e Baixar Excel geram os arquivos com os mesmos filtros. A data de cada evento é a REPORT DATE (data do laudo) ou,
+sem ela, a data da inspeção; vale a categoria final (depois das reclassificações).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
