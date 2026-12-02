@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.98"
+VERSAO = "4.99"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -6304,7 +6304,7 @@ CATEGORIAS_CUSTO = [
     ("Armazenagem zona primária", False), ("Armazenagem zona secundária", False),
     ("Frete remoção (zona primária → secundária)", False), ("Frete nacional", False), ("GRU / Anuência", False),
     ("Emissão de LI / LPCO", False), ("Sindicato dos despachantes", False), ("Honorários do despachante", False),
-    ("ISS despachante", False), ("Multa / taxas adicionais", False),
+    ("ISS despachante", False), ("Multa / taxas adicionais", False), ("Desconsolidação", False),
 ]
 NOMES_CATEGORIA = [c for c, _r in CATEGORIAS_CUSTO]
 RECUPERAVEL = dict(CATEGORIAS_CUSTO)
@@ -6716,6 +6716,10 @@ def duimp_anexar(id):
 CAMPOS_DUIMP_CATEGORIA = [("ii", "II"), ("ipi", "IPI"), ("pis", "PIS"), ("cofins", "COFINS"), ("icms", "ICMS"),
                           ("taxa_siscomex", "Taxa Siscomex"), ("frete_brl", "Frete internacional + taxas"),
                           ("multa", "Multa / taxas adicionais")]
+# v4.99: custos fora da DUIMP que a Importação já lança na conferência (valor digitado; vazio = nada a lançar).
+# (campo do formulário, categorias possíveis — a primeira é o padrão)
+EXTRAS_DUIMP = [("extra_armazenagem", ["Armazenagem zona primária", "Armazenagem zona secundária"]),
+                ("extra_desconsolidacao", ["Desconsolidação"])]
 
 
 def garantir_pypdf():
@@ -6870,6 +6874,13 @@ def duimp_dados(id):
                            (id, categoria, valor, dados["data_registro"] if campo not in ("frete_brl",) else None,
                             g.usuario["id"], agora()))
                 feitos.append(f"{categoria} {fmt_moeda(valor, 'BRL')}")
+        for campo, cats in EXTRAS_DUIMP:
+            valor = parse_num((f.get(campo) or "").strip())
+            categoria = f.get(f"cat_{campo}") if f.get(f"cat_{campo}") in cats else cats[0]
+            if valor and f.get(f"acao_{campo}") == "criar":
+                db.execute("INSERT INTO lancamentos (invoice_id, tipo, valor, data_pagamento, criado_por, criado_em)"
+                           " VALUES (?, ?, ?, NULL, ?, ?)", (id, categoria, valor, g.usuario["id"], agora()))
+                feitos.append(f"{categoria} {fmt_moeda(valor, 'BRL')}")
         registrar_evento(id, "Dados da DUIMP conferidos" + (f" ({dados['numero']})" if dados["numero"] else ""),
                          (f"Taxa {fmt_num(dados['taxa_cambio'], 4)}" if dados["taxa_cambio"] else "")
                          + (" · lançamentos: " + "; ".join(feitos) if feitos else ""))
@@ -6900,20 +6911,27 @@ def duimp_dados(id):
     base = lidos or (dict(atual) if atual else {c: None for c in leitor_duimp.CAMPOS})
     if not arquivo_id and atual:
         arquivo_id = atual["arquivo_id"]
+    if lidos:  # v4.99: ICMS e frete não vêm do PDF por padrão (a Importação digita, se for o caso)
+        for campo in ("icms", "frete_brl"):
+            base[campo] = atual[campo] if atual else None
     linhas = []
     for campo, categoria in CAMPOS_DUIMP_CATEGORIA:
         ja = existentes.get(categoria, [])
         valor = base.get(campo)
+        if campo == "multa" and not valor and not ja:
+            continue  # v4.99: a linha da multa só aparece se já houver valor ou lançamento
         if not ja:
-            padrao = "criar" if valor and campo != "frete_brl" else "nada"
+            padrao = "criar" if valor or campo in ("frete_brl", "icms") else "nada"
         elif len(ja) == 1 and valor and abs((ja[0]["valor"] or 0) - valor) > TOLERANCIA:
             padrao = "atualizar"
         else:
             padrao = "nada"
         linhas.append({"campo": campo, "categoria": categoria, "valor": valor, "existentes": ja, "padrao": padrao,
                        "recuperavel": RECUPERAVEL[categoria]})
+    extras = [{"campo": campo, "categorias": cats, "existentes": [l for c in cats for l in existentes.get(c, [])]}
+              for campo, cats in EXTRAS_DUIMP]
     arquivos_pdf = [x for x in r["duimp_arquivos"] if x["nome"].lower().endswith(".pdf")]
-    return render_template("duimp_dados.html", voltar=voltar_seguro(None), r=r, d=base, avisos=avisos, lidos=bool(lidos), linhas=linhas,
+    return render_template("duimp_dados.html", extras=extras, voltar=voltar_seguro(None), r=r, d=base, avisos=avisos, lidos=bool(lidos), linhas=linhas,
                            arquivo_id=arquivo_id, atual=atual, arquivos_pdf=arquivos_pdf)
 
 

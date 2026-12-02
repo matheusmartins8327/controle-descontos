@@ -982,3 +982,6 @@ tr.q-oculto td:last-child { text-decoration: none; }
 .duimp-chip .btn-anexar { background: #fff; }
 .imp-duimp { margin: .3rem 0 .6rem; }
 .imp-etapa label.btn-anexar { flex-direction: row; display: inline-flex; align-items: center; gap: .3rem; }
+/* v4.99: nome comprido do arquivo não passa por cima dos outros campos */
+.campo-arquivo { width: 100%; min-width: 0; }
+.campo-arquivo .arq { max-width: 100%; min-width: 0; }

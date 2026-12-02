@@ -55,12 +55,24 @@
         {% if l.existentes|length == 1 and l.existentes[0].lancado_erp %}<small class="bloco-linha">Se atualizar, volta para conferência do Financeiro no MEGA.</small>{% endif %}</td>
       </tr>
     {% endfor %}
+    {% for x in extras %}
+      <tr>
+        <td>{% if x.categorias|length > 1 %}<select name="cat_{{ x.campo }}">{% for c in x.categorias %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+          {% else %}{{ x.categorias[0] }}<input type="hidden" name="cat_{{ x.campo }}" value="{{ x.categorias[0] }}">{% endif %}
+          <small class="bloco-linha">entra no fator · fora da DUIMP</small></td>
+        <td class="num"><input name="{{ x.campo }}" inputmode="decimal" class="num" value="" placeholder="—"></td>
+        <td>{% for l in x.existentes %}<div>{{ l.valor|moeda('BRL') if l.valor is not none else 'sem valor' }} <small>{{ l.tipo }}{{ ' · lançado no MEGA' if l.lancado_erp }}</small></div>{% else %}<small>—</small>{% endfor %}</td>
+        <td><select name="acao_{{ x.campo }}"><option value="criar" selected>{{ 'Criar mais um lançamento' if x.existentes else 'Criar lançamento' }}</option>
+          <option value="nada">Não mexer nos lançamentos</option></select>
+          <small class="bloco-linha">Vazio = nada é lançado.</small></td>
+      </tr>
+    {% endfor %}
     </tbody>
   </table>
   </div>
-  <p class="sub">Os demais custos (armazenagem, fretes nacionais, despachante, AFRMM, LI/LPCO…) são lançados na aba
+  <p class="sub">Os demais custos (fretes nacionais, despachante, AFRMM, LI/LPCO…) são lançados na aba
     <a href="{{ url_for('lancamentos', q=r.numero) }}">Lançamentos Financeiros</a>, escolhendo a categoria.</p>
   <button class="btn primario">Salvar dados da DUIMP</button>
-  <a class="btn link" href="{{ url_for('invoice_detalhe', id=r.id) }}#fator">Cancelar</a>
+  <a class="btn link" href="{{ voltar or url_for('invoice_detalhe', id=r.id) ~ '#fator' }}">Cancelar</a>
 </form>
 {% endblock %}

@@ -41,12 +41,12 @@
             {% else %}<textarea name="{{ campo }}" rows="1">{{ r[campo] or '' }}</textarea>{% endif %}
           </label>
           {% endif %}
-          {% endfor %}
-          {% if e == 'DESEMBARACO' %}<div class="campo-arquivo arquivos imp-duimp"><span class="rotulo-arq">DUIMP (arquivo) *</span>
+          {% if campo == 'data_registro_br' %}<div class="campo-arquivo arquivos imp-duimp"><span class="rotulo-arq">DUIMP (arquivo) *</span>
             {{ arquivos(r.duimp_arquivos, False, 'DUIMP') }}
             {% if editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP' if not r.duimp_arquivos else 'Anexar outro') }}
             {% if r.duimp_arquivos %}<a class="btn pequeno link" href="{{ url_for('duimp_dados', id=r.id, voltar=volta) }}">Dados da DUIMP / fator</a>{% endif %}
             {% elif not r.duimp_arquivos %}—{% endif %}</div>{% endif %}
+          {% endfor %}
           {% if e == 'EMBARQUE' %}<small class="imp-obs">Banco de débito (Financeiro): <b>{{ r.banco_debito or 'pendente' }}</b></small>{% endif %}
         </div>
       {% endfor %}
