@@ -7,7 +7,7 @@
   Processos revisa e aprova.</p>
 
 <div class="linha-form insp-topo">
-  {% if admin %}<a class="btn {{ 'primario' if sugestoes }}" href="{{ url_for('qualidade_defeitos') }}">Catálogo de defeitos{% if sugestoes %} · {{ sugestoes }} sugestão(ões) do CQR{% endif %}</a>{% endif %}
+  {% if admin %}<a class="btn" href="{{ url_for('traducoes') }}">Termos de tradução (inglês dos defeitos)</a>{% endif %}
   {% if todos %}<a class="btn" href="{{ url_for('qualidade') }}">Só os invoices em andamento</a>
   {% else %}<a class="btn" href="{{ url_for('qualidade', todos=1) }}">Todos os invoices com inspeção</a>{% endif %}
 </div>

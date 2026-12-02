@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.00)
+# Controle de Invoices e Descontos (v5.01)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -228,7 +228,16 @@ de arquivo compridos são cortados com "…" (não passam mais por cima dos outr
 **Multa / taxas adicionais** só aparece se já houver valor ou lançamento; e há duas linhas novas, vazias e com "Criar lançamento":
 **Armazenagem** (escolha zona primária ou secundária) e **Desconsolidação** (nova categoria de custo, entra no fator).
 
-v5.00: novo campo obrigatório **Chave da DUIMP** (só números) na etapa **Desembaraço**, logo abaixo do anexo da DUIMP, na aba
+v5.00: Relatórios de Qualidade sem cadastro próprio de defeitos: **os defeitos são os termos da falha do MEGA** (os mesmos
+da base de inspeção), com o nome em inglês do glossário de **Termos de tradução** (o mesmo do relatório de desconto). Na foto,
+o CQR escolhe entre os defeitos encontrados no item, no invoice ou já registrados na base (ou escreve, se ainda não estiver no
+MEGA); termo sem tradução pode ser traduzido direto na tela do item. As **medições são lidas dos PDFs "RCQ 43 - Registro de
+Inspeção"**: envie um ou vários por item (ou vários de uma vez na tela do invoice, cada um vai para o item do código escrito
+nele). Cada relatório é um lote/sequência diferente: as peças medidas se somam e o relatório ao fornecedor mostra só a
+especificação e o menor e o maior valor encontrado em todos eles. O mesmo PDF (mesma sequência) não entra duas vezes, e PDF
+de outro item ou de outra fatura é recusado. O Catálogo de defeitos da v4.91 foi retirado.
+
+v5.01: novo campo obrigatório **Chave da DUIMP** (só números) na etapa **Desembaraço**, logo abaixo do anexo da DUIMP, na aba
 Importação e na tela do invoice. Quem preenche é a Importação; sem a chave o Desembaraço não é concluído (aparece em "Para
 concluir" e nas pendências). Invoices que já tinham concluído o desembaraço antes desta versão ficam dispensados.
 

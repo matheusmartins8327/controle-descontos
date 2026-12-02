@@ -4,13 +4,12 @@
   <select name="defeito" class="q-defeito" data-sufixo="{{ sufixo }}" required>
     <option value="">— escolha o defeito —</option>
     {% for grupo, lst in opcoes %}<optgroup label="{{ grupo }}">
-      {% for d in lst %}<option value="{{ d.id }}" {{ 'selected' if atual == d.id }}>{{ d.nome_pt }}{% if d.situacao == 'PROVISORIO' %} (sugerido){% endif %}</option>{% endfor %}
+      {% for d in lst %}<option value="{{ d.chave }}" {{ 'selected' if atual == d.chave }}>{{ d.texto }}{% if d.en %} · {{ d.en }}{% endif %}</option>{% endfor %}
     </optgroup>{% endfor %}
-    <option value="novo">➕ Não encontrei: sugerir um defeito novo</option>
+    <option value="novo">✎ Não está na lista: escrever o defeito</option>
   </select>
   <span class="q-novo" id="novo-{{ sufixo }}" hidden>
-    <input name="novo_nome" placeholder="Nome do defeito (em português)" maxlength="80" autocomplete="off">
-    <select name="novo_grupo"><option value="">Grupo…</option>{% for gname in qld.GRUPOS %}<option>{{ gname }}</option>{% endfor %}</select>
+    <input name="novo_nome" placeholder="Defeito como no MEGA (ex.: AFIAÇÃO)" maxlength="80" autocomplete="off">
     <span class="q-parecidos"></span>
   </span>
 {% endmacro %}
@@ -42,17 +41,18 @@
   {% endif %}
   {% if it.fotos %}
   <div class="q-fotos">
-    {% for f in it.fotos %}{% set d = defs.get(f.defeito) %}
+    {% for f in it.fotos %}
     <figure class="q-foto">
       <a href="{{ url_for('qualidade_foto', id=f.id) }}" target="_blank"><img src="{{ url_for('qualidade_foto', id=f.id) }}" alt="Foto {{ f.nome }}" loading="lazy"></a>
       <figcaption>
-        <strong>{{ d.nome_pt if d else 'Sem defeito (escolha outro)' }}</strong>{% if d and d.situacao == 'PROVISORIO' %} <span class="q-sit q-preparo">sugerido</span>{% endif %}
-        {% if d and d.nome_en %}<br><small>{{ d.nome_en }}</small>{% endif %}
+        <strong>{{ f.termo_texto or 'Sem defeito (escolha)' }}</strong>
+        {% if f.termo and glos.get(f.termo) %}<br><small>{{ glos[f.termo] }}</small>{% endif %}
+        {% if it.eventos and f.termo and f.termo not in it.termos %}<br><span class="q-sit q-pendente">não está no MEGA deste item</span>{% endif %}
         <br><small>{{ f.usuario or '—' }} · {{ f.enviado_em|data }}</small>
         {% if pode_fotos and (admin or (f.enviado_por == g.usuario.id and it.situacao not in (qld.APROVADO, qld.ENVIADO))) %}
         <details><summary>Alterar</summary>
-          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="foto_id" value="{{ f.id }}">
-            {{ escolha_defeito('f' ~ f.id, f.defeito) }}
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ f.id }}">
+            {{ escolha_defeito('f' ~ f.id, f.termo) }}
             <button class="btn pequeno" name="acao" value="foto_defeito">Trocar o defeito</button>
             <button class="btn pequeno perigo" name="acao" value="foto_apagar" formnovalidate onclick="return confirm('Apagar esta foto?')">Apagar</button>
           </form></details>
@@ -73,19 +73,19 @@
     {% if it.dados.solucao %}<br><span class="q-sit q-pendente">C + D acima de 20%: o relatório pede uma solução ao fornecedor</span>{% endif %}</p>
   <p class="sub"><small>Categorias e falhas originais do MEGA: as reclassificações do desconto não mudam este relatório, e o que for
     ocultado aqui não muda o desconto.</small></p>
-  {% if it.citados %}
+  {% if it.termos %}
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="ocultar">
     <div class="rolagem"><table>
-      <thead><tr><th>Defeito</th><th>Inglês (relatório)</th><th class="num">B</th><th class="num">C</th><th class="num">D</th><th class="num">Fotos</th><th>Ocultar do fornecedor</th></tr></thead>
+      <thead><tr><th>Defeito (MEGA)</th><th>Inglês (relatório)</th><th class="num">B</th><th class="num">C</th><th class="num">D</th><th class="num">Fotos</th><th>Ocultar do fornecedor</th></tr></thead>
       <tbody>
-      {% for did in it.citados_ord %}{% set d = defs[did] %}{% set qq = it.bruto.defeitos.get(did, {'B':0,'C':0,'D':0}) %}
-        <tr class="{{ 'q-oculto' if did in it.ocultos }}">
-          <td>{{ d.nome_pt }}{% if d.situacao != 'ATIVO' %} <span class="q-sit q-preparo">a aprovar</span>{% endif %}</td>
-          <td>{{ d.nome_en or '—' }}</td>
+      {% for k in it.termos_ord %}{% set qq = it.bruto.defeitos.get(k, {'B':0,'C':0,'D':0}) %}
+        <tr class="{{ 'q-oculto' if k in it.ocultos }}">
+          <td>{{ it.termos[k] }}</td>
+          <td>{{ glos.get(k) or '' }}{% if not glos.get(k) %}<span class="q-sit q-pendente">sem tradução</span>{% endif %}</td>
           {% for c in 'BCD' %}<td class="num">{{ qq[c]|qtd if qq[c] else '–' }}</td>{% endfor %}
-          <td class="num">{{ it.fotos|selectattr('defeito', 'equalto', did)|list|length or '' }}</td>
-          <td><label class="q-check"><input type="checkbox" name="oculto" value="{{ did }}" {{ 'checked' if did in it.ocultos }} {{ 'disabled' if not admin }}> ocultar</label></td>
+          <td class="num">{{ it.fotos|selectattr('termo', 'equalto', k)|list|length or '' }}</td>
+          <td><label class="q-check"><input type="checkbox" name="oculto" value="{{ k }}" {{ 'checked' if k in it.ocultos }} {{ 'disabled' if not admin }}> ocultar</label></td>
         </tr>
       {% endfor %}
       </tbody>
@@ -93,30 +93,53 @@
     {% if admin %}<div class="acoes"><button class="btn">Salvar o que vai ao fornecedor</button></div>{% endif %}
   </form>
   {% endif %}
-  {% if it.c.nao_mapeados %}<p class="sub">Termos do MEGA sem defeito no catálogo: {{ it.c.nao_mapeados.values()|join(', ') }}.
-    {% if admin %}<a href="{{ url_for('qualidade_defeitos') }}#termos">Ligar no catálogo</a>{% endif %}</p>{% endif %}
+  {% if it.sem_traducao and admin %}
+  <form method="post" class="q-traduzir">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="traduzir">
+    <p><strong>Tradução para o inglês</strong> (vai para o glossário de Termos de tradução, o mesmo do relatório de desconto):</p>
+    {% for k in it.sem_traducao %}<label>{{ it.termos.get(k, k) }} <input type="hidden" name="chave" value="{{ k }}"><input name="texto_en" maxlength="200" placeholder="em inglês"></label>{% endfor %}
+    <div class="acoes"><button class="btn primario">Salvar traduções</button></div>
+  </form>
+  {% endif %}
   {% else %}<p class="vazio">Os dados de inspeção deste item ainda não foram importados da base do MEGA.</p>{% endif %}
 </section>
 
 <section class="bloco">
   <h2>Medições (dimensional)</h2>
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="medicoes">
-    <div class="rolagem"><table class="q-medicoes">
-      <thead><tr><th>Cota</th><th>Especificado mín.</th><th>Especificado máx.</th><th>Encontrado mín.</th><th>Encontrado máx.</th><th></th></tr></thead>
-      <tbody>
-      {% for cota in qld.COTAS %}{% set m = meds.get(cota) %}
-        <tr><td><strong>{{ 'Dureza' if cota == 'Hardness' else cota }}</strong></td>
-          {% for campo in ['esp_min','esp_max','enc_min','enc_max'] %}
-          <td><input name="{{ campo }}_{{ qld.COTAS.index(cota) }}" inputmode="decimal" value="{{ ('%g'|format(m[campo])) if m and m[campo] is not none else '' }}" {{ 'disabled' if not pode_fotos }}></td>
-          {% endfor %}
-          <td>{% if m %}{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}{% endif %}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
-    {% if pode_fotos %}<div class="acoes"><button class="btn">Salvar medições</button></div>{% endif %}
-    <p class="sub"><small>Preencha só as cotas medidas (vírgula ou ponto como decimal). As cotas vazias não aparecem no relatório.</small></p>
+  {% if pode_fotos %}
+  <form method="post" enctype="multipart/form-data" class="q-envio"
+        onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Lendo…'">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="rcq">
+    <label>PDF(s) "RCQ 43 - Registro de Inspeção" deste item <input type="file" name="pdfs" accept=".pdf,application/pdf" multiple required></label>
+    <button class="btn primario">Ler e cadastrar</button>
   </form>
+  {% endif %}
+  {% if it.rcq %}
+  <div class="rolagem"><table>
+    <thead><tr><th>Sequência</th><th>Lote</th><th>Data</th><th class="num">Peças medidas</th><th>Arquivo</th><th>Enviado por</th><th></th></tr></thead>
+    <tbody>
+    {% for x in it.rcq %}
+      <tr><td>{{ x.sequencia or '—' }}</td><td>{{ x.lote or '—' }}</td><td>{{ x.data|data }}</td><td class="num">{{ x.qtd|qtd if x.qtd else '—' }}</td>
+        <td><a href="{{ url_for('qualidade_rcq_arquivo', id=x.id) }}" target="_blank">{{ x.nome }}</a></td><td>{{ x.usuario or '—' }}</td>
+        <td>{% if pode_fotos and (admin or (x.enviado_por == g.usuario.id and it.situacao not in (qld.APROVADO, qld.ENVIADO))) %}
+          <form method="post" class="q-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ x.id }}">
+            <button class="btn pequeno perigo" name="acao" value="rcq_apagar" onclick="return confirm('Remover este relatório de medição?')">Remover</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+    {% if it.rcq|length > 1 %}<tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>{{ it.medidas_qtd|qtd if it.medidas_qtd else '—' }}</strong></td><td colspan="3"></td></tr></tfoot>{% endif %}
+  </table></div>
+  <h3>Vai ao fornecedor (menor e maior valor encontrado em todos os relatórios)</h3>
+  <div class="rolagem"><table>
+    <thead><tr><th>Cota</th><th class="num">Especificado mín.</th><th class="num">Especificado máx.</th><th class="num">Encontrado mín.</th><th class="num">Encontrado máx.</th><th></th></tr></thead>
+    <tbody>
+    {% for m in it.medicoes %}
+      <tr><td><strong>{{ 'Dureza' if m.cota == 'Hardness' else m.cota }}</strong></td>
+        {% for campo in ['esp_min','esp_max','enc_min','enc_max'] %}<td class="num">{{ ('%g'|format(m[campo])).replace('.', ',') if m[campo] is not none else '—' }}</td>{% endfor %}
+        <td>{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vazio">Nenhum relatório de medição enviado.</p>{% endif %}
 </section>
 
 {% if admin %}
@@ -183,7 +206,7 @@
     const k = norm(txt); if (k.length < 3) return [];
     return defeitos.map(d => {
       let melhor = 0;
-      for (const s of [d.nome].concat(d.sin)) {
+      for (const s of [d.nome]) {
         const ks = norm(s); let r = dist(k, ks);
         if (k.length >= 4 && ks.length >= 4 && (ks.includes(k) || k.includes(ks))) r = Math.max(r, 0.85);
         melhor = Math.max(melhor, r);
@@ -203,7 +226,7 @@
       lista.append('Já existe? ');
       ps.forEach(d => {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'btn pequeno'; b.textContent = d.nome;
-        b.onclick = () => { sel.value = String(d.id); nome.value = ''; lista.innerHTML = ''; mostrar(); };
+        b.onclick = () => { sel.value = d.chave; nome.value = ''; lista.innerHTML = ''; mostrar(); };
         lista.append(b, ' ');
       });
     });
