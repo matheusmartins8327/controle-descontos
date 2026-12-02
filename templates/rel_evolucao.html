@@ -8,8 +8,10 @@
     <label><input type="radio" name="modo" value="{{ k }}" {{ 'checked' if x.modo == k }}><span>{{ rot }}</span></label>
     {% endfor %}
   </div>
-  <label>De<input type="month" name="de" value="{{ x.de }}" required></label>
-  <label>Até<input type="month" name="ate" value="{{ x.ate }}" required></label>
+  <label class="evol-so-invoice">Mostrar<select name="mostrar">{% for k, rot in qtds.items() %}
+    <option value="{{ k }}" {{ 'selected' if x.mostrar == k }}>{{ rot }}</option>{% endfor %}</select></label>
+  <label class="evol-periodo">De<input type="month" name="de" value="{{ x.de }}" required></label>
+  <label class="evol-periodo">Até<input type="month" name="ate" value="{{ x.ate }}" required></label>
   <label>Fornecedor<select name="fornecedor" data-opcoes="fornecedores"><option value="">Todos</option>
     {% for f in x.opcoes.fornecedores %}<option {{ 'selected' if x.fornecedor == f }}>{{ f }}</option>{% endfor %}</select></label>
   <label>Família<select name="familia" data-opcoes="familias"><option value="">Todas</option>
@@ -26,7 +28,7 @@
 
 <div class="graficos">
   <div class="grafico largo">
-    <h3>% de peças por categoria <small id="evol-sub">· {{ periodo }}</small></h3>
+    <h3>% de peças por categoria <small id="evol-sub">· {{ periodo }} · {{ x.filtros_txt }}</small></h3>
     <p class="evol-legenda">Cada barra soma 100%. O número em cima é o total de peças inspecionadas
       <span id="evol-sub-col">{{ 'no mês' if x.modo == 'mes' else 'no invoice' }}</span>; "—" = sem inspeção.
       A linha mostra o % de C + D (clique na legenda para esconder ou mostrar uma categoria).</p>
@@ -54,6 +56,8 @@
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
   function params() {
     var p = new URLSearchParams(new FormData(form));
+    if (form.modo.value !== 'invoice' || form.mostrar.value === '10') p.delete('mostrar');
+    if (form.modo.value === 'invoice' && form.mostrar.value !== 'periodo') { p.delete('de'); p.delete('ate'); }
     Array.from(p.keys()).forEach(function (k) { if (!p.get(k)) p.delete(k); });
     return p;
   }
@@ -150,6 +154,11 @@
       plugins: [textos]
     });
   }
+  function visibilidade() {  // v4.96: "Mostrar" só por invoice; De/Até por mês ou por invoice com "Todos do período"
+    var porInvoice = form.modo.value === 'invoice', periodo = !porInvoice || form.mostrar.value === 'periodo';
+    form.querySelectorAll('.evol-so-invoice').forEach(function (e) { e.hidden = !porInvoice; });
+    form.querySelectorAll('.evol-periodo').forEach(function (e) { e.hidden = !periodo; });
+  }
   function aplicar(x) {
     preencher(form.fornecedor, x.opcoes.fornecedores, x.fornecedor, 'Todos');
     preencher(form.familia, x.opcoes.familias, x.familia, 'Todas');
@@ -157,7 +166,8 @@
     if (x.cartoes) cartoes(x.cartoes);
     document.getElementById('evol-tab-titulo').textContent = x.modo === 'mes' ? 'Por mês' : 'Por invoice';
     document.getElementById('evol-sub-col').textContent = x.modo === 'mes' ? 'no mês' : 'no invoice';
-    if (x.filtros_txt) document.getElementById('evol-sub').textContent = '· ' + x.filtros_txt;
+    document.getElementById('evol-sub').textContent = '· ' + x.periodo_txt + ' · ' + x.filtros_txt;
+    visibilidade();
     tabela(x); desenhar(x);
     var q = params().toString();
     document.getElementById('evol-pdf').href = URL_BASE + '.pdf' + (q ? '?' + q : '');
@@ -175,6 +185,7 @@
   }
   form.addEventListener('change', function (ev) {
     if ((ev.target.name === 'de' || ev.target.name === 'ate') && !ev.target.value) return;
+    visibilidade();
     atualizar();
   });
   form.addEventListener('submit', function (ev) { ev.preventDefault(); atualizar(); });

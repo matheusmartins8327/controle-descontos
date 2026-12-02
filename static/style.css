@@ -807,6 +807,7 @@ select.tipo-antigo { border-color: #e0a800; background: #fffbea; }
 .grupos-rel a.ativo { background: var(--pri); color: #fff; }
 .evol-filtros { align-items: flex-end; flex-wrap: wrap; }
 .evol-filtros.carregando { opacity: .6; }
+.evol-filtros label[hidden] { display: none; }
 .evol-filtros .evol-item { max-width: 280px; }
 .seletor-modo { display: inline-flex; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; align-self: flex-end; }
 .seletor-modo label { margin: 0; cursor: pointer; }

@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.95"
+VERSAO = "4.96"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5864,6 +5864,9 @@ def relatorio_reclassificacoes(fmt=None):
 # v4.95: evolução da qualidade do fornecedor (% A/B/C/D por mês ou por invoice), com filtros dinâmicos
 # ---------------------------------------------------------------------------
 MODOS_EVOLUCAO = {"mes": "Por mês", "invoice": "Por invoice"}
+# v4.96: por invoice, por padrão os últimos 10 invoices (de qualquer data); "periodo" = todos os invoices do período escolhido
+QTD_EVOLUCAO = {"5": "Últimos 5 invoices", "10": "Últimos 10 invoices", "20": "Últimos 20 invoices",
+                "30": "Últimos 30 invoices", "50": "Últimos 50 invoices", "periodo": "Todos do período"}
 
 
 def _periodo_evolucao():
@@ -5883,20 +5886,23 @@ def _meses_entre(de, ate):
     return [f"{m // 12:04d}-{m % 12 + 1:02d}" for m in range(a, b + 1)]
 
 
-def dados_evolucao(modo, de, ate, fornecedor="", familia="", item=""):
+def dados_evolucao(modo, de, ate, fornecedor="", familia="", item="", qtd="10"):
     """Qualidade A/B/C/D da base de inspeção ao longo do tempo. Data de cada evento: REPORT DATE (data do laudo) ou, sem ela,
     a data da inspeção. Por mês: uma coluna por mês do período (mês sem inspeção = sem dados, nunca zero). Por invoice: uma
     coluna por invoice, na ordem do primeiro laudo. Os filtros de família e item só oferecem o que existe nos filtros acima
-    deles; um valor escolhido que deixou de existir é ignorado."""
+    deles; um valor escolhido que deixou de existir é ignorado. v4.96: por invoice com qtd numérica, o período é ignorado e
+    ficam os últimos `qtd` invoices (pela data do primeiro laudo) dos filtros escolhidos."""
+    ultimos = int(qtd) if modo == "invoice" and str(qtd).isdigit() else None
     db = get_db()
     data_ev = "substr(COALESCE(NULLIF(trim(e.report_date), ''), e.data_inspecao), 1, 10)"
     forn_ev = "COALESCE(f.nome, fm.nome_sistema, trim(e.fornecedor_excel))"
     sql = (f"SELECT {forn_ev} AS forn, e.grupo, COALESCE(i.numero, e.invoice_excel) AS invoice, i.id AS iid,"
            f" {data_ev} AS dt, trim(COALESCE(e.familia, '')) AS familia, upper(trim(COALESCE(e.produto, ''))) AS produto,"
            " MAX(e.descricao) AS descricao, e.categoria, SUM(e.quantidade) AS q "
-           + SQL_BASE + f" WHERE e.categoria IN ('A', 'B', 'C', 'D') AND substr({data_ev}, 1, 7) BETWEEN ? AND ?"
-           " GROUP BY 1, 2, 3, 4, 5, 6, 7, 9")
-    linhas = [dict(x) for x in db.execute(sql, (de, ate)) if (x["q"] or 0) > 0 and x["forn"]]
+           + SQL_BASE + " WHERE e.categoria IN ('A', 'B', 'C', 'D')"
+           + ("" if ultimos else f" AND substr({data_ev}, 1, 7) BETWEEN ? AND ?") + " GROUP BY 1, 2, 3, 4, 5, 6, 7, 9")
+    linhas = [dict(x) for x in db.execute(sql, () if ultimos else (de, ate)) if (x["q"] or 0) > 0 and x["forn"]
+              and (not ultimos or x["dt"])]
     # opções em cascata: fornecedor → família → item
     fornecedores = sorted({x["forn"] for x in linhas}, key=str.lower)
     if fornecedor not in fornecedores:
@@ -5929,6 +5935,8 @@ def dados_evolucao(modo, de, ate, fornecedor="", familia="", item=""):
             c["data"] = min(c["data"], x["dt"])
         c.setdefault("q", {"A": 0, "B": 0, "C": 0, "D": 0})[x["categoria"]] += x["q"] or 0
     lista = sorted(cols.values(), key=lambda c: (c["data"], c["rotulo"]))
+    if ultimos:
+        lista = lista[-ultimos:]
     tot = {"A": 0, "B": 0, "C": 0, "D": 0}
     varios = len({c.get("fornecedor") for c in lista}) > 1
     for c in lista:
@@ -5944,7 +5952,9 @@ def dados_evolucao(modo, de, ate, fornecedor="", familia="", item=""):
     return {"modo": modo, "de": de, "ate": ate, "fornecedor": fornecedor, "familia": familia, "item": item,
             "colunas": lista, "total": round(total, 3), "qtd": tot,
             "pct": {k: round(v / total * 100, 1) for k, v in tot.items()} if total else None,
-            "n_invoices": len({x["grupo"] for x in linhas}),
+            "n_invoices": len(lista) if modo == "invoice" else len({x["grupo"] for x in linhas}),
+            "mostrar": str(qtd), "de_dados": lista[0]["data"] if lista and ultimos else None,
+            "ate_dados": lista[-1]["data"] if lista and ultimos else None,
             "opcoes": {"fornecedores": fornecedores, "familias": familias,
                        "itens": [[k, v] for k, v in sorted(itens.items())]}}
 
@@ -5958,6 +5968,21 @@ def _cartoes_evolucao(x):
             ("% C", rimp.num(p.get("C"), 1, "%"), "neutro", ""),
             ("% D", rimp.num(p.get("D"), 1, "%"), "vermelho" if p.get("D") else "neutro", ""),
             ("% C + D", rimp.num(cd, 1, "%"), "amarelo" if cd else "neutro", "no período e filtros escolhidos")]
+
+
+def _periodo_evolucao_txt(x):
+    """Período mostrado no gráfico: por mês, os meses escolhidos; por invoice, os últimos N ou os invoices do período."""
+    meses = f"{rimp.mes_ano(x['de'] + '-01')} a {rimp.mes_ano(x['ate'] + '-01')}"
+    if x["modo"] == "mes":
+        n = len(x["colunas"])
+        return f"{meses} ({n} {'mês' if n == 1 else 'meses'})"
+    if x["mostrar"] == "periodo":
+        return f"invoices com laudo de {meses}"
+    n = len(x["colunas"])
+    if not n:
+        return f"últimos {x['mostrar']} invoices"
+    txt = f"últimos {x['mostrar']} invoices" if n >= int(x["mostrar"]) else f"{n} invoice(s) (todos os que existem)"
+    return f"{txt} · laudos de {rimp.dma(x['de_dados'])} a {rimp.dma(x['ate_dados'])}"
 
 
 def _filtros_evolucao_txt(x):
@@ -5975,13 +6000,15 @@ def _filtros_evolucao_txt(x):
 def relatorio_evolucao(fmt=None):
     modo = request.args.get("modo") if request.args.get("modo") in MODOS_EVOLUCAO else "mes"
     de, ate = _periodo_evolucao()
+    mostrar = request.args.get("mostrar") if request.args.get("mostrar") in QTD_EVOLUCAO else "10"
     x = dados_evolucao(modo, de, ate, request.args.get("fornecedor", ""), request.args.get("familia", ""),
-                       request.args.get("item", ""))
+                       request.args.get("item", ""), mostrar)
     cartoes = _cartoes_evolucao(x)
-    periodo = f"{rimp.mes_ano(de + '-01')} a {rimp.mes_ano(ate + '-01')}"
+    periodo = _periodo_evolucao_txt(x)
+    x["cartoes"] = cartoes
+    x["periodo_txt"] = periodo
+    x["filtros_txt"] = _filtros_evolucao_txt(x)
     if fmt == "json":
-        x["cartoes"] = cartoes
-        x["filtros_txt"] = _filtros_evolucao_txt(x)
         return jsonify(x)
     pct = lambda c, k: c["pct"][k] if c["pct"] else "—"
     cab = (["Mês"] if modo == "mes" else ["Invoice", "Fornecedor", "Primeiro laudo"]) + \
@@ -5991,7 +6018,8 @@ def relatorio_evolucao(fmt=None):
               + [c["qtd"][k] if c["qtd"] else "—" for k in "ABCD"] + [pct(c, k) for k in "ABCD"]
               + [round(c["pct"]["C"] + c["pct"]["D"], 1) if c["pct"] else "—"] for c in x["colunas"]]
     titulo = f"Evolução da qualidade · {MODOS_EVOLUCAO[modo].lower()} · {periodo} · {_filtros_evolucao_txt(x)}"
-    nome = f"evolucao-qualidade-{modo}-{de}-a-{ate}"
+    nome = (f"evolucao-qualidade-{modo}-{de}-a-{ate}" if modo == "mes" or mostrar == "periodo"
+            else f"evolucao-qualidade-ultimos-{mostrar}-invoices-{hoje()}")
     if fmt == "xlsx":
         return _baixar(exp_imp.xlsx([{"nome": "Evolução", "titulo": titulo, "cab": cab, "linhas": linhas}]), nome + ".xlsx", XLSX_MIME)
     if fmt == "pdf":
@@ -6009,7 +6037,7 @@ def relatorio_evolucao(fmt=None):
         pdf.h2("Tabela")
         pdf.tabela(cab, linhas, vazio="Nenhuma inspeção no período e filtros escolhidos.")
         return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
-    return render_template("rel_evolucao.html", x=x, cartoes=cartoes, modos=MODOS_EVOLUCAO, cores=rel.CORES,
+    return render_template("rel_evolucao.html", x=x, cartoes=cartoes, modos=MODOS_EVOLUCAO, qtds=QTD_EVOLUCAO, cores=rel.CORES,
                            periodo=periodo, aba="evolucao")
 
 
