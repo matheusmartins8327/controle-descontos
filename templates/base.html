@@ -8,54 +8,115 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSAO }}">
+  <script>try { if (localStorage.getItem('menuRecolhido') === '1') document.documentElement.classList.add('menu-recolhido'); } catch (e) {}</script>
 </head>
 <body>
 {% if g.usuario %}
+{# v4.93: menu lateral agrupado (recolhível) no lugar da barra de abas.
+   Para incluir uma tela nova: acrescente uma linha no grupo certo de "menu" abaixo
+   (endpoint, rótulo, ícone, endpoints que deixam o item ativo, se aparece). #}
+{% macro icone(nome) -%}
+<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+{%- if nome == 'painel' %}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+{%- elif nome == 'pendencias' %}<path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12l2 2 4-4"/>
+{%- elif nome == 'importacao' %}<path d="M2 16.5h20"/><path d="M4 16.5l1.5-6h13l1.5 6"/><path d="M8 10.5V6.5h8v4"/><path d="M3.5 20.5c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/>
+{%- elif nome == 'fornecedores' %}<path d="M3 21V9l6 4V9l6 4V5l6 3v13z"/><path d="M3 21h18"/>
+{%- elif nome == 'fluxo' %}<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18M8 14h3M8 17h6"/>
+{%- elif nome == 'lancamentos' %}<path d="M6 2.5h12v19l-3-2-3 2-3-2-3 2z"/><path d="M9 7.5h6M9 11.5h6M9 15.5h3"/>
+{%- elif nome == 'descontos' %}<path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="8" cy="8" r="1.6"/>
+{%- elif nome == 'qualidade' %}<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>
+{%- elif nome == 'relatorios' %}<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+{%- elif nome == 'usuarios' %}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.8a3.5 3.5 0 010 6.4M18 14.8c2 .7 3.2 2.4 3.5 5.2"/>
+{%- elif nome == 'emails' %}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>
+{%- elif nome == 'sistema' %}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>
+{%- elif nome == 'historico' %}<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>
+{%- elif nome == 'mais' %}<path d="M12 5v14M5 12h14"/>
+{%- endif %}</svg>
+{%- endmacro %}
+{% set perfil = g.usuario.perfil %}
+{% set ep = request.endpoint or '' %}
+{% set menu = [
+  ('Acompanhamento', [
+    ('painel', 'Painel', 'painel', ['painel'], perfil != 'cqr'),
+    ('pendencias', 'Pendências', 'pendencias', ['pendencias'], perfil != 'cqr'),
+  ]),
+  ('Importação', [
+    ('importacao', 'Processos de importação', 'importacao', ['importacao', 'invoice_detalhe', 'invoice_editar', 'duimp_dados', 'arquivo_ver'], perfil != 'cqr'),
+    ('fornecedores', 'Fornecedores', 'fornecedores', ['fornecedores', 'fornecedor_config'], perfil != 'cqr'),
+  ]),
+  ('Financeiro', [
+    ('fluxo_pagamentos', 'Fluxo de pagamentos', 'fluxo', ['fluxo_pagamentos'], perfil != 'cqr'),
+    ('lancamentos', 'Lançamentos financeiros', 'lancamentos', ['lancamentos'], perfil != 'cqr'),
+  ]),
+  ('Descontos e qualidade', [
+    ('descontos', 'Descontos e inspeções', 'descontos', ['descontos', 'relatorio_fornecedor', 'inspecoes', 'inspecao_grupo', 'inspecoes_base', 'inspecoes_previa', 'politicas_desconto', 'traducoes', 'fornecedores_mega'], perfil != 'cqr'),
+    ('qualidade', 'Relatórios de qualidade', 'qualidade', [], True),
+  ]),
+  ('Análises', [
+    ('relatorios', 'Relatórios', 'relatorios', ['relatorios', 'relatorio_itens', 'relatorio_canal', 'relatorio_mensal', 'relatorio_semanal', 'relatorio_descontos', 'relatorio_reclassificacoes', 'relatorio_financeiro'], perfil != 'cqr'),
+  ]),
+  ('Administração', [
+    ('usuarios', 'Usuários', 'usuarios', ['usuarios', 'usuario_form'], perfil == 'admin'),
+    ('emails_config', 'E-mails automáticos', 'emails', ['emails_config', 'email_ver'], perfil == 'admin'),
+    ('sistema', 'Sistema', 'sistema', ['sistema'], perfil == 'admin'),
+    ('carga_historico', 'Carga de histórico', 'historico', ['carga_historico'], perfil == 'admin'),
+  ]),
+] %}
+<div class="app">
+<aside class="lateral" id="menu-lateral" aria-label="Menu principal">
+  <div class="lateral-topo">
+    <a class="lateral-marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}" title="Controle de Invoices · início">
+      <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
+      <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
+    </a>
+    <button type="button" class="lateral-recolher" id="menu-recolher" title="Recolher menu" aria-label="Recolher menu" aria-controls="menu-lateral" aria-expanded="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+  {% if perfil != 'cqr' and pode('importacao') %}
+  <a href="{{ url_for('invoice_novo') }}" class="lateral-novo {{ 'ativo' if ep == 'invoice_novo' }}" title="Novo invoice">{{ icone('mais') }}<span>Novo invoice</span></a>
+  {% endif %}
+  <nav class="lateral-nav">
+    {% for titulo, itens in menu %}
+    {% set visiveis = itens|selectattr(4)|list %}
+    {% if visiveis %}
+    <div class="lateral-grupo">
+      <span class="lateral-grupo-titulo">{{ titulo }}</span>
+      {% for endpoint, rotulo, ic, ativos, _v in visiveis %}
+      {% set ativo = ep in ativos or (endpoint == 'qualidade' and ep.startswith('qualidade')) %}
+      <a href="{{ url_for(endpoint) }}" class="lateral-item {{ 'ativo' if ativo }}" title="{{ rotulo }}"{% if ativo %} aria-current="page"{% endif %}>{{ icone(ic) }}<span>{{ rotulo }}</span></a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+  </nav>
+  <div class="lateral-rodape"><span>versão {{ VERSAO }}</span></div>
+</aside>
+<div class="lateral-fundo" id="menu-fundo" hidden></div>
+<div class="app-corpo">
 <header class="topo">
   <div class="topo-barra">
-    <a class="marca" href="{{ url_for('qualidade') if g.usuario.perfil == 'cqr' else url_for('painel') }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
+    <button type="button" class="menu-abrir" id="menu-abrir" aria-label="Abrir menu" aria-controls="menu-lateral" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <span><strong>Controle de Invoices</strong></span></a>
     {% set partes = g.usuario.nome.split() %}
     <details class="conta">
       <summary title="Minha conta">
         <span class="avatar">{{ (partes[0][0] ~ (partes[-1][0] if partes|length > 1 else ''))|upper }}</span>
-        <span class="conta-nome"><strong>{{ partes[0] }}{% if partes|length > 1 %} {{ partes[-1] }}{% endif %}</strong><small>{{ PERFIS[g.usuario.perfil] }}</small></span>
+        <span class="conta-nome"><strong>{{ partes[0] }}{% if partes|length > 1 %} {{ partes[-1] }}{% endif %}</strong><small>{{ PERFIS[perfil] }}</small></span>
         <svg class="seta" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </summary>
       <div class="conta-menu">
         <div class="conta-cab"><strong>{{ g.usuario.nome }}</strong><small>{{ g.usuario.email }}</small></div>
-        {% if g.usuario.perfil == 'admin' %}
-        <span class="conta-grupo">Administração</span>
-        <a href="{{ url_for('usuarios') }}" class="{{ 'ativo' if request.endpoint in ('usuarios', 'usuario_form') }}">Usuários</a>
-        <a href="{{ url_for('emails_config') }}" class="{{ 'ativo' if request.endpoint in ('emails_config', 'email_ver') }}">E-mails automáticos</a>
-        <a href="{{ url_for('sistema') }}" class="{{ 'ativo' if request.endpoint == 'sistema' }}">Sistema</a>
-        <a href="{{ url_for('carga_historico') }}" class="{{ 'ativo' if request.endpoint == 'carga_historico' }}">Carga de histórico</a>
-        {% endif %}
         <span class="conta-grupo">Conta</span>
-        <a href="{{ url_for('minha_senha') }}" class="{{ 'ativo' if request.endpoint == 'minha_senha' }}">Alterar senha</a>
+        <a href="{{ url_for('minha_senha') }}" class="{{ 'ativo' if ep == 'minha_senha' }}">Alterar senha</a>
         <a href="{{ url_for('logout') }}" class="sair">Sair</a>
       </div>
     </details>
   </div>
-  <nav class="abas" aria-label="Menu principal">
-    <div class="abas-inner">
-      {% if g.usuario.perfil != 'cqr' %}
-      <a href="{{ url_for('painel') }}" class="aba {{ 'ativo' if request.endpoint == 'painel' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel</span></a>
-      <a href="{{ url_for('pendencias') }}" class="aba {{ 'ativo' if request.endpoint == 'pendencias' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12l2 2 4-4"/></svg><span>Pendências</span></a>
-      <a href="{{ url_for('importacao') }}" class="aba {{ 'ativo' if request.endpoint == 'importacao' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.5h20"/><path d="M4 16.5l1.5-6h13l1.5 6"/><path d="M8 10.5V6.5h8v4"/><path d="M3.5 20.5c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/></svg><span>Importação</span></a>
-      <a href="{{ url_for('fluxo_pagamentos') }}" class="aba {{ 'ativo' if request.endpoint == 'fluxo_pagamentos' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18M8 14h3M8 17h6"/></svg><span>Fluxo de pagamentos</span></a>
-      <a href="{{ url_for('lancamentos') }}" class="aba {{ 'ativo' if request.endpoint == 'lancamentos' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5h12v19l-3-2-3 2-3-2-3 2z"/><path d="M9 7.5h6M9 11.5h6M9 15.5h3"/></svg><span>Lançamentos Financeiros</span></a>
-      <a href="{{ url_for('descontos') }}" class="aba {{ 'ativo' if request.endpoint == 'descontos' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="8" cy="8" r="1.6"/></svg><span>Descontos</span></a>
-      <a href="{{ url_for('fornecedores') }}" class="aba {{ 'ativo' if request.endpoint == 'fornecedores' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l6 4V9l6 4V5l6 3v13z"/><path d="M3 21h18"/></svg><span>Fornecedores</span></a>
-      <a href="{{ url_for('relatorios') }}" class="aba {{ 'ativo' if request.endpoint in ('relatorios', 'relatorio_itens', 'relatorio_canal', 'relatorio_mensal', 'relatorio_semanal', 'relatorio_descontos', 'relatorio_reclassificacoes', 'relatorio_financeiro') }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Relatórios</span></a>
-      {% endif %}
-      <a href="{{ url_for('qualidade') }}" class="aba {{ 'ativo' if (request.endpoint or '').startswith('qualidade') }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Relatórios de Qualidade</span></a>
-      {% if g.usuario.perfil != 'cqr' %}
-      {% if pode('importacao') %}<a href="{{ url_for('invoice_novo') }}" class="novo-invoice {{ 'ativo' if request.endpoint == 'invoice_novo' }}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Novo invoice</span></a>{% endif %}
-      {% endif %}
-    </div>
-  </nav>
 </header>
 {% endif %}
 <main class="{{ 'estreito' if not g.usuario }}">
@@ -65,6 +126,40 @@
   {% block conteudo %}{% endblock %}
 </main>
 <footer class="rodape">Quinelato · Controle de Invoices e Descontos · versão {{ VERSAO }}</footer>
+{% if g.usuario %}
+</div>
+</div>
+<script>
+  // v4.93: menu lateral — recolher/expandir (lembrado neste navegador) e gaveta no celular
+  (function () {
+    const raiz = document.documentElement, lateral = document.getElementById('menu-lateral');
+    const recolher = document.getElementById('menu-recolher'), abrir = document.getElementById('menu-abrir');
+    const fundo = document.getElementById('menu-fundo');
+    const celular = () => window.matchMedia('(max-width: 900px)').matches;
+    function marcarRecolhido(sim) {
+      raiz.classList.toggle('menu-recolhido', sim);
+      recolher.setAttribute('aria-expanded', String(!sim));
+      const r = sim ? 'Expandir menu' : 'Recolher menu'; recolher.title = r; recolher.setAttribute('aria-label', r);
+      try { localStorage.setItem('menuRecolhido', sim ? '1' : '0'); } catch (e) {}
+    }
+    function gaveta(aberta) {
+      raiz.classList.toggle('menu-aberto', aberta);
+      fundo.hidden = !aberta;
+      abrir.setAttribute('aria-expanded', String(aberta));
+      if (aberta) { const a = lateral.querySelector('.lateral-item.ativo, .lateral-item'); if (a) a.focus(); }
+    }
+    recolher.setAttribute('aria-expanded', String(!raiz.classList.contains('menu-recolhido')));
+    recolher.addEventListener('click', () => celular() ? gaveta(false) : marcarRecolhido(!raiz.classList.contains('menu-recolhido')));
+    abrir.addEventListener('click', () => gaveta(true));
+    fundo.addEventListener('click', () => gaveta(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && raiz.classList.contains('menu-aberto')) { gaveta(false); abrir.focus(); } });
+    window.addEventListener('resize', () => { if (!celular() && raiz.classList.contains('menu-aberto')) gaveta(false); });
+    // deixa o item da tela atual visível quando o menu tem rolagem própria
+    const ativo = lateral.querySelector('.lateral-item.ativo');
+    if (ativo && ativo.offsetTop + ativo.offsetHeight > lateral.clientHeight) lateral.scrollTop = ativo.offsetTop - lateral.clientHeight / 2;
+  })();
+</script>
+{% endif %}
 <script>
   // fecha o menu da conta ao clicar fora ou apertar Esc
   (function () {

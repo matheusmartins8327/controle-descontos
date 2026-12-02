@@ -879,3 +879,90 @@ tr.q-oculto td:last-child { text-decoration: none; }
 @media (max-width: 600px) { .q-envio { flex-direction: column; align-items: stretch; } .q-envio select, .q-envio input { width: 100%; } }
 .q-novo[hidden] { display: none; }
 .bloco form.linha-form > input, .bloco form.linha-form > select { width: auto; flex: 1 1 170px; }
+
+/* v4.93: menu lateral agrupado e recolhível (substitui a barra de abas do topo) */
+:root { --lateral: 262px; --lateral-mini: 68px; }
+.app { display: flex; align-items: flex-start; min-height: 100vh; }
+.app-corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.app-corpo main { width: 100%; max-width: 1320px; flex: 1; }
+.app-corpo .rodape { margin-top: auto; }
+.lateral { position: sticky; top: 0; height: 100vh; width: var(--lateral); flex: 0 0 var(--lateral); overflow-y: auto; overflow-x: hidden;
+  background: #fff; border-right: 1px solid var(--borda); display: flex; flex-direction: column; z-index: 40;
+  scrollbar-width: thin; transition: width .18s ease, flex-basis .18s ease; }
+.lateral-topo { display: flex; align-items: center; justify-content: space-between; gap: .4rem; padding: .8rem .75rem .7rem 1rem;
+  border-bottom: 1px solid var(--borda); box-shadow: inset 0 3px 0 var(--pri); min-height: 58px; }
+.lateral-marca { display: flex; align-items: center; min-width: 0; }
+.lateral-marca .logo-cheio { height: 27px; width: auto; display: block; }
+.lateral-marca .logo-mini { display: none; width: 28px; height: 28px; }
+.lateral-recolher, .menu-abrir { border: 0; background: transparent; color: var(--suave); cursor: pointer; border-radius: 8px;
+  display: grid; place-items: center; padding: .35rem; flex-shrink: 0; transition: background .15s, color .15s; }
+.lateral-recolher:hover, .menu-abrir:hover { background: var(--pri-claro); color: var(--pri-escuro); }
+.lateral-recolher svg { transition: transform .18s; }
+.lateral-novo { display: flex; align-items: center; gap: .55rem; margin: .85rem .75rem .35rem; padding: .55rem .8rem; border-radius: 10px;
+  background: var(--pri); color: #fff; text-decoration: none; font-weight: 600; font-size: .9rem; white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(50,127,239,.3); transition: background .15s; }
+.lateral-novo:hover, .lateral-novo.ativo { background: var(--pri-escuro); color: #fff; }
+.lateral-novo svg { flex-shrink: 0; }
+.lateral-nav { padding: .35rem .6rem 1rem; display: flex; flex-direction: column; gap: .35rem; }
+.lateral-grupo { display: flex; flex-direction: column; gap: 1px; }
+.lateral-grupo-titulo { font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--suave);
+  padding: .7rem .65rem .3rem; white-space: nowrap; }
+.lateral-item { display: flex; align-items: center; gap: .7rem; padding: .5rem .65rem; border-radius: 8px; color: #3c4250;
+  text-decoration: none; font-size: .9rem; font-weight: 500; white-space: nowrap; position: relative; transition: background .15s, color .15s; }
+.lateral-item svg { flex-shrink: 0; color: var(--suave); }
+.lateral-item span { overflow: hidden; text-overflow: ellipsis; }
+.lateral-item:hover { background: #f3f6fd; color: var(--pri-escuro); }
+.lateral-item:hover svg { color: var(--pri-escuro); }
+.lateral-item.ativo { background: var(--pri-claro); color: var(--pri-escuro); font-weight: 600; }
+.lateral-item.ativo svg { color: var(--pri); }
+.lateral-item.ativo::before { content: ""; position: absolute; left: -.6rem; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pri); }
+.lateral-item:focus-visible, .lateral-novo:focus-visible, .lateral-recolher:focus-visible, .menu-abrir:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+.lateral-rodape { margin-top: auto; padding: .7rem 1rem; border-top: 1px solid var(--borda); font-size: .72rem; color: var(--suave); white-space: nowrap; }
+.lateral-fundo { position: fixed; inset: 0; background: rgba(10,22,50,.38); z-index: 45; }
+.lateral-fundo[hidden] { display: none; }
+
+/* topo (só marca no celular + conta) */
+.app .topo-barra { max-width: none; padding: .45rem 24px; min-height: 58px; box-sizing: border-box; }
+.app .topo-barra .marca img { display: none; }
+.app .topo-barra .marca span { border-left: 0; padding-left: 0; }
+.app .topo-barra .marca span strong { font-size: .95rem; color: var(--marinho); }
+.menu-abrir { display: none; color: var(--txt); }
+
+/* menu recolhido: só ícones (o nome aparece ao passar o mouse) */
+.menu-recolhido .lateral { width: var(--lateral-mini); flex-basis: var(--lateral-mini); }
+.menu-recolhido .lateral-topo { flex-direction: column; padding: .7rem .4rem .5rem; gap: .5rem; }
+.menu-recolhido .lateral-marca .logo-cheio { display: none; }
+.menu-recolhido .lateral-marca .logo-mini { display: block; }
+.menu-recolhido .lateral-recolher svg { transform: rotate(180deg); }
+.menu-recolhido .lateral-novo { justify-content: center; margin: .7rem .65rem .3rem; padding: .55rem; }
+.menu-recolhido .lateral-nav { padding-left: .55rem; padding-right: .55rem; }
+.menu-recolhido .lateral-item { justify-content: center; padding: .55rem; }
+.menu-recolhido .lateral-item.ativo::before { left: -.55rem; }
+.menu-recolhido .lateral-novo span, .menu-recolhido .lateral-item span, .menu-recolhido .lateral-rodape span { display: none; }
+.menu-recolhido .lateral-grupo-titulo { font-size: 0; padding: .45rem 0 .25rem; }
+.menu-recolhido .lateral-grupo-titulo::after { content: ""; display: block; height: 1px; background: var(--borda); margin: 0 .3rem; }
+.menu-recolhido .lateral-grupo:first-child .lateral-grupo-titulo { display: none; }
+
+/* celular/tablet: menu vira gaveta aberta pelo botão ☰ */
+@media (max-width: 900px) {
+  .lateral { position: fixed; left: 0; top: 0; bottom: 0; height: auto; transform: translateX(-100%); transition: transform .2s ease;
+    box-shadow: 0 0 0 rgba(0,0,0,0); z-index: 50; width: min(280px, 85vw); }
+  .menu-aberto .lateral { transform: none; box-shadow: 8px 0 28px rgba(10,42,123,.2); }
+  .menu-recolhido .lateral { width: min(280px, 85vw); }
+  .menu-recolhido .lateral-topo { flex-direction: row; padding: .8rem .75rem .7rem 1rem; }
+  .menu-recolhido .lateral-marca .logo-cheio { display: block; }
+  .menu-recolhido .lateral-marca .logo-mini { display: none; }
+  .menu-recolhido .lateral-novo { justify-content: flex-start; margin: .85rem .75rem .35rem; padding: .55rem .8rem; }
+  .menu-recolhido .lateral-item { justify-content: flex-start; padding: .5rem .65rem; }
+  .menu-recolhido .lateral-novo span, .menu-recolhido .lateral-item span, .menu-recolhido .lateral-rodape span { display: inline; }
+  .menu-recolhido .lateral-grupo-titulo { font-size: .68rem; padding: .7rem .65rem .3rem; }
+  .menu-recolhido .lateral-grupo-titulo::after { display: none; }
+  .menu-recolhido .lateral-grupo:first-child .lateral-grupo-titulo { display: block; }
+  .lateral-recolher svg, .menu-recolhido .lateral-recolher svg { transform: none; }
+  .menu-abrir { display: grid; }
+  .app .topo-barra { padding: .4rem 16px; gap: .6rem; }
+  .app .topo-barra .marca img { display: block; height: 24px; }
+  .app .topo-barra .marca span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .lateral, .lateral-recolher svg { transition: none; } }
+@media print { .lateral, .lateral-fundo, .topo { display: none !important; } }

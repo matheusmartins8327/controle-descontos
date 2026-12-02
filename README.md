@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.92)
+# Controle de Invoices e Descontos (v4.93)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -183,6 +183,16 @@ Itens por situação, Importações por canal, Relatório mensal e Resumo semana
 Reclassificações) e **Financeiro** (ainda sem relatórios próprios; por enquanto indica o Fluxo de pagamentos). Dentro de
 cada área, os relatórios aparecem como sub-abas, como antes. A aba **Relatórios de Qualidade** (relatórios por item
 ao fornecedor, usada pelo CQR) continua separada, com um atalho a partir de Relatórios → Qualidade.
+
+v4.93: a barra de abas do topo, que já não tinha espaço, virou um **menu lateral** à esquerda, organizado por áreas:
+**Acompanhamento** (Painel, Pendências), **Importação** (Processos de importação, Fornecedores), **Financeiro** (Fluxo de
+pagamentos, Lançamentos financeiros), **Descontos e qualidade** (Descontos e inspeções, Relatórios de qualidade),
+**Análises** (Relatórios) e, para o Administrador, **Administração** (Usuários, E-mails automáticos, Sistema, Carga de
+histórico — antes escondidos no menu da conta). O botão **Novo invoice** fica no alto do menu. A seta ao lado do logo
+**recolhe o menu** para só os ícones (o nome aparece ao passar o mouse), deixando mais espaço para as tabelas; a escolha
+fica lembrada no navegador. No celular, o menu abre pelo botão ☰ e fecha com Esc ou tocando fora. O item da tela atual
+fica destacado (inclusive nas telas internas, como o detalhe do invoice ou a base de inspeção). Novas telas entram no menu
+com uma linha em `templates/base.html`, no grupo certo, sem apertar as demais.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
