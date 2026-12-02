@@ -985,3 +985,6 @@ tr.q-oculto td:last-child { text-decoration: none; }
 /* v4.99: nome comprido do arquivo não passa por cima dos outros campos */
 .campo-arquivo { width: 100%; min-width: 0; }
 .campo-arquivo .arq { max-width: 100%; min-width: 0; }
+.q-traduzir { margin-top: 1rem; padding: .8rem; background: var(--alerta-claro); border-radius: var(--raio); }
+.q-traduzir label { display: flex; gap: .6rem; align-items: center; margin: .3rem 0; }
+.q-traduzir label input[name=texto_en] { max-width: 320px; }

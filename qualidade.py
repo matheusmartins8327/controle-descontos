@@ -7,7 +7,6 @@
 - Semelhança de nomes de defeito (para evitar nomes repetidos no catálogo).
 - Redução das fotos e PDF do relatório (inteiro em inglês).
 """
-import difflib
 import io
 import os
 import re
@@ -18,8 +17,6 @@ import inspecoes as insp
 CATEGORIAS = ["A", "B", "C", "D"]
 SIGNIFICADO = {"A": "Approved", "B": "Minor rework", "C": "Major rework", "D": "Scrap"}
 LIMITE_CD = 0.20  # C + D acima disso: o relatório pede uma solução ao fornecedor (o limite não aparece no relatório)
-GRUPOS = ["Afiação", "Acabamento", "Trinca / Solda", "Dimensional", "Montagem / Funcionamento", "Marcação / Gravação",
-          "Material", "Embalagem", "Outros"]
 COTAS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "Hardness"]
 
 # situação do relatório de cada item
@@ -48,14 +45,14 @@ def chave(texto):
 # ---------------------------------------------------------------------------
 # Contagem
 # ---------------------------------------------------------------------------
-def contar(eventos, mapa, ocultos=()):
+def contar(eventos, ocultos=()):
     """eventos: [{categoria, quantidade, comentario}] (categoria e falha originais do MEGA).
-    mapa: chave do termo -> id do defeito do catálogo. ocultos: ids de defeito que não vão ao fornecedor.
-    Devolve {inspecionado, qtd{A..D}, defeitos{id: {B, C, D}}, sem_defeito{B, C, D}, nao_mapeados{chave: texto},
-    ocultas (peças que viraram A por ocultação)}."""
+    Cada defeito é um termo da falha do MEGA (chave normalizada, a mesma do glossário de tradução).
+    ocultos: chaves que não vão ao fornecedor. Devolve {inspecionado, qtd{A..D}, defeitos{chave: {B, C, D}},
+    textos{chave: texto original}, sem_defeito{B, C, D}, ocultas (peças que viraram A por ocultação)}."""
     ocultos = set(ocultos)
     qtd = {c: 0 for c in CATEGORIAS}
-    defeitos, sem_defeito, nao_mapeados = {}, {c: 0 for c in "BCD"}, {}
+    defeitos, textos, sem_defeito = {}, {}, {c: 0 for c in "BCD"}
     ocultas = 0
     total = 0
     for e in eventos:
@@ -67,38 +64,34 @@ def contar(eventos, mapa, ocultos=()):
         if cat == "A":
             qtd["A"] += q
             continue
-        ids, falta = set(), False
+        ids = set()
         for texto, k in insp.termos(e.get("comentario")):
-            if k in insp.SEM_DEFEITO:
-                continue
-            if k in mapa:
-                ids.add(mapa[k])
-            else:
-                nao_mapeados.setdefault(k, texto)
-                falta = True
+            if k not in insp.SEM_DEFEITO:
+                ids.add(k)
+                textos.setdefault(k, texto)
         visiveis = ids - ocultos
-        if ids and not visiveis and not falta:
+        if ids and not visiveis:
             qtd["A"] += q
             ocultas += q
             continue
         qtd[cat] += q
-        if not ids and not falta:
+        if not ids:
             sem_defeito[cat] += q
         for d in visiveis:
             defeitos.setdefault(d, {c: 0 for c in "BCD"})[cat] += q
-    return {"inspecionado": total, "qtd": qtd, "defeitos": defeitos, "sem_defeito": sem_defeito,
-            "nao_mapeados": nao_mapeados, "ocultas": ocultas}
+    return {"inspecionado": total, "qtd": qtd, "defeitos": defeitos, "textos": textos, "sem_defeito": sem_defeito,
+            "ocultas": ocultas}
 
 
-def ids_defeitos(eventos, mapa):
-    """Todos os defeitos do catálogo citados nos eventos não aprovados do item (inclusive os ocultados)."""
-    ids = set()
+def termos_do_item(eventos):
+    """{chave: texto} dos termos das peças B/C/D do item (inclusive os ocultados)."""
+    out = {}
     for e in eventos:
         if e.get("categoria") in ("B", "C", "D"):
-            for _t, k in insp.termos(e.get("comentario")):
-                if k in mapa:
-                    ids.add(mapa[k])
-    return ids
+            for texto, k in insp.termos(e.get("comentario")):
+                if k not in insp.SEM_DEFEITO:
+                    out.setdefault(k, texto)
+    return out
 
 
 def medicao_fora(m):
@@ -117,29 +110,89 @@ def pede_solucao(qtd, inspecionado):
 
 
 # ---------------------------------------------------------------------------
-# Semelhança de nomes (catálogo de defeitos)
+# Medições: PDF "RCQ 43 - Registro de Inspeção" do MEGA (um por lote/sequência; um item pode ter vários)
 # ---------------------------------------------------------------------------
-def parecidos(texto, candidatos, limite=0.72, maximo=5):
-    """candidatos: [(id, nome, [sinônimos])]. Devolve [(id, nome, termo parecido)] do mais para o menos parecido."""
-    k = chave(texto)
-    if not k:
-        return []
-    notas = []
-    for did, nome, sinonimos in candidatos:
-        melhor, termo = 0, None
-        for s in [nome] + list(sinonimos):
-            ks = chave(s)
-            if not ks:
-                continue
-            r = difflib.SequenceMatcher(None, k, ks).ratio()
-            if len(k) >= 4 and len(ks) >= 4 and (k in ks or ks in k):
-                r = max(r, 0.85)
-            if r > melhor:
-                melhor, termo = r, s
-        if melhor >= limite:
-            notas.append((melhor, did, nome, termo))
-    notas.sort(key=lambda x: -x[0])
-    return [(did, nome, termo) for _r, did, nome, termo in notas[:maximo]]
+_NUM = re.compile(r"-?\d{1,3}(?:\.\d{3})+(?:,\d+)?|-?\d+(?:,\d+)?")
+COTAS_PDF = list("abcdefghijk")
+
+
+def _num_br(s):
+    return float(s.replace(".", "").replace(",", "."))
+
+
+def ler_rcq(conteudo):
+    """Lê o PDF RCQ 43. Devolve {codigo, descricao, fatura, lote, sequencia, qtd, amostra, data,
+    cotas{cota: {esp_min, esp_max, enc_min, enc_max}}}. ValueError com o motivo se não for o formato esperado.
+    Usa as linhas de resumo do PDF: Máximo/Mínimo da tolerância (primeiras) e Máximo/Mínimo encontrados (últimas);
+    0,00 = cota sem especificação ou não medida. A 12ª coluna numérica é a dureza."""
+    import logging
+    import pypdf
+    logging.getLogger("pypdf").setLevel(logging.ERROR)  # avisos de texto girado (títulos das colunas) não interessam
+    try:
+        leitor = pypdf.PdfReader(io.BytesIO(conteudo))
+        simples = "\n".join(p.extract_text() or "" for p in leitor.pages)
+        layout = "\n".join(p.extract_text(extraction_mode="layout") or "" for p in leitor.pages)
+    except Exception:
+        raise ValueError("não consegui ler o PDF")
+    if "Registro de Inspe" not in simples:
+        raise ValueError("não é um RCQ 43 - Registro de Inspeção")
+
+    def campo(rotulo):
+        m = re.search(rotulo + r"\s*:\s*(.+)", simples)
+        return m.group(1).strip() if m else ""
+    cod = campo(r"C[óo]digo")
+    codigo, _, descricao = cod.partition(" ")
+    qtd = re.search(r"Qtd\.?\s*Inspecionada\s*:\s*([\d.,]+)", simples)
+    seq = re.search(r"Sequ[êe]ncia\s*:\s*(\d+)", simples) or re.search(r"Sequ[êe]ncia\s*:\s*(\d+)", layout)
+    data = re.search(r"Data\s*:\s*(\d{2})/(\d{2})/(\d{4})", simples)
+    maximos, minimos = [], []
+    for linha in layout.splitlines():
+        s = linha.strip()
+        m = re.match(r"M[áa]ximo\b(.*)", s)
+        if m:
+            maximos.append([_num_br(x) for x in _NUM.findall(m.group(1))])
+        m = re.match(r"M[íi]nimo\b(.*)", s)
+        if m:
+            minimos.append([_num_br(x) for x in _NUM.findall(m.group(1))])
+    if not codigo or len(maximos) < 2 or len(minimos) < 2:
+        raise ValueError("não encontrei o código do item e as linhas de máximo e mínimo (tolerância e encontrados)")
+    esp_max, esp_min, enc_max, enc_min = maximos[0], minimos[0], maximos[-1], minimos[-1]
+    cotas = {}
+    for i, rot in enumerate(COTAS_PDF + ["dureza"]):
+        def v(lst):
+            return lst[i] if i < len(lst) else None
+        emin, emax, fmin, fmax = v(esp_min), v(esp_max), v(enc_min), v(enc_max)
+        if not emin and not emax:
+            emin = emax = None
+        if not fmin and not fmax:
+            fmin = fmax = None
+        if fmin is None and fmax is None:
+            continue
+        cotas["Hardness" if rot == "dureza" else rot.upper()] = {"esp_min": emin, "esp_max": emax, "enc_min": fmin, "enc_max": fmax}
+    return {"codigo": codigo.strip(), "descricao": descricao.strip(), "fatura": campo("Fatura"), "lote": campo("Lote").split()[0] if campo("Lote") else "",
+            "sequencia": seq.group(1) if seq else "", "qtd": _num_br(qtd.group(1)) if qtd else None,
+            "amostra": campo("Amostra"), "data": f"{data.group(3)}-{data.group(2)}-{data.group(1)}" if data else None, "cotas": cotas}
+
+
+def agregar_medicoes(relatorios):
+    """relatorios: [dict de ler_rcq]. Linhas na ordem A..K, Hardness com a especificação e o menor/maior valor encontrado
+    em todos os relatórios; quantidade medida = soma das quantidades inspecionadas. Devolve (linhas, qtd, avisos)."""
+    linhas, avisos = [], []
+    for cota in COTAS:
+        vals = [r["cotas"][cota] for r in relatorios if cota in r["cotas"]]
+        if not vals:
+            continue
+        specs = {(v["esp_min"], v["esp_max"]) for v in vals if v["esp_min"] is not None or v["esp_max"] is not None}
+        if len(specs) > 1:
+            avisos.append(f"Cota {cota}: especificação diferente entre os relatórios ({', '.join(f'{a:g}–{b:g}' for a, b in sorted(specs, key=str) if a is not None and b is not None)}); usada a do primeiro")
+        esp = next(((v["esp_min"], v["esp_max"]) for v in vals if v["esp_min"] is not None or v["esp_max"] is not None),
+                   (None, None))
+        mins = [v["enc_min"] for v in vals if v["enc_min"] is not None]
+        maxs = [v["enc_max"] for v in vals if v["enc_max"] is not None]
+        linhas.append({"cota": cota, "esp_min": esp[0], "esp_max": esp[1], "enc_min": min(mins) if mins else None,
+                       "enc_max": max(maxs) if maxs else None})
+    qtds = [r["qtd"] for r in relatorios if r.get("qtd")]
+    return linhas, (sum(qtds) if qtds else None), avisos
 
 
 # ---------------------------------------------------------------------------
@@ -307,8 +360,10 @@ def gerar_pdf(d, logo):
                         est += [("TEXTCOLOR", (col, i), (col, i), cor["D"]), ("FONT", (col, i), (col, i), "Helvetica-Bold", 8.5)]
         t = Table(linhas, colWidths=[W * 0.22] + [W * 0.15] * 4 + [W * 0.18])
         t.setStyle(TableStyle(est))
-        E += [t, Spacer(1, 1.5 * mm), Paragraph("All dimensions within the specification." if not fora else
-                                                 f"{fora} dimension(s) out of specification – highlighted in red.", st["nota"])]
+        nota = "All dimensions within the specification." if not fora else f"{fora} dimension(s) out of specification – highlighted in red."
+        if d.get("medidas_qtd"):
+            nota = f"Measured parts: {_q(d['medidas_qtd'])}. " + nota
+        E += [t, Spacer(1, 1.5 * mm), Paragraph(nota, st["nota"])]
 
     # não conformidades
     defs = d.get("defeitos") or []

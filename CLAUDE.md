@@ -19,8 +19,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - `inspecoes.py`: leitura da planilha do Agregador MEGA (formatos antigo e INSPECAO_RECEBIMENTOS.xlsm) e tradução por termo.
 - `relatorio.py`: Excel em inglês e e-mail HTML (compatível com Outlook) do relatório de inspeção ao fornecedor.
 - `duimp.py`: leitura do extrato da DUIMP (PDF).
-- `qualidade.py`: relatórios de qualidade por item (v4.91): contagem por defeito do catálogo, semelhança de nomes, redução
-  das fotos e PDF em inglês. Rotas `qualidade*` no app.py (perfil `cqr` só acessa essas).
+- `qualidade.py`: relatórios de qualidade por item (v4.91/4.92): contagem por termo da falha do MEGA (inglês do glossário),
+  leitura dos PDFs de medição "RCQ 43" (`ler_rcq`, `agregar_medicoes`), redução das fotos e PDF em inglês. Rotas `qualidade*` no app.py (perfil `cqr` só acessa essas).
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 

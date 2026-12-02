@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.99)
+# Controle de Invoices e Descontos (v5.00)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -227,6 +227,15 @@ de arquivo compridos são cortados com "…" (não passam mais por cima dos outr
 **ICMS** e **Frete internacional + taxas** vêm vazios (com "Criar lançamento": só lança se você digitar o valor); a linha
 **Multa / taxas adicionais** só aparece se já houver valor ou lançamento; e há duas linhas novas, vazias e com "Criar lançamento":
 **Armazenagem** (escolha zona primária ou secundária) e **Desconsolidação** (nova categoria de custo, entra no fator).
+
+v5.00: Relatórios de Qualidade sem cadastro próprio de defeitos: **os defeitos são os termos da falha do MEGA** (os mesmos
+da base de inspeção), com o nome em inglês do glossário de **Termos de tradução** (o mesmo do relatório de desconto). Na foto,
+o CQR escolhe entre os defeitos encontrados no item, no invoice ou já registrados na base (ou escreve, se ainda não estiver no
+MEGA); termo sem tradução pode ser traduzido direto na tela do item. As **medições são lidas dos PDFs "RCQ 43 - Registro de
+Inspeção"**: envie um ou vários por item (ou vários de uma vez na tela do invoice, cada um vai para o item do código escrito
+nele). Cada relatório é um lote/sequência diferente: as peças medidas se somam e o relatório ao fornecedor mostra só a
+especificação e o menor e o maior valor encontrado em todos eles. O mesmo PDF (mesma sequência) não entra duas vezes, e PDF
+de outro item ou de outra fatura é recusado. O Catálogo de defeitos da v4.91 foi retirado.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
