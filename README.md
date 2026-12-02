@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.99)
+# Controle de Invoices e Descontos (v5.00)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -227,6 +227,10 @@ de arquivo compridos são cortados com "…" (não passam mais por cima dos outr
 **ICMS** e **Frete internacional + taxas** vêm vazios (com "Criar lançamento": só lança se você digitar o valor); a linha
 **Multa / taxas adicionais** só aparece se já houver valor ou lançamento; e há duas linhas novas, vazias e com "Criar lançamento":
 **Armazenagem** (escolha zona primária ou secundária) e **Desconsolidação** (nova categoria de custo, entra no fator).
+
+v5.00: novo campo obrigatório **Chave da DUIMP** (só números) na etapa **Desembaraço**, logo abaixo do anexo da DUIMP, na aba
+Importação e na tela do invoice. Quem preenche é a Importação; sem a chave o Desembaraço não é concluído (aparece em "Para
+concluir" e nas pendências). Invoices que já tinham concluído o desembaraço antes desta versão ficam dispensados.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

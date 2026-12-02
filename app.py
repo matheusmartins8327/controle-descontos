@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.99"
+VERSAO = "5.00"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -95,6 +95,7 @@ CAMPOS_ETAPA = {
                  ("eta_planejado", "ETA planejado", "data", True),
                  ("eta_real", "ETA real", "data", True)],
     "DESEMBARACO": [("data_registro_br", "Data de emissão da DUIMP", "data", True),
+                    ("chave_duimp", "Chave da DUIMP", "numero", True),  # v5.00 (preenchida pela Importação)
                     ("data_parametrizacao", "Data de parametrização", "data", True),
                     ("cor_canal", "Canal", "canal", True),
                     ("exigencias_anvisa", "Exigências da ANVISA", "texto", False),
@@ -625,7 +626,7 @@ def init_db():
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
-                          ("duimp_dispensada", "INTEGER")):
+                          ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
         # versão 4.71: invoices com relatório de inspeção já enviado/registrado: fim da inspeção = última REPORT DATE
@@ -649,6 +650,14 @@ def init_db():
             db.execute("UPDATE invoices SET duimp_dispensada = 1 WHERE data_desembaraco IS NOT NULL AND id NOT IN"
                        " (SELECT origem_id FROM arquivos WHERE origem = 'duimp')")
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v443_duimp', '1')")
+        # v5.00: chave da DUIMP obrigatória no Desembaraço; quem já tinha concluído o desembaraço (ou já chegou) fica dispensado
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v500_chave_duimp'").fetchone() is None:
+            db.execute("UPDATE invoices SET chave_duimp_dispensada = 1 WHERE data_chegada IS NOT NULL OR nf_liberada = 1 OR ("
+                       " coalesce(data_registro_br, '') <> '' AND coalesce(data_parametrizacao, '') <> ''"
+                       " AND coalesce(cor_canal, '') <> '' AND coalesce(data_desembaraco, '') <> '' AND coalesce(numero_nf, '') <> ''"
+                       " AND (duimp_dispensada = 1 OR id IN (SELECT origem_id FROM arquivos WHERE origem = 'duimp')"
+                       " OR id IN (SELECT origem_id FROM documentos WHERE origem = 'duimp')))")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v500_chave_duimp', '1')")
         # v4.48: pagamentos anteriores a esta versão sem cotação não viram pendência
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v448_cotacao_desde'").fetchone() is None:
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v448_cotacao_desde', ?)", (agora(),))
@@ -1949,7 +1958,8 @@ def etapa_faltando(r, etapa):
     """Informações obrigatórias de uma etapa logística que ainda faltam."""
     if r["historico"]:  # processo do passado (carga de histórico): a logística não é controlada
         return []
-    falta = [rot for campo, rot, _t, obrig in CAMPOS_ETAPA[etapa] if obrig and not r[campo]]
+    falta = [rot for campo, rot, _t, obrig in CAMPOS_ETAPA[etapa] if obrig and not r[campo]
+             and not (campo == "chave_duimp" and r["chave_duimp_dispensada"])]
     if etapa == "EMBARQUE" and not r["banco_debito"]:
         falta.append("Banco de débito (Financeiro)")
     if etapa == "DESEMBARACO" and not tem_duimp(r):
@@ -2414,6 +2424,11 @@ def aplicar_etapa(r, etapa, form):
             valor = valor if valor in SITUACOES_EXIGENCIA else None
         elif tipo == "flag":
             valor = 1 if valor else None
+        elif tipo == "numero":  # v5.00: só algarismos (espaços são ignorados)
+            valor = re.sub(r"\s", "", valor)
+            if valor and not valor.isdigit():
+                return f"{TITULO_ETAPA[etapa]} · {rotulo}: informe só números.", {}
+            valor = valor or None
         else:
             valor = valor or None
         novos[campo] = valor
