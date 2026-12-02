@@ -9,11 +9,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSAO }}">
-  <script>try { if (localStorage.getItem('menuRecolhido') === '1') document.documentElement.classList.add('menu-recolhido'); } catch (e) {}</script>
 </head>
 <body>
 {% if g.usuario %}
-{# v4.93: menu lateral agrupado (recolhível) no lugar da barra de abas.
+{# v4.93: menu lateral agrupado no lugar da barra de abas (v4.94: abre com o mouse perto da borda).
    Para incluir uma tela nova: acrescente uma linha no grupo certo de "menu" abaixo
    (endpoint, rótulo, ícone, endpoints que deixam o item ativo, se aparece). #}
 {% macro icone(nome) -%}
@@ -70,8 +69,8 @@
       <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
     </a>
-    <button type="button" class="lateral-recolher" id="menu-recolher" title="Recolher menu" aria-label="Recolher menu" aria-controls="menu-lateral" aria-expanded="true">
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+    <button type="button" class="lateral-fechar" id="menu-fechar" title="Fechar menu" aria-label="Fechar menu" aria-controls="menu-lateral">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
   {% if perfil != 'cqr' and pode('importacao') %}
@@ -130,30 +129,51 @@
 </div>
 </div>
 <script>
-  // v4.93: menu lateral — recolher/expandir (lembrado neste navegador) e gaveta no celular
+  // v4.94: menu lateral — no computador abre sozinho quando o mouse chega perto da borda esquerda
+  // (e fecha quando ele se afasta); no teclado abre ao receber o foco; no celular é uma gaveta (botão ☰).
   (function () {
     const raiz = document.documentElement, lateral = document.getElementById('menu-lateral');
-    const recolher = document.getElementById('menu-recolher'), abrir = document.getElementById('menu-abrir');
+    const abrir = document.getElementById('menu-abrir'), fechar = document.getElementById('menu-fechar');
     const fundo = document.getElementById('menu-fundo');
-    const celular = () => window.matchMedia('(max-width: 900px)').matches;
-    function marcarRecolhido(sim) {
-      raiz.classList.toggle('menu-recolhido', sim);
-      recolher.setAttribute('aria-expanded', String(!sim));
-      const r = sim ? 'Expandir menu' : 'Recolher menu'; recolher.title = r; recolher.setAttribute('aria-label', r);
-      try { localStorage.setItem('menuRecolhido', sim ? '1' : '0'); } catch (e) {}
+    const computador = () => window.matchMedia('(min-width: 901px)').matches;
+    const PERTO = 14, AFASTAR = 40;          // px além da borda do menu para abrir / para fechar
+    const ATRASO_ABRIR = 140, ATRASO_FECHAR = 260;  // ms: evita abrir quando o mouse só passa pela borda
+    let tAbrir = null, tFechar = null;
+    const expandido = () => raiz.classList.contains('lateral-expandida');
+    function expandir(sim) {
+      clearTimeout(tAbrir); clearTimeout(tFechar); tAbrir = tFechar = null;
+      raiz.classList.toggle('lateral-expandida', sim);
     }
+    document.addEventListener('mousemove', e => {
+      if (!computador()) return;
+      const limite = lateral.getBoundingClientRect().right + (expandido() ? AFASTAR : PERTO);
+      if (e.clientX <= limite) {
+        clearTimeout(tFechar); tFechar = null;
+        if (!expandido() && !tAbrir) tAbrir = setTimeout(() => expandir(true), ATRASO_ABRIR);
+      } else {
+        clearTimeout(tAbrir); tAbrir = null;
+        if (expandido() && !tFechar && !lateral.querySelector(':focus-visible')) tFechar = setTimeout(() => expandir(false), ATRASO_FECHAR);
+      }
+    });
+    document.addEventListener('mouseleave', () => { if (computador()) expandir(false); });
+    lateral.addEventListener('focusin', () => { if (computador()) expandir(true); });
+    lateral.addEventListener('focusout', e => { if (computador() && !lateral.contains(e.relatedTarget)) expandir(false); });
+
     function gaveta(aberta) {
       raiz.classList.toggle('menu-aberto', aberta);
       fundo.hidden = !aberta;
       abrir.setAttribute('aria-expanded', String(aberta));
       if (aberta) { const a = lateral.querySelector('.lateral-item.ativo, .lateral-item'); if (a) a.focus(); }
     }
-    recolher.setAttribute('aria-expanded', String(!raiz.classList.contains('menu-recolhido')));
-    recolher.addEventListener('click', () => celular() ? gaveta(false) : marcarRecolhido(!raiz.classList.contains('menu-recolhido')));
     abrir.addEventListener('click', () => gaveta(true));
+    fechar.addEventListener('click', () => { gaveta(false); abrir.focus(); });
     fundo.addEventListener('click', () => gaveta(false));
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && raiz.classList.contains('menu-aberto')) { gaveta(false); abrir.focus(); } });
-    window.addEventListener('resize', () => { if (!celular() && raiz.classList.contains('menu-aberto')) gaveta(false); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (raiz.classList.contains('menu-aberto')) { gaveta(false); abrir.focus(); }
+      else if (expandido()) { expandir(false); if (lateral.contains(document.activeElement)) document.activeElement.blur(); }
+    });
+    window.addEventListener('resize', () => { if (computador()) gaveta(false); else expandir(false); });
     // deixa o item da tela atual visível quando o menu tem rolagem própria
     const ativo = lateral.querySelector('.lateral-item.ativo');
     if (ativo && ativo.offsetTop + ativo.offsetHeight > lateral.clientHeight) lateral.scrollTop = ativo.offsetTop - lateral.clientHeight / 2;

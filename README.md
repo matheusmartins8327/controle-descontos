@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.93)
+# Controle de Invoices e Descontos (v4.94)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -193,6 +193,11 @@ histórico — antes escondidos no menu da conta). O botão **Novo invoice** fic
 fica lembrada no navegador. No celular, o menu abre pelo botão ☰ e fecha com Esc ou tocando fora. O item da tela atual
 fica destacado (inclusive nas telas internas, como o detalhe do invoice ou a base de inspeção). Novas telas entram no menu
 com uma linha em `templates/base.html`, no grupo certo, sem apertar as demais.
+
+v4.94: o menu lateral agora **abre sozinho quando o mouse chega perto da borda esquerda** e fecha quando o mouse se
+afasta. Não há mais seta para expandir ou recolher. Fechado, ele mostra só os ícones; aberto, fica por cima da tela
+(o conteúdo não se mexe). Há um pequeno atraso para não abrir quando o mouse só passa pela borda. Pelo teclado (Tab),
+o menu abre ao receber o foco, e o Esc fecha. No celular continua igual: botão ☰ para abrir, × ou toque fora para fechar.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
