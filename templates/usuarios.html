@@ -30,8 +30,9 @@
       <tr><td>Coleta, embarque, desembaraço, canal e chegada</td><td>{{ PERFIS['importacao'] }}</td></tr>
       <tr><td>Inspeção, desconto, aprovação do fornecedor e revalidação</td><td>{{ PERFIS['admin'] }} (Engenharia de Processos)</td></tr>
       <tr><td>Banco de débito, pagamentos, liberação do valor segurado e Swifts</td><td>{{ PERFIS['financeiro'] }}</td></tr>
+      <tr><td>Fotos dos defeitos encontrados na inspeção e medições (aba Relatórios de Qualidade)</td><td>{{ PERFIS['cqr'] }}</td></tr>
     </tbody>
   </table>
-  <p class="sub">O Administrador pode executar qualquer etapa, cancelar invoices e gerenciar usuários. O perfil Consulta apenas visualiza.</p>
+  <p class="sub">O Administrador pode executar qualquer etapa, cancelar invoices e gerenciar usuários. O perfil Consulta apenas visualiza. O perfil CQR só vê a aba Relatórios de Qualidade.</p>
 </section>
 {% endblock %}

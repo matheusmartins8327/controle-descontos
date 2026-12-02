@@ -12,6 +12,7 @@ Controla o ciclo completo de cada invoice, da criação até o pagamento complet
 Arquivos (Swifts e documentos dos lançamentos financeiros) são enviados pelo navegador e ficam no servidor.
 """
 import csv
+import hashlib
 import glob
 import io
 import unicodedata
@@ -39,6 +40,7 @@ from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_t
 import duimp as leitor_duimp  # leitura do extrato da DUIMP (PDF) para o fator de importação
 import inspecoes as insp  # inspeção de recebimento (Agregador MEGA) e tradução por termo
 import relatorio as rel  # Excel e e-mail do relatório de inspeção ao fornecedor
+import qualidade as qld  # v4.91: relatórios de qualidade por item (fotos do CQR, catálogo de defeitos, PDF)
 import relatorios_imp as rimp  # v4.66: relatórios e indicadores da importação (regras de status e de dias)
 import exportar_imp as exp_imp  # v4.66: Excel e PDF dos relatórios da importação
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -53,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "4.90"
+VERSAO = "4.91"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -63,6 +65,7 @@ PERFIS = {
     "importacao": "Importação",
     "financeiro": "Financeiro",
     "consulta": "Consulta (somente leitura)",
+    "cqr": "CQR (fotos da inspeção)",  # v4.91: só a aba Relatórios de Qualidade
 }
 # setor responsável por cada pendência (o Administrador é a Engenharia de Processos)
 SETORES = {"importacao": "Importação", "admin": "Engenharia de Processos", "financeiro": "Financeiro"}
@@ -520,6 +523,51 @@ CREATE TABLE IF NOT EXISTS emails (
     criado_em TEXT NOT NULL,
     enviado_em TEXT
 );
+-- versão 4.91: relatórios de qualidade por item (ao fornecedor, em inglês), fotos do CQR e catálogo de defeitos
+CREATE TABLE IF NOT EXISTS qualidade_defeitos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    grupo TEXT,
+    nome_pt TEXT NOT NULL,
+    nome_en TEXT,
+    situacao TEXT NOT NULL DEFAULT 'ATIVO',  -- ATIVO | PROVISORIO (sugerido pelo CQR) | INATIVO | MESCLADO
+    mesclado_em INTEGER REFERENCES qualidade_defeitos(id),
+    criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL,
+    aprovado_por INTEGER REFERENCES usuarios(id), aprovado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS qualidade_sinonimos (
+    chave TEXT PRIMARY KEY,               -- texto normalizado (maiúsculas, sem acento): termo do MEGA ou nome sugerido
+    texto TEXT NOT NULL,
+    defeito_id INTEGER NOT NULL REFERENCES qualidade_defeitos(id),
+    origem TEXT,                          -- mega | cqr | manual | nome
+    criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS qualidade_fotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+    produto TEXT NOT NULL,                -- código do item (maiúsculas)
+    defeito_id INTEGER REFERENCES qualidade_defeitos(id),  -- vazio: defeito recusado, o CQR escolhe outro
+    nome TEXT, arquivo TEXT NOT NULL, tamanho INTEGER NOT NULL,
+    enviado_por INTEGER REFERENCES usuarios(id), enviado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qualidade_fotos ON qualidade_fotos(invoice_id, produto);
+CREATE TABLE IF NOT EXISTS qualidade_ocultos (
+    invoice_id INTEGER NOT NULL, produto TEXT NOT NULL, defeito_id INTEGER NOT NULL,
+    criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL,
+    PRIMARY KEY (invoice_id, produto, defeito_id)
+);
+CREATE TABLE IF NOT EXISTS qualidade_medicoes (
+    invoice_id INTEGER NOT NULL, produto TEXT NOT NULL, cota TEXT NOT NULL, ordem INTEGER,
+    esp_min REAL, esp_max REAL, enc_min REAL, enc_max REAL,
+    PRIMARY KEY (invoice_id, produto, cota)
+);
+CREATE TABLE IF NOT EXISTS qualidade_relatorios (
+    invoice_id INTEGER NOT NULL, produto TEXT NOT NULL,
+    descricao_en TEXT, obs TEXT,
+    aprovado_por INTEGER REFERENCES usuarios(id), aprovado_em TEXT, aprovado_hash TEXT,
+    enviado_por INTEGER REFERENCES usuarios(id), enviado_em TEXT, enviado_para TEXT,
+    devolvido_por INTEGER REFERENCES usuarios(id), devolvido_em TEXT, devolvido_msg TEXT,
+    PRIMARY KEY (invoice_id, produto)
+);
 """
 
 # Tabelas da versão 2 (controle só de descontos). Na versão 3 elas são preservadas com o
@@ -801,6 +849,20 @@ def somente_admin(view):
 def pode(perfil_necessario):
     """Administrador pode executar qualquer etapa."""
     return g.usuario is not None and g.usuario["perfil"] in ("admin", perfil_necessario)
+
+
+ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login"}
+
+
+@app.before_request
+def restringir_cqr():
+    """v4.91: o perfil CQR só usa a aba Relatórios de Qualidade (sem valores, descontos ou pagamentos)."""
+    if g.usuario is None or g.usuario["perfil"] != "cqr":
+        return None
+    ep = request.endpoint or ""
+    if ep in ENDPOINTS_CQR or ep.startswith("qualidade"):
+        return None
+    return redirect(url_for("qualidade"))
 
 
 # ---------------------------------------------------------------------------
@@ -1400,10 +1462,12 @@ def listar_pendencias(invoices, perfil=None):
     adm = imp = fin = True
     pend = []
 
-    def add(r, acao, quem, data=None, valor=None, alerta=False, atencao=False):
+    def add(r, acao, quem, data=None, valor=None, alerta=False, atencao=False, link=None):
         # alerta = vencido/atrasado (vermelho); atencao = vence em até 7 dias ou problema a corrigir (amarelo)
         pend.append({"r": r, "acao": acao, "tipo": tipo_pendencia(acao), "quem": quem, "data": data, "valor": valor, "alerta": alerta,
-                     "atencao": atencao and not alerta})
+                     "atencao": atencao and not alerta, "link": link})
+
+    qual = q_pendencias() if perfil != "financeiro" else {}
 
     lim_7 = somar_dias(hoje(), 7)
     for r in invoices:
@@ -1433,6 +1497,15 @@ def listar_pendencias(invoices, perfil=None):
                 add(r, "Relatório de Inspeção Pendente", "admin", r["data_fim_inspecao"], atencao=True)
             else:
                 add(r, "Aguardando inspeção: registrar a inspeção", "admin", r["data_chegada"])
+        # v4.91: relatórios de qualidade por item (aprovação da Engenharia de Processos)
+        cq = qual.get(r["id"]) or {}
+        n_aprovar = cq.get(qld.PENDENTE, 0) + cq.get(qld.DESATUALIZADO, 0)
+        if adm and n_aprovar:
+            add(r, f"Relatórios de qualidade pendentes de aprovação ({n_aprovar} item(ns))", "admin", atencao=True,
+                link=url_for("qualidade_invoice", iid=r["id"]))
+        if adm and cq.get(qld.PREPARACAO):
+            add(r, f"Relatórios de qualidade em preparação ({cq[qld.PREPARACAO]} item(ns) com defeito a aprovar ou termo sem "
+                   "defeito no catálogo)", "admin", link=url_for("qualidade_invoice", iid=r["id"]))
         if r["historico"]:  # v4.51: invoices da carga de histórico não geram (outras) pendências
             continue
         if imp and sit == "CRIACAO":
@@ -8412,6 +8485,763 @@ def proibido(_e):
 def nao_encontrado(_e):
     return render_template("erro.html", titulo="Não encontrado",
                            msg="O registro solicitado não existe."), 404
+
+
+# ---------------------------------------------------------------------------
+# Relatórios de qualidade por item (v4.91)
+# - O CQR envia as fotos dos defeitos no momento da inspeção (invoice, item e defeito escolhidos em listas).
+# - Os eventos do MEGA (categoria e falha ORIGINAIS) dão as quantidades; o catálogo de defeitos liga cada termo do
+#   MEGA (sinônimo) a um defeito com nome em inglês. Nada aqui altera o desconto (e o desconto não altera isto).
+# - A Engenharia de Processos oculta o que não vai ao fornecedor, aprova; o envio diário automático virá depois
+#   (por enquanto, PDFs baixados e "Marcar como enviado").
+# ---------------------------------------------------------------------------
+QUALIDADE_RECENTES_DIAS = 45  # invoices com eventos incluídos nos últimos dias entram na lista da aba
+LOGO_PDF = os.path.join(app.root_path, "static", "img", "logo-quinelato.png")
+MESES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MAX_FOTO_MB = 15
+
+
+def q_num(texto):
+    """Número de medição: aceita vírgula ou ponto como decimal (5,82 ou 5.82)."""
+    s = str(texto or "").strip().replace(" ", "").replace(",", ".")
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def q_catalogo():
+    """(defeitos {id: dict}, mapa {chave do termo: id do defeito}) — defeitos mesclados apontam para o destino."""
+    if "q_catalogo" not in g:
+        db = get_db()
+        defs = {d["id"]: dict(d) for d in db.execute("SELECT * FROM qualidade_defeitos")}
+        mapa = {s["chave"]: q_resolver(s["defeito_id"], defs) for s in db.execute("SELECT chave, defeito_id FROM qualidade_sinonimos")}
+        g.q_catalogo = (defs, mapa)
+    return g.q_catalogo
+
+
+def q_limpar():
+    g.pop("q_catalogo", None)
+    g.pop("q_pendencias", None)
+
+
+def q_resolver(did, defs):
+    vistos = set()
+    while did in defs and defs[did]["situacao"] == "MESCLADO" and defs[did]["mesclado_em"] and did not in vistos:
+        vistos.add(did)
+        did = defs[did]["mesclado_em"]
+    return did
+
+
+def q_eventos_invoice(iid):
+    """{produto: [eventos]} com a categoria e a falha originais do MEGA."""
+    out = {}
+    for e in get_db().execute(
+            "SELECT produto, descricao, quantidade, COALESCE(categoria_original, categoria) AS cat,"
+            " COALESCE(comentario_original, comentario) AS com FROM inspecao_eventos WHERE invoice_id = ? ORDER BY ordem, id", (iid,)):
+        out.setdefault(qld.norm_produto(e["produto"]), []).append(
+            {"categoria": e["cat"], "quantidade": e["quantidade"], "comentario": e["com"], "descricao": e["descricao"]})
+    return out
+
+
+def q_produtos(r, eventos=None):
+    """Itens do invoice: cadastrados, inspecionados (eventos) e com fotos, na ordem do cadastro."""
+    eventos = q_eventos_invoice(r["id"]) if eventos is None else eventos
+    lista = [qld.norm_produto(x["codigo"]) for x in r["itens"] if (x["codigo"] or "").strip()]
+    lista += sorted(eventos)
+    lista += [f["produto"] for f in get_db().execute("SELECT DISTINCT produto FROM qualidade_fotos WHERE invoice_id = ? ORDER BY produto",
+                                                     (r["id"],))]
+    return [p for p in dict.fromkeys(lista) if p]
+
+
+def q_rel_linha(iid, produto):
+    return get_db().execute("SELECT * FROM qualidade_relatorios WHERE invoice_id = ? AND produto = ?", (iid, produto)).fetchone()
+
+
+def q_rel_salvar(iid, produto, **campos):
+    db = get_db()
+    db.execute("INSERT OR IGNORE INTO qualidade_relatorios (invoice_id, produto) VALUES (?, ?)", (iid, produto))
+    if campos:
+        db.execute(f"UPDATE qualidade_relatorios SET {', '.join(f'{k} = ?' for k in campos)} WHERE invoice_id = ? AND produto = ?",
+                   (*campos.values(), iid, produto))
+
+
+def q_item(r, produto, eventos=None, historico=False):
+    """Tudo do relatório de qualidade de um item: contagens, defeitos (com os ocultos), fotos, medições, situação,
+    bloqueios/avisos e os dados do PDF."""
+    db = get_db()
+    defs, mapa = q_catalogo()
+    evs = (q_eventos_invoice(r["id"]) if eventos is None else eventos).get(produto, [])
+    ocultos = {x[0] for x in db.execute("SELECT defeito_id FROM qualidade_ocultos WHERE invoice_id = ? AND produto = ?",
+                                        (r["id"], produto))}
+    ocultos = {q_resolver(d, defs) for d in ocultos}
+    c = qld.contar(evs, mapa, ocultos)
+    bruto = qld.contar(evs, mapa, ())
+    fotos = [dict(f) for f in db.execute(
+        "SELECT f.*, u.nome AS usuario FROM qualidade_fotos f LEFT JOIN usuarios u ON u.id = f.enviado_por"
+        " WHERE f.invoice_id = ? AND f.produto = ? ORDER BY f.id", (r["id"], produto))]
+    for f in fotos:
+        f["defeito"] = q_resolver(f["defeito_id"], defs) if f["defeito_id"] else None
+    meds = [dict(m) for m in db.execute("SELECT * FROM qualidade_medicoes WHERE invoice_id = ? AND produto = ? ORDER BY ordem",
+                                        (r["id"], produto))]
+    rel = q_rel_linha(r["id"], produto)
+    item_inv = next((x for x in r["itens"] if qld.norm_produto(x["codigo"]) == produto), None)
+    descricao_inv = (item_inv["item"] or "").strip() if item_inv else ""
+    descricao = ((rel["descricao_en"] if rel else "") or descricao_inv).strip()
+    citados = qld.ids_defeitos(evs, mapa)
+
+    bloqueios, avisos = [], []
+    if c["nao_mapeados"]:
+        bloqueios.append("Termo(s) do MEGA sem defeito no catálogo: " + ", ".join(sorted(c["nao_mapeados"].values()))
+                         + " (ligue no Catálogo de defeitos)")
+    for d in sorted(citados, key=lambda x: defs[x]["nome_pt"]):
+        if defs[d]["situacao"] != "ATIVO" or not defs[d]["nome_en"]:
+            bloqueios.append(f"Defeito \"{defs[d]['nome_pt']}\" ainda não aprovado no catálogo")
+    for f in fotos:
+        if not f["defeito"]:
+            bloqueios.append(f"Foto {f['nome'] or f['id']}: o defeito sugerido foi recusado, escolha outro")
+        elif defs[f["defeito"]]["situacao"] == "PROVISORIO":
+            bloqueios.append(f"Defeito sugerido \"{defs[f['defeito']]['nome_pt']}\" aguardando aprovação no catálogo")
+        elif evs and f["defeito"] not in citados:
+            avisos.append(f"Foto de \"{defs[f['defeito']]['nome_pt']}\": esse defeito não aparece nos eventos do MEGA deste item "
+                          "(a foto não vai ao relatório; troque o defeito se for o caso)")
+    bloqueios = list(dict.fromkeys(bloqueios))
+    sem = c["sem_defeito"]
+    if sum(sem.values()):
+        avisos.append(f"{fmt_qtd(sum(sem.values()))} peça(s) B/C/D sem falha informada no MEGA: aparecem como \"Defect not specified\"")
+    if c["ocultas"]:
+        avisos.append(f"{fmt_qtd(c['ocultas'])} peça(s) ficaram como A no relatório porque todos os defeitos delas foram ocultados")
+
+    # linhas de defeitos do relatório (visíveis), da maior para a menor quantidade de peças
+    linhas = []
+    for d, q in c["defeitos"].items():
+        linhas.append({"id": d, "nome": defs[d]["nome_en"] or defs[d]["nome_pt"], "B": q["B"], "C": q["C"], "D": q["D"],
+                       "foto_ids": [f["id"] for f in fotos if f["defeito"] == d]})
+    linhas.sort(key=lambda x: (-(x["B"] + x["C"] + x["D"]), x["nome"]))
+    if sum(sem.values()):
+        linhas.append({"id": None, "nome": "Defect not specified", **sem, "foto_ids": []})
+    med_fora = any(qld.medicao_fora(m) for m in meds)
+    q = c["qtd"]
+    tem_nc = q["B"] + q["C"] + q["D"] > 0
+    gera = bool(evs) and (tem_nc or med_fora)
+    if not descricao and gera:
+        bloqueios.append("Informe a descrição do item em inglês (o item não está cadastrado no invoice)")
+    dados = {"codigo": produto, "descricao": descricao, "fornecedor": r["fornecedor"], "invoice": r["numero"],
+             "inspecionado": c["inspecionado"], "qtd": q, "defeitos": linhas,
+             "medicoes": [{k: m[k] for k in ("cota", "esp_min", "esp_max", "enc_min", "enc_max")} for m in meds],
+             "obs": (rel["obs"] if rel else "") or "", "solucao": qld.pede_solucao(q, c["inspecionado"])}
+    assinatura = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
+
+    if not evs:
+        situacao = qld.AGUARDANDO if fotos else qld.SEM_INSPECAO
+    elif not gera:
+        situacao = qld.SEM_RELATORIO
+        if fotos:
+            avisos.append("O item ficou sem não conformidade para o fornecedor: as fotos não serão usadas")
+    elif rel and rel["enviado_em"]:
+        situacao = qld.ENVIADO
+        if rel["aprovado_hash"] != assinatura:
+            avisos.append("Os dados mudaram depois do envio ao fornecedor")
+    elif rel and rel["aprovado_em"]:
+        situacao = qld.APROVADO if rel["aprovado_hash"] == assinatura else (qld.PREPARACAO if bloqueios else qld.DESATUALIZADO)
+    elif rel and rel["devolvido_em"]:
+        situacao = qld.DEVOLVIDO
+    elif bloqueios:
+        situacao = qld.PREPARACAO
+    else:
+        situacao = qld.PENDENTE
+
+    res = {"produto": produto, "descricao": descricao, "descricao_inv": descricao_inv,
+           "descricao_mega": evs[0]["descricao"] if evs else "", "eventos": len(evs), "c": c, "bruto": bruto,
+           "citados": citados, "citados_ord": sorted(citados, key=lambda x: defs[x]["nome_pt"].lower()), "ocultos": ocultos, "fotos": fotos, "medicoes": meds, "rel": rel, "dados": dados,
+           "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao], "bloqueios": bloqueios,
+           "avisos": avisos, "gera": gera, "med_fora": med_fora,
+           "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
+    if historico:
+        res["historico"] = q_historico_item(r, produto)
+    return res
+
+
+def q_historico_item(r, produto, n=6):
+    """Últimos n lotes do item com o fornecedor (o atual por último), com os mesmos ocultos de cada invoice."""
+    db = get_db()
+    defs, mapa = q_catalogo()
+    grupos = {}
+    for e in db.execute(
+            "SELECT e.grupo, e.invoice_id, e.invoice_excel, e.fornecedor_excel, e.quantidade, i.numero,"
+            " COALESCE(e.categoria_original, e.categoria) AS cat, COALESCE(e.comentario_original, e.comentario) AS com,"
+            " substr(COALESCE(e.report_date, e.data_inclusao), 1, 10) AS data"
+            " FROM inspecao_eventos e LEFT JOIN invoices i ON i.id = e.invoice_id"
+            " LEFT JOIN fornecedor_mega fm ON fm.nome_mega = trim(e.fornecedor_excel)"
+            " WHERE upper(trim(e.produto)) = ? AND ((i.fornecedor_id = ? AND i.cancelado_em IS NULL) OR (e.invoice_id IS NULL"
+            " AND lower(trim(COALESCE(fm.nome_sistema, e.fornecedor_excel))) = lower(trim(?))))",
+            (produto, r["fornecedor_id"], r["fornecedor"])):
+        gr = grupos.setdefault(e["grupo"], {"invoice": e["numero"] or insp.rotulo_invoice_excel(
+            e["invoice_excel"], e["fornecedor_excel"], r["fornecedor"]) or e["grupo"], "invoice_id": e["invoice_id"],
+            "data": None, "eventos": [], "atual": e["invoice_id"] == r["id"]})
+        gr["eventos"].append({"categoria": e["cat"], "quantidade": e["quantidade"], "comentario": e["com"]})
+        if e["data"] and (gr["data"] is None or e["data"] > gr["data"]):
+            gr["data"] = e["data"]
+    lista = []
+    for gr in grupos.values():
+        ocultos = ()
+        if gr["invoice_id"]:
+            ocultos = {q_resolver(x[0], defs) for x in db.execute(
+                "SELECT defeito_id FROM qualidade_ocultos WHERE invoice_id = ? AND produto = ?", (gr["invoice_id"], produto))}
+        qq = qld.contar(gr["eventos"], mapa, ocultos)["qtd"]
+        if sum(qq.values()) > 0:
+            gr["qtd"] = qq
+            lista.append(gr)
+    atual = next((x for x in lista if x["atual"]), None)
+    if atual is None:
+        return []
+
+    def ordem(x):
+        return (x["data"] or "", chave_natural(str(x["invoice"])))
+    anteriores = sorted([x for x in lista if not x["atual"] and ordem(x) < ordem(atual)], key=ordem)
+    saida = []
+    for x in anteriores[-(n - 1):] + [atual]:
+        rot = str(x["invoice"])
+        if x["data"]:
+            rot += f" · {MESES_EN[int(x['data'][5:7]) - 1]}/{x['data'][:4]}"
+        saida.append((rot, x["qtd"], x["atual"]))
+    return saida
+
+
+def q_invoices_ativos():
+    """Ids dos invoices da aba: em chegada/inspeção, com fotos, com relatório ainda não enviado ou com eventos recentes."""
+    db = get_db()
+    limite = somar_dias(hoje(), -QUALIDADE_RECENTES_DIAS)
+    ids = {x[0] for x in db.execute("SELECT id FROM invoices WHERE cancelado_em IS NULL AND data_chegada IS NOT NULL"
+                                    " AND data_fim_inspecao IS NULL")}
+    ids |= {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM qualidade_fotos")}
+    ids |= {x[0] for x in db.execute("SELECT invoice_id FROM qualidade_relatorios WHERE enviado_em IS NULL"
+                                     " AND (aprovado_em IS NOT NULL OR devolvido_em IS NOT NULL)")}
+    ids |= {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM inspecao_eventos WHERE invoice_id IS NOT NULL"
+                                     " AND substr(COALESCE(report_date, data_inclusao, ''), 1, 10) >= ?", (limite,))}
+    return ids
+
+
+def q_resumo_invoice(r):
+    eventos = q_eventos_invoice(r["id"])
+    itens = [q_item(r, p, eventos) for p in q_produtos(r, eventos)]
+    cont = {}
+    for it in itens:
+        cont[it["situacao"]] = cont.get(it["situacao"], 0) + 1
+    return itens, cont
+
+
+def q_pendencias():
+    """{invoice_id: {situação: quantidade de itens}} dos invoices ativos (para a aba Pendências)."""
+    if "q_pendencias" not in g:
+        out = {}
+        try:
+            for iid in q_invoices_ativos():
+                inv = get_db().execute(SQL_INVOICE + " WHERE i.id = ?", (iid,)).fetchone()
+                if inv is None or inv["cancelado_em"]:
+                    continue
+                out[iid] = q_resumo_invoice(calcular(inv))[1]
+        except Exception as erro:  # a aba Pendências nunca deve cair por causa dos relatórios de qualidade
+            app.logger.exception("pendências de qualidade: %s", erro)
+        g.q_pendencias = out
+    return g.q_pendencias
+
+
+def q_opcoes_defeito(produto=None, citados=()):
+    """Defeitos para escolher ao enviar a foto: primeiro os deste item, depois por grupo; sugeridos (provisórios) à parte."""
+    defs, _m = q_catalogo()
+    db = get_db()
+    sinon = {}
+    for s in db.execute("SELECT texto, defeito_id FROM qualidade_sinonimos"):
+        sinon.setdefault(q_resolver(s["defeito_id"], defs), []).append(s["texto"])
+    usados = set(citados)
+    if produto:
+        usados |= {q_resolver(x[0], defs) for x in db.execute(
+            "SELECT DISTINCT defeito_id FROM qualidade_fotos WHERE produto = ? AND defeito_id IS NOT NULL", (produto,))}
+    ativos = [d for d in defs.values() if d["situacao"] in ("ATIVO", "PROVISORIO")]
+    grupos = []
+    deste = sorted([d for d in ativos if d["id"] in usados], key=lambda d: d["nome_pt"].lower())
+    if deste:
+        grupos.append(("Encontrados neste item", deste))
+    for gname in qld.GRUPOS + [None]:
+        lst = sorted([d for d in ativos if d["situacao"] == "ATIVO" and (d["grupo"] if d["grupo"] in qld.GRUPOS else None) == gname],
+                     key=lambda d: d["nome_pt"].lower())
+        if lst:
+            grupos.append((gname or "Sem grupo", lst))
+    prov = sorted([d for d in ativos if d["situacao"] == "PROVISORIO"], key=lambda d: d["nome_pt"].lower())
+    if prov:
+        grupos.append(("Sugeridos (aguardando aprovação)", prov))
+    lista_js = [{"id": d["id"], "nome": d["nome_pt"], "sin": sinon.get(d["id"], [])} for d in ativos]
+    return grupos, lista_js
+
+
+def q_escolher_defeito(f):
+    """(id do defeito, mensagem, erro) do formulário: um defeito da lista ou uma sugestão nova (fica provisória)."""
+    defs, mapa = q_catalogo()
+    valor = f.get("defeito", "")
+    if valor == "novo":
+        nome = " ".join((f.get("novo_nome") or "").split())[:80]
+        if not nome:
+            return None, None, "Escreva o nome do defeito sugerido."
+        k = qld.chave(nome)
+        if k in mapa:
+            d = defs[mapa[k]]
+            return d["id"], f"\"{nome}\" já existe no catálogo: usado o defeito \"{d['nome_pt']}\".", None
+        grupo = f.get("novo_grupo") if f.get("novo_grupo") in qld.GRUPOS else None
+        db = get_db()
+        did = db.execute("INSERT INTO qualidade_defeitos (grupo, nome_pt, situacao, criado_por, criado_em) VALUES (?, ?, 'PROVISORIO', ?, ?)",
+                         (grupo, nome, g.usuario["id"], agora())).lastrowid
+        db.execute("INSERT INTO qualidade_sinonimos (chave, texto, defeito_id, origem, criado_por, criado_em) VALUES (?, ?, ?, 'cqr', ?, ?)",
+                   (k, nome, did, g.usuario["id"], agora()))
+        q_limpar()
+        return did, f"Defeito \"{nome}\" sugerido: fica aguardando a aprovação da Engenharia de Processos.", None
+    try:
+        did = int(valor)
+    except ValueError:
+        return None, None, "Escolha o defeito da foto."
+    if did not in defs or defs[did]["situacao"] not in ("ATIVO", "PROVISORIO"):
+        return None, None, "Defeito inválido: escolha outro."
+    return did, None, None
+
+
+@app.route("/qualidade")
+@login_obrigatorio
+def qualidade():
+    todos = request.args.get("todos") == "1"
+    db = get_db()
+    lista = []
+    if todos:
+        ids = {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM inspecao_eventos WHERE invoice_id IS NOT NULL")}
+        ids |= {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM qualidade_fotos")}
+        ids |= {x[0] for x in db.execute("SELECT id FROM invoices WHERE cancelado_em IS NULL AND data_chegada IS NOT NULL"
+                                         " AND data_fim_inspecao IS NULL")}
+        for r in todos_invoices():
+            if r["id"] in ids:
+                lista.append({"r": r, "cont": None})
+    else:
+        ativos = q_invoices_ativos()
+        for r in todos_invoices():
+            if r["id"] in ativos:
+                lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
+    defs, _m = q_catalogo()
+    sugestoes = sum(1 for d in defs.values() if d["situacao"] == "PROVISORIO")
+    return render_template("qualidade.html", lista=lista, todos=todos, sugestoes=sugestoes, qld=qld,
+                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"))
+
+
+@app.route("/qualidade/<int:iid>")
+@login_obrigatorio
+def qualidade_invoice(iid):
+    r = carregar_invoice(iid)
+    itens, cont = q_resumo_invoice(r)
+    itens.sort(key=lambda it: (qld.ORDEM_SITUACOES.index(it["situacao"]), ))
+    return render_template("qualidade_invoice.html", r=r, itens=itens, cont=cont, qld=qld,
+                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"))
+
+
+@app.route("/qualidade/<int:iid>/aprovar", methods=["POST"])
+@somente_admin
+def qualidade_aprovar_lote(iid):
+    r = carregar_invoice(iid)
+    escolhidos = set(request.form.getlist("produto"))
+    feitos, recusados = 0, []
+    eventos = q_eventos_invoice(iid)
+    for p in escolhidos:
+        it = q_item(r, p, eventos)
+        if it["situacao"] in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO) and not it["bloqueios"]:
+            q_rel_salvar(iid, p, aprovado_por=g.usuario["id"], aprovado_em=agora(), aprovado_hash=it["hash"],
+                         devolvido_em=None, devolvido_por=None, devolvido_msg=None)
+            feitos += 1
+        else:
+            recusados.append(p)
+    get_db().commit()
+    flash(f"{feitos} relatório(s) aprovado(s)." + (f" Não aprovados (com pendência ou em outra situação): {', '.join(sorted(recusados))}."
+                                                    if recusados else ""), "ok" if feitos else "erro")
+    return redirect(url_for("qualidade_invoice", iid=iid))
+
+
+@app.route("/qualidade/<int:iid>/item/<path:produto>", methods=["GET", "POST"])
+@login_obrigatorio
+def qualidade_item(iid, produto):
+    r = carregar_invoice(iid)
+    produto = qld.norm_produto(produto)
+    db = get_db()
+    admin = g.usuario["perfil"] == "admin"
+    volta = redirect(url_for("qualidade_item", iid=iid, produto=produto))
+    if request.method == "POST":
+        acao = request.form.get("acao")
+        it = q_item(r, produto)
+        travado = it["situacao"] in (qld.APROVADO, qld.ENVIADO)
+        if acao in ("foto", "foto_defeito", "foto_apagar", "medicoes", "corrigido") and not pode("cqr"):
+            abort(403)
+        if acao not in ("foto", "foto_defeito", "foto_apagar", "medicoes", "corrigido") and not admin:
+            abort(403)
+        if acao == "foto":
+            arquivos = [a for a in request.files.getlist("fotos") if a and a.filename]
+            if not arquivos:
+                flash("Escolha ou tire a(s) foto(s).", "erro")
+                return volta
+            did, msg, erro = q_escolher_defeito(request.form)
+            if erro:
+                flash(erro, "erro")
+                return volta
+            os.makedirs(ARQUIVOS_DIR, exist_ok=True)
+            n = 0
+            for a in arquivos:
+                ext = a.filename.rsplit(".", 1)[-1].lower() if "." in a.filename else ""
+                conteudo = a.read()
+                if ext not in qld.EXTENSOES_FOTO:
+                    flash(f"{a.filename}: envie fotos JPG, PNG ou WEBP.", "erro")
+                    continue
+                if len(conteudo) > MAX_FOTO_MB * 1024 * 1024:
+                    flash(f"{a.filename}: foto maior que {MAX_FOTO_MB} MB.", "erro")
+                    continue
+                try:
+                    conteudo, novo_ext = qld.reduzir_foto(conteudo)
+                except Exception:
+                    flash(f"{a.filename}: não consegui ler a imagem.", "erro")
+                    continue
+                gravado = f"qualidade-{iid}-{secrets.token_hex(8)}.{novo_ext or ext}"
+                with open(os.path.join(ARQUIVOS_DIR, gravado), "wb") as saida:
+                    saida.write(conteudo)
+                db.execute("INSERT INTO qualidade_fotos (invoice_id, produto, defeito_id, nome, arquivo, tamanho, enviado_por, enviado_em)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (iid, produto, did, a.filename[:120], gravado, len(conteudo),
+                                                                g.usuario["id"], agora()))
+                n += 1
+            db.commit()
+            if n:
+                flash(f"{n} foto(s) enviada(s)." + (f" {msg}" if msg else ""), "ok")
+            return volta
+        if acao in ("foto_defeito", "foto_apagar"):
+            f = db.execute("SELECT * FROM qualidade_fotos WHERE id = ? AND invoice_id = ? AND produto = ?",
+                           (request.form.get("foto_id", type=int), iid, produto)).fetchone()
+            if f is None:
+                abort(404)
+            if not admin and (f["enviado_por"] != g.usuario["id"] or travado):
+                flash("Só quem enviou pode mudar a foto, e só antes da aprovação do relatório.", "erro")
+                return volta
+            if acao == "foto_apagar":
+                db.execute("DELETE FROM qualidade_fotos WHERE id = ?", (f["id"],))
+                db.commit()
+                try:
+                    os.remove(os.path.join(ARQUIVOS_DIR, f["arquivo"]))
+                except OSError:
+                    pass
+                flash("Foto apagada.", "ok")
+                return volta
+            did, msg, erro = q_escolher_defeito(request.form)
+            if erro:
+                flash(erro, "erro")
+                return volta
+            db.execute("UPDATE qualidade_fotos SET defeito_id = ? WHERE id = ?", (did, f["id"]))
+            db.commit()
+            flash("Defeito da foto alterado." + (f" {msg}" if msg else ""), "ok")
+            return volta
+        if acao == "medicoes":
+            db.execute("DELETE FROM qualidade_medicoes WHERE invoice_id = ? AND produto = ?", (iid, produto))
+            for i, cota in enumerate(qld.COTAS):
+                vals = [q_num(request.form.get(f"{campo}_{i}")) for campo in ("esp_min", "esp_max", "enc_min", "enc_max")]
+                if any(v is not None for v in vals):
+                    db.execute("INSERT INTO qualidade_medicoes (invoice_id, produto, cota, ordem, esp_min, esp_max, enc_min, enc_max)"
+                               " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (iid, produto, cota, i, *vals))
+            db.commit()
+            flash("Medições salvas.", "ok")
+            return volta
+        if acao == "corrigido":
+            q_rel_salvar(iid, produto, devolvido_em=None, devolvido_por=None, devolvido_msg=None)
+            db.commit()
+            flash("Marcado como corrigido: o relatório volta para a aprovação da Engenharia de Processos.", "ok")
+            return volta
+        if acao == "ocultar":
+            marcados = {int(x) for x in request.form.getlist("oculto") if x.isdigit()}
+            db.execute("DELETE FROM qualidade_ocultos WHERE invoice_id = ? AND produto = ?", (iid, produto))
+            for d in marcados & set(it["citados"]):
+                db.execute("INSERT INTO qualidade_ocultos (invoice_id, produto, defeito_id, criado_por, criado_em) VALUES (?, ?, ?, ?, ?)",
+                           (iid, produto, d, g.usuario["id"], agora()))
+            db.commit()
+            flash("Defeitos visíveis ao fornecedor atualizados (o desconto não muda).", "ok")
+            return volta
+        if acao == "textos":
+            q_rel_salvar(iid, produto, descricao_en=" ".join(request.form.get("descricao_en", "").split())[:200] or None,
+                         obs=request.form.get("obs", "").strip()[:1500] or None)
+            db.commit()
+            flash("Textos salvos.", "ok")
+            return volta
+        if acao == "aprovar":
+            if it["bloqueios"] or it["situacao"] not in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO):
+                flash("Este relatório não pode ser aprovado agora: " + ("; ".join(it["bloqueios"]) or it["situacao"]) + ".", "erro")
+                return volta
+            q_rel_salvar(iid, produto, aprovado_por=g.usuario["id"], aprovado_em=agora(), aprovado_hash=it["hash"],
+                         devolvido_em=None, devolvido_por=None, devolvido_msg=None)
+            db.commit()
+            flash("Relatório aprovado.", "ok")
+            return volta
+        if acao == "retirar":
+            if it["rel"] and it["rel"]["enviado_em"]:
+                flash("Relatório já enviado: desfaça o envio antes.", "erro")
+                return volta
+            q_rel_salvar(iid, produto, aprovado_por=None, aprovado_em=None, aprovado_hash=None)
+            db.commit()
+            flash("Aprovação retirada.", "ok")
+            return volta
+        if acao == "devolver":
+            msg = request.form.get("devolvido_msg", "").strip()[:500]
+            if not msg:
+                flash("Escreva o que o CQR precisa corrigir.", "erro")
+                return volta
+            q_rel_salvar(iid, produto, devolvido_por=g.usuario["id"], devolvido_em=agora(), devolvido_msg=msg,
+                         aprovado_por=None, aprovado_em=None, aprovado_hash=None)
+            db.commit()
+            flash("Relatório devolvido ao CQR.", "ok")
+            return volta
+        if acao == "enviado":
+            if it["situacao"] != qld.APROVADO:
+                flash("Só relatórios aprovados (e sem mudança depois da aprovação) podem ser marcados como enviados.", "erro")
+                return volta
+            q_rel_salvar(iid, produto, enviado_por=g.usuario["id"], enviado_em=agora(),
+                         enviado_para=request.form.get("enviado_para", "").strip()[:300] or None)
+            db.commit()
+            flash("Marcado como enviado ao fornecedor.", "ok")
+            return volta
+        if acao == "desfazer_envio":
+            q_rel_salvar(iid, produto, enviado_por=None, enviado_em=None, enviado_para=None)
+            db.commit()
+            flash("Envio desfeito: o relatório volta a aprovado.", "ok")
+            return volta
+        abort(400)
+    it = q_item(r, produto, historico=True)
+    defs, _m = q_catalogo()
+    opcoes, lista_js = q_opcoes_defeito(produto, it["citados"])
+    usuarios = {u["id"]: u["nome"] for u in db.execute("SELECT id, nome FROM usuarios")}
+    meds = {m["cota"]: m for m in it["medicoes"]}
+    return render_template("qualidade_item.html", r=r, it=it, defs=defs, opcoes=opcoes, lista_js=lista_js, qld=qld,
+                           meds=meds, usuarios=usuarios, admin=admin, pode_fotos=pode("cqr"))
+
+
+@app.route("/qualidade/<int:iid>/pdf/<path:produto>")
+@login_obrigatorio
+def qualidade_pdf(iid, produto):
+    r = carregar_invoice(iid)
+    produto = qld.norm_produto(produto)
+    it = q_item(r, produto, historico=True)
+    if not it["gera"]:
+        flash("Este item não tem não conformidade para o fornecedor: não há relatório.", "erro")
+        return redirect(url_for("qualidade_item", iid=iid, produto=produto))
+    conteudo = qualidade_gerar_pdf(it)
+    return send_file(io.BytesIO(conteudo), download_name=qld.nome_pdf(r["fornecedor"], r["numero"], produto),
+                     as_attachment=request.args.get("baixar") == "1", mimetype="application/pdf")
+
+
+def qualidade_gerar_pdf(it):
+    d = dict(it["dados"])
+    caminhos = {f["id"]: os.path.join(ARQUIVOS_DIR, f["arquivo"]) for f in it["fotos"]}
+    d["defeitos"] = [{**x, "fotos": [caminhos[i] for i in x["foto_ids"] if i in caminhos]} for x in d["defeitos"]]
+    d["historico"] = it.get("historico") or []
+    if it["situacao"] not in (qld.APROVADO, qld.ENVIADO):
+        d["marca"] = "DRAFT – pending approval by Quinelato"
+    return qld.gerar_pdf(d, LOGO_PDF)
+
+
+@app.route("/qualidade/<int:iid>/aprovados.zip")
+@login_obrigatorio
+def qualidade_zip(iid):
+    import zipfile
+    r = carregar_invoice(iid)
+    eventos = q_eventos_invoice(iid)
+    buf = io.BytesIO()
+    n = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in q_produtos(r, eventos):
+            it = q_item(r, p, eventos, historico=True)
+            if it["situacao"] in (qld.APROVADO, qld.ENVIADO):
+                z.writestr(qld.nome_pdf(r["fornecedor"], r["numero"], p), qualidade_gerar_pdf(it))
+                n += 1
+    if not n:
+        flash("Nenhum relatório aprovado neste invoice.", "erro")
+        return redirect(url_for("qualidade_invoice", iid=iid))
+    return send_file(io.BytesIO(buf.getvalue()), download_name=qld.nome_zip(r["fornecedor"], r["numero"]),
+                     as_attachment=True, mimetype="application/zip")
+
+
+@app.route("/qualidade/foto/<int:id>")
+@login_obrigatorio
+def qualidade_foto(id):
+    f = get_db().execute("SELECT * FROM qualidade_fotos WHERE id = ?", (id,)).fetchone()
+    caminho = os.path.join(ARQUIVOS_DIR, f["arquivo"]) if f else None
+    if not caminho or not os.path.exists(caminho):
+        abort(404)
+    return send_file(caminho, download_name=f["nome"] or f["arquivo"], max_age=3600)
+
+
+def q_termos_sem_defeito(limite=400):
+    """Termos do MEGA (peças B/C/D) que ainda não estão ligados a um defeito do catálogo, os dos invoices ativos primeiro."""
+    db = get_db()
+    _defs, mapa = q_catalogo()
+    ativos = q_invoices_ativos()
+    glos = glossario()
+    termos = {}
+    for e in db.execute("SELECT invoice_id, quantidade, COALESCE(comentario_original, comentario) AS com FROM inspecao_eventos"
+                        " WHERE COALESCE(categoria_original, categoria) IN ('B', 'C', 'D')"):
+        for texto, k in insp.termos(e["com"]):
+            if k in insp.SEM_DEFEITO or k in mapa:
+                continue
+            t = termos.setdefault(k, {"chave": k, "texto": texto, "eventos": 0, "pecas": 0, "ativo": False, "en": glos.get(k, "")})
+            t["eventos"] += 1
+            t["pecas"] += e["quantidade"] or 0
+            t["ativo"] = t["ativo"] or e["invoice_id"] in ativos
+    lista = sorted(termos.values(), key=lambda t: (not t["ativo"], -t["eventos"], t["chave"]))
+    return lista[:limite], len(lista)
+
+
+@app.route("/qualidade/defeitos", methods=["GET", "POST"])
+@somente_admin
+def qualidade_defeitos():
+    db = get_db()
+    defs, mapa = q_catalogo()
+    volta = redirect(url_for("qualidade_defeitos") + (request.form.get("ancora") or ""))
+    if request.method == "POST":
+        acao = request.form.get("acao")
+        did = request.form.get("id", type=int)
+        d = defs.get(did) if did else None
+
+        def nome_ok():
+            pt = " ".join(request.form.get("nome_pt", "").split())[:80]
+            en = " ".join(request.form.get("nome_en", "").split())[:80]
+            grupo = request.form.get("grupo") if request.form.get("grupo") in qld.GRUPOS else None
+            return pt, en, grupo
+
+        def add_sinonimo(texto, alvo, origem):
+            k = qld.chave(texto)
+            if not k:
+                return None
+            atual = mapa.get(k)
+            if atual is not None and atual != alvo:
+                return f"\"{texto}\" já é sinônimo de \"{defs[atual]['nome_pt']}\""
+            db.execute("INSERT OR REPLACE INTO qualidade_sinonimos (chave, texto, defeito_id, origem, criado_por, criado_em)"
+                       " VALUES (?, ?, ?, ?, ?, ?)", (k, texto, alvo, origem, g.usuario["id"], agora()))
+            mapa[k] = alvo
+            return None
+
+        if acao in ("aprovar", "editar") and d:
+            pt, en, grupo = nome_ok()
+            if not pt or not en or not grupo:
+                flash("Informe o nome em português, o nome em inglês e o grupo.", "erro")
+                return volta
+            db.execute("UPDATE qualidade_defeitos SET nome_pt = ?, nome_en = ?, grupo = ? WHERE id = ?", (pt, en, grupo, did))
+            if acao == "aprovar":
+                db.execute("UPDATE qualidade_defeitos SET situacao = 'ATIVO', aprovado_por = ?, aprovado_em = ? WHERE id = ?",
+                           (g.usuario["id"], agora(), did))
+            erro = add_sinonimo(pt, did, "nome")
+            db.commit()
+            flash((f"Defeito \"{pt}\" aprovado." if acao == "aprovar" else "Defeito atualizado.") + (f" Atenção: {erro}." if erro else ""),
+                  "ok")
+        elif acao == "mesclar" and d:
+            destino = request.form.get("destino", type=int)
+            if not destino or destino == did or destino not in defs or defs[destino]["situacao"] not in ("ATIVO",):
+                flash("Escolha o defeito (ativo) que vai ficar.", "erro")
+                return volta
+            db.execute("UPDATE qualidade_sinonimos SET defeito_id = ? WHERE defeito_id = ?", (destino, did))
+            db.execute("UPDATE qualidade_fotos SET defeito_id = ? WHERE defeito_id = ?", (destino, did))
+            db.execute("INSERT OR IGNORE INTO qualidade_ocultos (invoice_id, produto, defeito_id, criado_por, criado_em)"
+                       " SELECT invoice_id, produto, ?, criado_por, criado_em FROM qualidade_ocultos WHERE defeito_id = ?", (destino, did))
+            db.execute("DELETE FROM qualidade_ocultos WHERE defeito_id = ?", (did,))
+            db.execute("UPDATE qualidade_defeitos SET situacao = 'MESCLADO', mesclado_em = ? WHERE id = ?", (destino, did))
+            db.commit()
+            flash(f"\"{d['nome_pt']}\" mesclado em \"{defs[destino]['nome_pt']}\" (o nome antigo virou sinônimo).", "ok")
+        elif acao == "recusar" and d:
+            db.execute("UPDATE qualidade_fotos SET defeito_id = NULL WHERE defeito_id = ?", (did,))
+            db.execute("DELETE FROM qualidade_sinonimos WHERE defeito_id = ?", (did,))
+            db.execute("UPDATE qualidade_defeitos SET situacao = 'INATIVO' WHERE id = ?", (did,))
+            db.commit()
+            flash(f"Sugestão \"{d['nome_pt']}\" recusada: as fotos ficam sem defeito até o CQR escolher outro.", "ok")
+        elif acao in ("desativar", "reativar") and d:
+            db.execute("UPDATE qualidade_defeitos SET situacao = ? WHERE id = ?", ("INATIVO" if acao == "desativar" else "ATIVO", did))
+            db.commit()
+            flash("Defeito " + ("desativado (sai da lista do CQR; o que já existe continua)." if acao == "desativar" else "reativado."), "ok")
+        elif acao == "sinonimo" and d:
+            texto = " ".join(request.form.get("texto", "").split())[:120]
+            erro = add_sinonimo(texto, did, "manual") if texto else "escreva o sinônimo"
+            db.commit()
+            flash(f"Não incluído: {erro}." if erro else "Sinônimo incluído.", "erro" if erro else "ok")
+        elif acao == "remover_sinonimo":
+            db.execute("DELETE FROM qualidade_sinonimos WHERE chave = ?", (request.form.get("chave", ""),))
+            db.commit()
+            flash("Sinônimo removido.", "ok")
+        elif acao == "novo":
+            pt, en, grupo = nome_ok()
+            if not pt or not en or not grupo:
+                flash("Informe o nome em português, o nome em inglês e o grupo.", "erro")
+                return volta
+            if qld.chave(pt) in mapa:
+                flash(f"\"{pt}\" já existe no catálogo (\"{defs[mapa[qld.chave(pt)]]['nome_pt']}\").", "erro")
+                return volta
+            novo = db.execute("INSERT INTO qualidade_defeitos (grupo, nome_pt, nome_en, situacao, criado_por, criado_em, aprovado_por,"
+                              " aprovado_em) VALUES (?, ?, ?, 'ATIVO', ?, ?, ?, ?)",
+                              (grupo, pt, en, g.usuario["id"], agora(), g.usuario["id"], agora())).lastrowid
+            add_sinonimo(pt, novo, "nome")
+            db.commit()
+            flash(f"Defeito \"{pt}\" criado.", "ok")
+        elif acao == "termos":
+            feitos, erros = 0, []
+            for i in range(int(request.form.get("n", 0) or 0)):
+                k = request.form.get(f"chave_{i}")
+                destino = request.form.get(f"destino_{i}", "")
+                texto = request.form.get(f"texto_{i}") or k
+                if not k or not destino or k in mapa:
+                    continue
+                if destino == "novo":
+                    pt = " ".join(request.form.get(f"nome_pt_{i}", "").split())[:80]
+                    en = " ".join(request.form.get(f"nome_en_{i}", "").split())[:80]
+                    grupo = request.form.get(f"grupo_{i}") if request.form.get(f"grupo_{i}") in qld.GRUPOS else None
+                    if not pt or not en or not grupo:
+                        erros.append(f"{texto}: falta nome em português, em inglês ou grupo")
+                        continue
+                    alvo = mapa.get(qld.chave(pt))
+                    if alvo is None:
+                        alvo = db.execute("INSERT INTO qualidade_defeitos (grupo, nome_pt, nome_en, situacao, criado_por, criado_em,"
+                                          " aprovado_por, aprovado_em) VALUES (?, ?, ?, 'ATIVO', ?, ?, ?, ?)",
+                                          (grupo, pt, en, g.usuario["id"], agora(), g.usuario["id"], agora())).lastrowid
+                        defs[alvo] = {"id": alvo, "nome_pt": pt, "situacao": "ATIVO"}
+                        add_sinonimo(pt, alvo, "nome")
+                else:
+                    try:
+                        alvo = q_resolver(int(destino), defs)
+                    except ValueError:
+                        continue
+                    if alvo not in defs:
+                        continue
+                erro = add_sinonimo(texto, alvo, "mega")
+                if erro:
+                    erros.append(erro)
+                else:
+                    feitos += 1
+            db.commit()
+            flash(f"{feitos} termo(s) ligado(s) ao catálogo." + (" Não ligados: " + "; ".join(erros) + "." if erros else ""),
+                  "ok" if feitos or not erros else "erro")
+        else:
+            abort(400)
+        q_limpar()
+        return volta
+    sinon = {}
+    for s in db.execute("SELECT * FROM qualidade_sinonimos ORDER BY texto"):
+        sinon.setdefault(q_resolver(s["defeito_id"], defs), []).append(dict(s))
+    usos = {}
+    for x in db.execute("SELECT defeito_id, COUNT(*) FROM qualidade_fotos WHERE defeito_id IS NOT NULL GROUP BY defeito_id"):
+        k = q_resolver(x[0], defs)
+        usos[k] = usos.get(k, 0) + x[1]
+    ativos = sorted([d for d in defs.values() if d["situacao"] == "ATIVO"], key=lambda d: ((d["grupo"] or "~"), d["nome_pt"].lower()))
+    inativos = sorted([d for d in defs.values() if d["situacao"] == "INATIVO" and d["aprovado_em"]], key=lambda d: d["nome_pt"].lower())
+    candidatos = [(d["id"], d["nome_pt"], [s["texto"] for s in sinon.get(d["id"], [])]) for d in ativos]
+    provisorios = []
+    for d in sorted([d for d in defs.values() if d["situacao"] == "PROVISORIO"], key=lambda d: d["criado_em"]):
+        quem = db.execute("SELECT nome FROM usuarios WHERE id = ?", (d["criado_por"],)).fetchone()
+        provisorios.append({**d, "quem": quem["nome"] if quem else "—", "fotos": usos.get(d["id"], 0),
+                            "parecidos": qld.parecidos(d["nome_pt"], candidatos)})
+    termos, total_termos = q_termos_sem_defeito()
+    return render_template("qualidade_defeitos.html", ativos=ativos, inativos=inativos, provisorios=provisorios, sinon=sinon,
+                           usos=usos, termos=termos, total_termos=total_termos, grupos=qld.GRUPOS)
 
 
 def ip_local():

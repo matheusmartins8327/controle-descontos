@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block titulo %}Qualidade · {{ it.produto }} · {{ r.numero }}{% endblock %}
+{% macro escolha_defeito(sufixo, atual=None) %}
+  <select name="defeito" class="q-defeito" data-sufixo="{{ sufixo }}" required>
+    <option value="">— escolha o defeito —</option>
+    {% for grupo, lst in opcoes %}<optgroup label="{{ grupo }}">
+      {% for d in lst %}<option value="{{ d.id }}" {{ 'selected' if atual == d.id }}>{{ d.nome_pt }}{% if d.situacao == 'PROVISORIO' %} (sugerido){% endif %}</option>{% endfor %}
+    </optgroup>{% endfor %}
+    <option value="novo">➕ Não encontrei: sugerir um defeito novo</option>
+  </select>
+  <span class="q-novo" id="novo-{{ sufixo }}" hidden>
+    <input name="novo_nome" placeholder="Nome do defeito (em português)" maxlength="80" autocomplete="off">
+    <select name="novo_grupo"><option value="">Grupo…</option>{% for gname in qld.GRUPOS %}<option>{{ gname }}</option>{% endfor %}</select>
+    <span class="q-parecidos"></span>
+  </span>
+{% endmacro %}
+{% block conteudo %}
+{% set rel = it.rel %}
+<p class="voltar"><a href="{{ url_for('qualidade_invoice', iid=r.id) }}">← {{ r.fornecedor }} · {{ r.numero }}</a></p>
+<h1>{{ it.produto }} <span class="q-sit {{ it.classe }}">{{ it.situacao }}</span></h1>
+<p class="sub">{{ it.descricao or it.descricao_mega or 'Item sem descrição' }}{% if it.descricao_mega and it.descricao_mega != it.descricao %} · <small>MEGA: {{ it.descricao_mega }}</small>{% endif %}</p>
+
+{% if rel and rel.devolvido_em and it.situacao == qld.DEVOLVIDO %}
+<div class="flash erro"><strong>Devolvido ao CQR</strong> por {{ usuarios.get(rel.devolvido_por, '—') }} em {{ rel.devolvido_em|data }}: {{ rel.devolvido_msg }}
+  {% if pode_fotos %}<form method="post" class="q-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn pequeno" name="acao" value="corrigido">Marcar como corrigido</button></form>{% endif %}</div>
+{% endif %}
+{% if it.bloqueios %}<div class="flash erro"><strong>Falta resolver antes da aprovação:</strong><ul>{% for b in it.bloqueios %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
+{% if it.avisos %}<div class="flash aviso-box"><ul>{% for a in it.avisos %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
+
+<section class="bloco">
+  <h2>Fotos dos defeitos</h2>
+  {% if pode_fotos %}
+  <form method="post" enctype="multipart/form-data" class="q-envio"
+        onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Enviando…'">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="foto">
+    <label>Defeito {{ escolha_defeito('envio') }}</label>
+    <label>Foto(s) <input type="file" name="fotos" accept="image/*" multiple required></label>
+    <button class="btn primario">Enviar foto(s)</button>
+  </form>
+  <p class="sub"><small>Uma foto por defeito diferente costuma bastar. Defeitos sem foto aparecem normalmente no relatório.</small></p>
+  {% endif %}
+  {% if it.fotos %}
+  <div class="q-fotos">
+    {% for f in it.fotos %}{% set d = defs.get(f.defeito) %}
+    <figure class="q-foto">
+      <a href="{{ url_for('qualidade_foto', id=f.id) }}" target="_blank"><img src="{{ url_for('qualidade_foto', id=f.id) }}" alt="Foto {{ f.nome }}" loading="lazy"></a>
+      <figcaption>
+        <strong>{{ d.nome_pt if d else 'Sem defeito (escolha outro)' }}</strong>{% if d and d.situacao == 'PROVISORIO' %} <span class="q-sit q-preparo">sugerido</span>{% endif %}
+        {% if d and d.nome_en %}<br><small>{{ d.nome_en }}</small>{% endif %}
+        <br><small>{{ f.usuario or '—' }} · {{ f.enviado_em|data }}</small>
+        {% if pode_fotos and (admin or (f.enviado_por == g.usuario.id and it.situacao not in (qld.APROVADO, qld.ENVIADO))) %}
+        <details><summary>Alterar</summary>
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="foto_id" value="{{ f.id }}">
+            {{ escolha_defeito('f' ~ f.id, f.defeito) }}
+            <button class="btn pequeno" name="acao" value="foto_defeito">Trocar o defeito</button>
+            <button class="btn pequeno perigo" name="acao" value="foto_apagar" formnovalidate onclick="return confirm('Apagar esta foto?')">Apagar</button>
+          </form></details>
+        {% endif %}
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% else %}<p class="vazio">Nenhuma foto enviada.</p>{% endif %}
+</section>
+
+<section class="bloco">
+  <h2>Resultado da inspeção (MEGA)</h2>
+  {% if it.eventos %}
+  {% set q = it.c.qtd %}
+  <p>Inspecionadas: <strong>{{ it.c.inspecionado|qtd }}</strong> peça(s) ·
+    {% for c in ['A','B','C','D'] %}<span class="q-cat q-cat-{{ c }}">{{ c }}</span> {{ q[c]|qtd }} ({{ ((q[c] / it.c.inspecionado * 100) if it.c.inspecionado else 0)|num(1) }}%){{ ' · ' if not loop.last }}{% endfor %}
+    {% if it.dados.solucao %}<br><span class="q-sit q-pendente">C + D acima de 20%: o relatório pede uma solução ao fornecedor</span>{% endif %}</p>
+  <p class="sub"><small>Categorias e falhas originais do MEGA: as reclassificações do desconto não mudam este relatório, e o que for
+    ocultado aqui não muda o desconto.</small></p>
+  {% if it.citados %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="ocultar">
+    <div class="rolagem"><table>
+      <thead><tr><th>Defeito</th><th>Inglês (relatório)</th><th class="num">B</th><th class="num">C</th><th class="num">D</th><th class="num">Fotos</th><th>Ocultar do fornecedor</th></tr></thead>
+      <tbody>
+      {% for did in it.citados_ord %}{% set d = defs[did] %}{% set qq = it.bruto.defeitos.get(did, {'B':0,'C':0,'D':0}) %}
+        <tr class="{{ 'q-oculto' if did in it.ocultos }}">
+          <td>{{ d.nome_pt }}{% if d.situacao != 'ATIVO' %} <span class="q-sit q-preparo">a aprovar</span>{% endif %}</td>
+          <td>{{ d.nome_en or '—' }}</td>
+          {% for c in 'BCD' %}<td class="num">{{ qq[c]|qtd if qq[c] else '–' }}</td>{% endfor %}
+          <td class="num">{{ it.fotos|selectattr('defeito', 'equalto', did)|list|length or '' }}</td>
+          <td><label class="q-check"><input type="checkbox" name="oculto" value="{{ did }}" {{ 'checked' if did in it.ocultos }} {{ 'disabled' if not admin }}> ocultar</label></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if admin %}<div class="acoes"><button class="btn">Salvar o que vai ao fornecedor</button></div>{% endif %}
+  </form>
+  {% endif %}
+  {% if it.c.nao_mapeados %}<p class="sub">Termos do MEGA sem defeito no catálogo: {{ it.c.nao_mapeados.values()|join(', ') }}.
+    {% if admin %}<a href="{{ url_for('qualidade_defeitos') }}#termos">Ligar no catálogo</a>{% endif %}</p>{% endif %}
+  {% else %}<p class="vazio">Os dados de inspeção deste item ainda não foram importados da base do MEGA.</p>{% endif %}
+</section>
+
+<section class="bloco">
+  <h2>Medições (dimensional)</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="medicoes">
+    <div class="rolagem"><table class="q-medicoes">
+      <thead><tr><th>Cota</th><th>Especificado mín.</th><th>Especificado máx.</th><th>Encontrado mín.</th><th>Encontrado máx.</th><th></th></tr></thead>
+      <tbody>
+      {% for cota in qld.COTAS %}{% set m = meds.get(cota) %}
+        <tr><td><strong>{{ 'Dureza' if cota == 'Hardness' else cota }}</strong></td>
+          {% for campo in ['esp_min','esp_max','enc_min','enc_max'] %}
+          <td><input name="{{ campo }}_{{ qld.COTAS.index(cota) }}" inputmode="decimal" value="{{ ('%g'|format(m[campo])) if m and m[campo] is not none else '' }}" {{ 'disabled' if not pode_fotos }}></td>
+          {% endfor %}
+          <td>{% if m %}{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if pode_fotos %}<div class="acoes"><button class="btn">Salvar medições</button></div>{% endif %}
+    <p class="sub"><small>Preencha só as cotas medidas (vírgula ou ponto como decimal). As cotas vazias não aparecem no relatório.</small></p>
+  </form>
+</section>
+
+{% if admin %}
+<section class="bloco">
+  <h2>Textos do relatório (em inglês)</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="textos">
+    <label>Descrição do item <input name="descricao_en" maxlength="200" value="{{ rel.descricao_en if rel and rel.descricao_en else '' }}"
+      placeholder="{{ it.descricao_inv or 'Descrição em inglês' }}"></label>
+    <p class="sub"><small>Vazio: usa a descrição cadastrada no item do invoice{% if it.descricao_inv %} ({{ it.descricao_inv }}){% endif %}.</small></p>
+    <label>Observação ao fornecedor (opcional, "Quality note") <textarea name="obs" rows="3" maxlength="1500">{{ rel.obs if rel and rel.obs else '' }}</textarea></label>
+    <div class="acoes"><button class="btn">Salvar textos</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="bloco">
+  <h2>Aprovação</h2>
+  {% if it.gera %}
+  <p><a class="btn" href="{{ url_for('qualidade_pdf', iid=r.id, produto=it.produto) }}" target="_blank">Ver o relatório (PDF)</a>
+     <a class="btn" href="{{ url_for('qualidade_pdf', iid=r.id, produto=it.produto, baixar=1) }}">Baixar</a></p>
+  {% else %}<p class="vazio">{{ 'Sem não conformidade para o fornecedor: este item não gera relatório.' if it.eventos else 'Aguardando os dados de inspeção.' }}</p>{% endif %}
+  {% if rel and rel.aprovado_em %}<p>Aprovado por {{ usuarios.get(rel.aprovado_por, '—') }} em {{ rel.aprovado_em|data }}.</p>{% endif %}
+  {% if rel and rel.enviado_em %}<p>Marcado como enviado por {{ usuarios.get(rel.enviado_por, '—') }} em {{ rel.enviado_em|data }}{% if rel.enviado_para %} ({{ rel.enviado_para }}){% endif %}.</p>{% endif %}
+  {% if admin and it.gera %}
+  <form method="post" class="q-aprovacao">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO) %}
+      <button class="btn primario" name="acao" value="aprovar">Aprovar o relatório</button>
+    {% endif %}
+    {% if it.situacao == qld.APROVADO %}
+      <input name="enviado_para" placeholder="Enviado para (opcional)" maxlength="300">
+      <button class="btn primario" name="acao" value="enviado">Marcar como enviado</button>
+    {% endif %}
+    {% if rel and rel.aprovado_em and not rel.enviado_em %}<button class="btn" name="acao" value="retirar">Retirar a aprovação</button>{% endif %}
+    {% if rel and rel.enviado_em %}<button class="btn" name="acao" value="desfazer_envio" onclick="return confirm('Desfazer o envio?')">Desfazer o envio</button>{% endif %}
+  </form>
+  {% if it.situacao not in (qld.ENVIADO,) %}
+  <details class="q-devolver"><summary>Devolver ao CQR</summary>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>O que precisa ser corrigido <textarea name="devolvido_msg" rows="2" maxlength="500" required></textarea></label>
+      <button class="btn" name="acao" value="devolver">Devolver</button></form>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const defeitos = {{ lista_js|tojson }};
+  const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  function dist(a, b) {
+    const m = a.length, n = b.length; if (!m || !n) return 0;
+    let prev = Array.from({length: n + 1}, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return 1 - prev[n] / Math.max(m, n);
+  }
+  function parecidos(txt) {
+    const k = norm(txt); if (k.length < 3) return [];
+    return defeitos.map(d => {
+      let melhor = 0;
+      for (const s of [d.nome].concat(d.sin)) {
+        const ks = norm(s); let r = dist(k, ks);
+        if (k.length >= 4 && ks.length >= 4 && (ks.includes(k) || k.includes(ks))) r = Math.max(r, 0.85);
+        melhor = Math.max(melhor, r);
+      }
+      return [melhor, d];
+    }).filter(x => x[0] >= 0.6).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
+  }
+  document.querySelectorAll('select.q-defeito').forEach(sel => {
+    const caixa = document.getElementById('novo-' + sel.dataset.sufixo);
+    const nome = caixa.querySelector('input'), lista = caixa.querySelector('.q-parecidos');
+    const mostrar = () => { caixa.hidden = sel.value !== 'novo'; nome.required = sel.value === 'novo'; };
+    sel.addEventListener('change', mostrar); mostrar();
+    nome.addEventListener('input', () => {
+      const ps = parecidos(nome.value);
+      lista.innerHTML = '';
+      if (!ps.length) return;
+      lista.append('Já existe? ');
+      ps.forEach(d => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn pequeno'; b.textContent = d.nome;
+        b.onclick = () => { sel.value = String(d.id); nome.value = ''; lista.innerHTML = ''; mostrar(); };
+        lista.append(b, ' ');
+      });
+    });
+  });
+})();
+</script>
+{% endblock %}

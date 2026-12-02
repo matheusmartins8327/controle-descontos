@@ -1,0 +1,427 @@
+"""Relatórios de qualidade por item (v4.91): regras puras, sem banco.
+
+- Contagem das peças do item por categoria e por defeito do catálogo (a partir dos eventos do MEGA, com a categoria e
+  a falha ORIGINAIS: as reclassificações do desconto não mudam o relatório de qualidade, e vice-versa).
+- Defeitos ocultados pela Engenharia de Processos saem do relatório; a peça cujos defeitos foram todos ocultados conta
+  como aprovada (A) para o fornecedor.
+- Semelhança de nomes de defeito (para evitar nomes repetidos no catálogo).
+- Redução das fotos e PDF do relatório (inteiro em inglês).
+"""
+import difflib
+import io
+import os
+import re
+import unicodedata
+
+import inspecoes as insp
+
+CATEGORIAS = ["A", "B", "C", "D"]
+SIGNIFICADO = {"A": "Approved", "B": "Minor rework", "C": "Major rework", "D": "Scrap"}
+LIMITE_CD = 0.20  # C + D acima disso: o relatório pede uma solução ao fornecedor (o limite não aparece no relatório)
+GRUPOS = ["Afiação", "Acabamento", "Trinca / Solda", "Dimensional", "Montagem / Funcionamento", "Marcação / Gravação",
+          "Material", "Embalagem", "Outros"]
+COTAS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "Hardness"]
+
+# situação do relatório de cada item
+AGUARDANDO = "Aguardando dados"
+PREPARACAO = "Em preparação"
+DEVOLVIDO = "Devolvido ao CQR"
+PENDENTE = "Pendente de aprovação"
+DESATUALIZADO = "Desatualizado"
+APROVADO = "Aprovado"
+ENVIADO = "Enviado"
+SEM_RELATORIO = "Sem relatório (100% A)"
+SEM_INSPECAO = "Sem inspeção"
+ORDEM_SITUACOES = [PENDENTE, DESATUALIZADO, PREPARACAO, DEVOLVIDO, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_INSPECAO]
+CLASSE_SITUACAO = {PENDENTE: "q-pendente", DESATUALIZADO: "q-pendente", PREPARACAO: "q-preparo", DEVOLVIDO: "q-preparo",
+                   AGUARDANDO: "q-espera", APROVADO: "q-ok", ENVIADO: "q-enviado", SEM_RELATORIO: "q-nada", SEM_INSPECAO: "q-nada"}
+
+
+def norm_produto(p):
+    return re.sub(r"\s+", " ", str(p or "")).strip().upper()
+
+
+def chave(texto):
+    return insp.chave_termo(texto)
+
+
+# ---------------------------------------------------------------------------
+# Contagem
+# ---------------------------------------------------------------------------
+def contar(eventos, mapa, ocultos=()):
+    """eventos: [{categoria, quantidade, comentario}] (categoria e falha originais do MEGA).
+    mapa: chave do termo -> id do defeito do catálogo. ocultos: ids de defeito que não vão ao fornecedor.
+    Devolve {inspecionado, qtd{A..D}, defeitos{id: {B, C, D}}, sem_defeito{B, C, D}, nao_mapeados{chave: texto},
+    ocultas (peças que viraram A por ocultação)}."""
+    ocultos = set(ocultos)
+    qtd = {c: 0 for c in CATEGORIAS}
+    defeitos, sem_defeito, nao_mapeados = {}, {c: 0 for c in "BCD"}, {}
+    ocultas = 0
+    total = 0
+    for e in eventos:
+        q = e.get("quantidade") or 0
+        cat = e.get("categoria")
+        if cat not in CATEGORIAS:
+            continue
+        total += q
+        if cat == "A":
+            qtd["A"] += q
+            continue
+        ids, falta = set(), False
+        for texto, k in insp.termos(e.get("comentario")):
+            if k in insp.SEM_DEFEITO:
+                continue
+            if k in mapa:
+                ids.add(mapa[k])
+            else:
+                nao_mapeados.setdefault(k, texto)
+                falta = True
+        visiveis = ids - ocultos
+        if ids and not visiveis and not falta:
+            qtd["A"] += q
+            ocultas += q
+            continue
+        qtd[cat] += q
+        if not ids and not falta:
+            sem_defeito[cat] += q
+        for d in visiveis:
+            defeitos.setdefault(d, {c: 0 for c in "BCD"})[cat] += q
+    return {"inspecionado": total, "qtd": qtd, "defeitos": defeitos, "sem_defeito": sem_defeito,
+            "nao_mapeados": nao_mapeados, "ocultas": ocultas}
+
+
+def ids_defeitos(eventos, mapa):
+    """Todos os defeitos do catálogo citados nos eventos não aprovados do item (inclusive os ocultados)."""
+    ids = set()
+    for e in eventos:
+        if e.get("categoria") in ("B", "C", "D"):
+            for _t, k in insp.termos(e.get("comentario")):
+                if k in mapa:
+                    ids.add(mapa[k])
+    return ids
+
+
+def medicao_fora(m):
+    """True se o valor encontrado sai da faixa especificada (só compara o que foi informado)."""
+    emin, emax, fmin, fmax = m["esp_min"], m["esp_max"], m["enc_min"], m["enc_max"]
+    achados = [v for v in (fmin, fmax) if v is not None]
+    if emin is not None and any(v < emin for v in achados):
+        return True
+    if emax is not None and any(v > emax for v in achados):
+        return True
+    return False
+
+
+def pede_solucao(qtd, inspecionado):
+    return bool(inspecionado) and (qtd["C"] + qtd["D"]) / inspecionado > LIMITE_CD
+
+
+# ---------------------------------------------------------------------------
+# Semelhança de nomes (catálogo de defeitos)
+# ---------------------------------------------------------------------------
+def parecidos(texto, candidatos, limite=0.72, maximo=5):
+    """candidatos: [(id, nome, [sinônimos])]. Devolve [(id, nome, termo parecido)] do mais para o menos parecido."""
+    k = chave(texto)
+    if not k:
+        return []
+    notas = []
+    for did, nome, sinonimos in candidatos:
+        melhor, termo = 0, None
+        for s in [nome] + list(sinonimos):
+            ks = chave(s)
+            if not ks:
+                continue
+            r = difflib.SequenceMatcher(None, k, ks).ratio()
+            if len(k) >= 4 and len(ks) >= 4 and (k in ks or ks in k):
+                r = max(r, 0.85)
+            if r > melhor:
+                melhor, termo = r, s
+        if melhor >= limite:
+            notas.append((melhor, did, nome, termo))
+    notas.sort(key=lambda x: -x[0])
+    return [(did, nome, termo) for _r, did, nome, termo in notas[:maximo]]
+
+
+# ---------------------------------------------------------------------------
+# Fotos
+# ---------------------------------------------------------------------------
+EXTENSOES_FOTO = {"jpg", "jpeg", "png", "webp"}
+
+
+def reduzir_foto(conteudo, lado=1600, qualidade=82):
+    """JPEG com no máximo `lado` px no maior lado, girado conforme o EXIF. Sem Pillow, devolve o original."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return conteudo, None
+    im = Image.open(io.BytesIO(conteudo))
+    im = ImageOps.exif_transpose(im)
+    if im.mode not in ("RGB", "L"):
+        fundo = Image.new("RGB", im.size, "white")
+        fundo.paste(im, mask=im.convert("RGBA").split()[-1])
+        im = fundo
+    im.thumbnail((lado, lado))
+    saida = io.BytesIO()
+    im.convert("RGB").save(saida, "JPEG", quality=qualidade, optimize=True)
+    return saida.getvalue(), "jpg"
+
+
+# ---------------------------------------------------------------------------
+# PDF (inteiro em inglês)
+# ---------------------------------------------------------------------------
+def _en(v, casas=1):
+    return f"{v:,.{casas}f}"
+
+
+def _q(v):
+    return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}"
+
+
+def _med(v):
+    return "—" if v is None else f"{v:g}"
+
+
+def gerar_pdf(d, logo):
+    """d: {codigo, descricao, fornecedor, invoice, inspecionado, qtd, defeitos[{nome, B, C, D, fotos[caminho]}],
+    medicoes[{cota, esp_min, esp_max, enc_min, enc_max}], obs, historico[(rótulo, {A..D}, atual)], solucao}."""
+    from reportlab.graphics.shapes import Drawing, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    navy, blue, grid, light, muted = (colors.HexColor(x) for x in ("#0B2A5B", "#1F6FD6", "#D5DBE5", "#F3F6FA", "#5B6676"))
+    cor = {"A": colors.HexColor("#2E9E5B"), "B": colors.HexColor("#E8B923"), "C": colors.HexColor("#EE7D22"),
+           "D": colors.HexColor("#D23F3F")}
+    st = {
+        "t": ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=17, textColor=navy, alignment=2, leading=20),
+        "st": ParagraphStyle("st", fontName="Helvetica", fontSize=9, textColor=muted, alignment=2),
+        "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=10.5, textColor=colors.white),
+        "lbl": ParagraphStyle("lbl", fontName="Helvetica", fontSize=7.5, textColor=muted, leading=9),
+        "val": ParagraphStyle("val", fontName="Helvetica-Bold", fontSize=9.5, leading=12),
+        "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8.5, leading=11),
+        "nota": ParagraphStyle("nota", fontName="Helvetica-Oblique", fontSize=7.5, textColor=muted, leading=9.5),
+        "cap": ParagraphStyle("cap", fontName="Helvetica", fontSize=8, leading=10),
+        "box": ParagraphStyle("box", fontName="Helvetica", fontSize=9, leading=12.5),
+    }
+    W = A4[0] - 30 * mm
+    esc = lambda s: str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    def titulo(txt):
+        t = Table([[Paragraph(txt, st["h"])]], colWidths=[W])
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), navy), ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                               ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5)]))
+        return [Spacer(1, 7 * mm), t, Spacer(1, 3 * mm)]
+
+    def barra(q, total, h=9 * mm):
+        dr = Drawing(W, h)
+        dr.hAlign = "CENTER"
+        x = 0
+        for c in CATEGORIAS:
+            w = W * q[c] / total if total else 0
+            if w <= 0:
+                continue
+            dr.add(Rect(x, 0, w, h, fillColor=cor[c], strokeColor=colors.white, strokeWidth=0.8))
+            if w > 14 * mm:
+                dr.add(String(x + w / 2, h / 2 - 3, f"{c} {_en(100 * q[c] / total)}%", fontName="Helvetica-Bold",
+                              fontSize=8.5, fillColor=colors.white, textAnchor="middle"))
+            x += w
+        return dr
+
+    E = []
+    sec = 0
+
+    def proxima():
+        nonlocal sec
+        sec += 1
+        return sec
+
+    lw = 48 * mm
+    try:
+        from PIL import Image as PI
+        iw, ih = PI.open(logo).size
+    except Exception:
+        iw, ih = 550, 125
+    cab = Table([[Image(logo, width=lw, height=lw * ih / iw),
+                  [Paragraph("QUALITY REPORT", st["t"]), Paragraph("Incoming inspection – nonconformities found", st["st"])]]],
+                colWidths=[60 * mm, W - 60 * mm])
+    cab.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                             ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    E += [cab, Spacer(1, 3 * mm), Table([[""]], colWidths=[W], rowHeights=[1.2], style=[("BACKGROUND", (0, 0), (-1, -1), blue)]),
+          Spacer(1, 3 * mm)]
+
+    def cel(rot, v):
+        return [Paragraph(rot, st["lbl"]), Paragraph(esc(v), st["val"])]
+    total = d["inspecionado"]
+    info = Table([[cel("Item code", d["codigo"]), cel("Description", d["descricao"]), cel("Supplier", d["fornecedor"])],
+                  [cel("Invoice", d["invoice"]), cel("Inspected quantity", f"{_q(total)} pcs"), ""]],
+                 colWidths=[W * 0.27, W * 0.43, W * 0.30])
+    info.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BACKGROUND", (0, 0), (-1, -1), light),
+                              ("LEFTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 4),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.white)]))
+    E.append(info)
+
+    # resultado
+    q = d["qtd"]
+    E += titulo(f"{proxima()}. Inspection result")
+    E += [barra(q, total), Spacer(1, 4 * mm)]
+    linhas = [["", "Category", "Meaning", "Quantity", "%"]]
+    for c in CATEGORIAS:
+        linhas.append(["", c, SIGNIFICADO[c], _q(q[c]), f"{_en(100 * q[c] / total) if total else '—'}%"])
+    linhas.append(["", "", "Total inspected", _q(total), "100.0%"])
+    t = Table(linhas, colWidths=[4 * mm, 18 * mm, 40 * mm, 22 * mm, 18 * mm])
+    est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8), ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
+           ("FONT", (1, 1), (1, -1), "Helvetica-Bold", 8.5), ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8.5),
+           ("TEXTCOLOR", (0, 0), (-1, 0), muted), ("LINEBELOW", (0, 0), (-1, 0), 0.6, navy),
+           ("LINEABOVE", (0, -1), (-1, -1), 0.6, navy), ("ALIGN", (3, 0), (-1, -1), "RIGHT"), ("ALIGN", (1, 0), (1, -1), "CENTER"),
+           ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2)]
+    for i, c in enumerate(CATEGORIAS, start=1):
+        est.append(("BACKGROUND", (0, i), (0, i), cor[c]))
+    t.setStyle(TableStyle(est))
+    t.hAlign = "LEFT"
+    E.append(t)
+
+    # dimensional
+    med = [m for m in d.get("medicoes") or [] if any(m[k] is not None for k in ("esp_min", "esp_max", "enc_min", "enc_max"))]
+    if med:
+        E += titulo(f"{proxima()}. Dimensional inspection")
+        linhas = [["Dimension", "Specified min.", "Specified max.", "Found min.", "Found max.", "Result"]]
+        est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8), ("TEXTCOLOR", (0, 0), (-1, 0), muted),
+               ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5), ("FONT", (0, 1), (0, -1), "Helvetica-Bold", 8.5),
+               ("LINEBELOW", (0, 0), (-1, 0), 0.6, navy), ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+               ("LINEBELOW", (0, 1), (-1, -1), 0.3, grid), ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+               ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2)]
+        fora = 0
+        for i, m in enumerate(med, start=1):
+            ruim = medicao_fora(m)
+            linhas.append([m["cota"], _med(m["esp_min"]), _med(m["esp_max"]), _med(m["enc_min"]), _med(m["enc_max"]),
+                           "OUT OF SPEC" if ruim else "OK"])
+            est += [("FONT", (5, i), (5, i), "Helvetica-Bold", 8), ("TEXTCOLOR", (5, i), (5, i), colors.white if ruim else cor["A"])]
+            if ruim:
+                fora += 1
+                est.append(("BACKGROUND", (5, i), (5, i), cor["D"]))
+                for col, v, lim, menor in ((3, m["enc_min"], m["esp_min"], True), (4, m["enc_max"], m["esp_max"], False),
+                                           (3, m["enc_min"], m["esp_max"], False), (4, m["enc_max"], m["esp_min"], True)):
+                    if v is not None and lim is not None and (v < lim if menor else v > lim):
+                        est += [("TEXTCOLOR", (col, i), (col, i), cor["D"]), ("FONT", (col, i), (col, i), "Helvetica-Bold", 8.5)]
+        t = Table(linhas, colWidths=[W * 0.22] + [W * 0.15] * 4 + [W * 0.18])
+        t.setStyle(TableStyle(est))
+        E += [t, Spacer(1, 1.5 * mm), Paragraph("All dimensions within the specification." if not fora else
+                                                 f"{fora} dimension(s) out of specification – highlighted in red.", st["nota"])]
+
+    # não conformidades
+    defs = d.get("defeitos") or []
+    if defs:
+        E += titulo(f"{proxima()}. Nonconformities found")
+        linhas = [["#", "Defect", "B", "C", "D", "Parts", "% of insp."]]
+        for i, x in enumerate(defs, start=1):
+            n = x["B"] + x["C"] + x["D"]
+            linhas.append([str(i), Paragraph(f"<b>{esc(x['nome'])}</b>", st["c"])]
+                          + [_q(x[c]) if x[c] else "–" for c in "BCD"] + [_q(n), f"{_en(100 * n / total)}%"])
+        t = Table(linhas, colWidths=[8 * mm, W - 8 * mm - 4 * 18 * mm - 22 * mm, 18 * mm, 18 * mm, 18 * mm, 18 * mm, 22 * mm],
+                  repeatRows=1)
+        est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8), ("TEXTCOLOR", (0, 0), (-1, 0), muted),
+               ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5), ("LINEBELOW", (0, 0), (-1, 0), 0.6, navy),
+               ("LINEBELOW", (0, 1), (-1, -1), 0.3, grid), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+               ("ALIGN", (2, 0), (-1, -1), "CENTER"), ("FONT", (6, 1), (-1, -1), "Helvetica-Bold", 8.5),
+               ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5)]
+        for j, c in zip((2, 3, 4), "BCD"):
+            est += [("BACKGROUND", (j, 0), (j, 0), cor[c]), ("TEXTCOLOR", (j, 0), (j, 0), colors.white)]
+        t.setStyle(TableStyle(est))
+        E += [t, Spacer(1, 1.5 * mm),
+              Paragraph("B = minor rework · C = major rework · D = scrap. One part may present more than one defect, "
+                        "so the sum of the defects may be higher than the number of nonconforming parts.", st["nota"])]
+    if d.get("obs"):
+        o = Table([[Paragraph("<b>Quality note:</b> " + esc(d["obs"]).replace("\n", "<br/>"), st["box"])]], colWidths=[W])
+        o.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), light), ("LINEBEFORE", (0, 0), (0, -1), 2.5, blue),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 7), ("TOPPADDING", (0, 0), (-1, -1), 5),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+        E += [Spacer(1, 2.5 * mm), o]
+
+    # evidências
+    fotos = [(i, x, f) for i, x in enumerate(defs, start=1) for f in x.get("fotos") or [] if os.path.exists(f)]
+    if fotos:
+        from PIL import Image as PI
+        lw3 = (W - 8 * mm) / 3
+        celulas = []
+        for i, x, f in fotos:
+            pw, ph = PI.open(f).size
+            hh = 52 * mm
+            ww = min(lw3 - 4 * mm, hh * pw / ph)
+            celulas.append([Image(f, width=ww, height=ww * ph / pw), Spacer(1, 1.5 * mm),
+                            Paragraph(f"<b>#{i} {esc(x['nome'])}</b>", st["cap"])])
+        while len(celulas) % 3:
+            celulas.append("")
+        grade = Table([celulas[k:k + 3] for k in range(0, len(celulas), 3)], colWidths=[lw3 + 8 * mm / 3] * 3)
+        grade.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+        E.append(KeepTogether(titulo(f"{proxima()}. Evidence") + [grade]))
+
+    # histórico
+    hist = d.get("historico") or []
+    if hist:
+        lin, rot = 6.2 * mm, 38 * mm
+        h = lin * len(hist) + 2 * mm
+        dr = Drawing(W, h)
+        dr.hAlign = "CENTER"
+        bw = W - rot
+        for i, (nome, qq, atual) in enumerate(hist):
+            y = h - (i + 1) * lin
+            tot = sum(qq.values()) or 1
+            dr.add(String(0, y + 1.6 * mm, nome, fontName="Helvetica-Bold" if atual else "Helvetica", fontSize=7.5,
+                          fillColor=colors.black if atual else muted))
+            x = rot
+            for c in CATEGORIAS:
+                w = bw * qq[c] / tot
+                if w > 0:
+                    dr.add(Rect(x, y + 0.6 * mm, w, lin - 1.6 * mm, fillColor=cor[c], strokeColor=colors.white, strokeWidth=0.5))
+                    if w > 9 * mm:
+                        dr.add(String(x + w / 2, y + 1.8 * mm, _en(100 * qq[c] / tot), fontName="Helvetica", fontSize=6.5,
+                                      fillColor=colors.white, textAnchor="middle"))
+                x += w
+        E.append(KeepTogether(titulo(f"{proxima()}. History of this item with {esc(d['fornecedor'])}") + [
+            dr, Spacer(1, 1.5 * mm),
+            Paragraph("Percentage of parts per category in the last lots received (current lot in bold).", st["nota"])]))
+
+    if d.get("solucao"):
+        txt = ("Due to the quantity of parts with <b>major rework and scrap</b> found in this lot, we kindly ask for a "
+               "solution from your side. Please send us, by reply to the e-mail that brought this report:"
+               "<br/><br/>1. The <b>root cause analysis</b> of the defects listed in this report;"
+               "<br/>2. The <b>actions</b> you will take to solve the problem and when they will be effective;"
+               "<br/>3. How the parts already produced or in transit will be checked.")
+        b = Table([[Paragraph(txt, st["box"])]], colWidths=[W])
+        b.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, cor["D"]), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FDECEC")),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 7),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+        E.append(KeepTogether(titulo(f"{proxima()}. Solution request") + [b]))
+
+    def rodape(canvas, doc_):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(muted)
+        canvas.drawString(15 * mm, 9 * mm, f"Quinelato – Quality Management · {d['codigo']} · {d['invoice']}")
+        canvas.drawRightString(A4[0] - 15 * mm, 9 * mm, f"Page {doc_.page}")
+        if d.get("marca"):
+            canvas.setFillColor(colors.HexColor("#B04A00"))
+            canvas.drawCentredString(A4[0] / 2, 5 * mm, d["marca"])
+        canvas.restoreState()
+
+    saida = io.BytesIO()
+    doc = SimpleDocTemplate(saida, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=12 * mm,
+                            bottomMargin=16 * mm, title=f"Quality Report {d['codigo']} - {d['invoice']}", author="Quinelato")
+    doc.build(E, onFirstPage=rodape, onLaterPages=rodape)
+    return saida.getvalue()
+
+
+def _limpo(t):
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9.\- ]+", "-", t).strip(" -")
+
+
+def nome_pdf(fornecedor, invoice, codigo):
+    return f"Quality Report {_limpo(codigo)} - {_limpo(fornecedor)} - {_limpo(invoice)}.pdf"
+
+
+def nome_zip(fornecedor, invoice):
+    return f"Quality Reports - {_limpo(fornecedor)} - {_limpo(invoice)}.zip"

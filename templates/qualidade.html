@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %}Relatórios de Qualidade{% endblock %}
+{% block conteudo %}
+<h1>Relatórios de Qualidade</h1>
+<p class="sub">Um relatório por item do invoice, em inglês, para o fornecedor: só os itens com peça B, C ou D (ou medida fora da
+  especificação). O CQR envia as fotos dos defeitos na hora da inspeção; os dados vêm da base de inspeção do MEGA; a Engenharia de
+  Processos revisa e aprova.</p>
+
+<div class="linha-form insp-topo">
+  {% if admin %}<a class="btn {{ 'primario' if sugestoes }}" href="{{ url_for('qualidade_defeitos') }}">Catálogo de defeitos{% if sugestoes %} · {{ sugestoes }} sugestão(ões) do CQR{% endif %}</a>{% endif %}
+  {% if todos %}<a class="btn" href="{{ url_for('qualidade') }}">Só os invoices em andamento</a>
+  {% else %}<a class="btn" href="{{ url_for('qualidade', todos=1) }}">Todos os invoices com inspeção</a>{% endif %}
+</div>
+<p class="sub"><small>Envio diário automático dos relatórios aprovados aos fornecedores: <strong>desativado</strong> (previsto para uma
+  próxima versão). Por enquanto, baixe os PDFs aprovados e marque cada item como enviado.</small></p>
+
+<section class="bloco">
+  {% if lista %}
+  <div class="rolagem">
+  <table class="tabela-filtro" data-rotulo="invoices">
+    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="lista">Situação do invoice</th>
+      {% if not todos %}
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Pendentes de aprovação ou desatualizados">A aprovar</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Em preparação ou devolvidos ao CQR">Em preparação</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Fotos do CQR aguardando a importação do MEGA">Aguardando dados</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">Aprovados</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">Enviados</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Itens 100% A: não geram relatório">Sem relatório</th>
+      {% endif %}</tr></thead>
+    <tbody>
+    {% for x in lista %}{% set c = x.cont or {} %}
+      <tr class="clicavel" onclick="location='{{ url_for('qualidade_invoice', iid=x.r.id) }}'">
+        <td>{{ x.r.fornecedor }}</td>
+        <td><a href="{{ url_for('qualidade_invoice', iid=x.r.id) }}">{{ x.r.numero }}</a></td>
+        <td>{{ SITUACOES.get(x.r.situacao, x.r.situacao) }}</td>
+        {% if not todos %}
+        {% set ap = c.get(qld.PENDENTE, 0) + c.get(qld.DESATUALIZADO, 0) %}
+        {% set pr = c.get(qld.PREPARACAO, 0) + c.get(qld.DEVOLVIDO, 0) %}
+        <td class="num">{% if ap %}<span class="q-sit q-pendente">{{ ap }}</span>{% endif %}</td>
+        <td class="num">{% if pr %}<span class="q-sit q-preparo">{{ pr }}</span>{% endif %}</td>
+        <td class="num">{{ c.get(qld.AGUARDANDO) or '' }}</td>
+        <td class="num">{{ c.get(qld.APROVADO) or '' }}</td>
+        <td class="num">{{ c.get(qld.ENVIADO) or '' }}</td>
+        <td class="num">{{ c.get(qld.SEM_RELATORIO) or '' }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="vazio">Nenhum invoice em chegada ou inspeção no momento.</p>{% endif %}
+</section>
+{% endblock %}

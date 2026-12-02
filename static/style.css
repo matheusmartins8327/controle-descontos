@@ -839,3 +839,39 @@ select.tipo-antigo { border-color: #e0a800; background: #fffbea; }
 .descontos-disponiveis li { margin: .25rem 0; }
 .descontos-disponiveis small { color: var(--suave); white-space: pre-line; }
 .sem-desconto.ligado { border-left: 4px solid var(--pri); }
+
+/* v4.91: Relatórios de Qualidade */
+.q-sit { display: inline-block; padding: .1rem .55rem; border-radius: 99px; font-size: .78rem; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.q-pendente { background: var(--alerta-claro); color: var(--alerta); }
+.q-preparo { background: #fff3c4; color: #7a5c00; }
+.q-espera { background: var(--pri-claro); color: var(--pri-escuro); }
+.q-ok { background: var(--ok-claro); color: var(--ok); }
+.q-enviado { background: #e8eefc; color: var(--marinho); }
+.q-nada { background: #f2f4f7; color: var(--suave); }
+h1 .q-sit { font-size: .85rem; margin-left: .4rem; }
+.q-envio { display: flex; gap: .8rem; flex-wrap: wrap; align-items: flex-end; }
+.q-envio label { margin: 0; }
+.q-novo { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .4rem; align-items: center; }
+.q-parecidos { font-size: .85rem; color: var(--suave); }
+.q-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.q-foto { margin: 0; border: 1px solid var(--borda); border-radius: var(--raio); padding: .5rem; background: #fff; }
+.q-foto img { width: 100%; height: 160px; object-fit: cover; border-radius: 4px; display: block; }
+.q-foto figcaption { font-size: .88rem; margin-top: .4rem; }
+.q-foto details form { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; }
+.q-foto select { max-width: 100%; }
+.q-cat { display: inline-block; width: 1.4rem; text-align: center; border-radius: 4px; color: #fff; font-weight: 700; font-size: .8rem; }
+.q-cat-A { background: #2e9e5b; } .q-cat-B { background: #e8b923; } .q-cat-C { background: #ee7d22; } .q-cat-D { background: #d23f3f; }
+tr.q-oculto td { color: var(--suave); text-decoration: line-through; }
+tr.q-oculto td:last-child { text-decoration: none; }
+.q-check { display: inline-flex; gap: .3rem; align-items: center; margin: 0; font-weight: 400; }
+.q-medicoes input { width: 6.5rem; }
+.q-inline { display: inline; margin: 0; }
+.q-chip { display: inline-flex; align-items: center; gap: .2rem; background: #f2f4f7; border-radius: 99px; padding: .05rem .2rem .05rem .55rem; font-size: .8rem; margin: .1rem; }
+.q-chip button { border: 0; background: none; cursor: pointer; color: var(--suave); font-size: .95rem; line-height: 1; }
+.q-sugestao { border-bottom: 1px solid var(--borda); padding: .6rem 0; }
+.q-sugestao .linha-form { margin-top: .3rem; }
+.q-aprovacao { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.q-devolver { margin-top: .8rem; }
+@media (max-width: 600px) { .q-envio { flex-direction: column; align-items: stretch; } .q-envio select, .q-envio input { width: 100%; } }
+.q-novo[hidden] { display: none; }
+.bloco form.linha-form > input, .bloco form.linha-form > select { width: auto; flex: 1 1 170px; }

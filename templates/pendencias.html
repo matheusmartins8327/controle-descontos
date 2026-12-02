@@ -30,7 +30,7 @@
         <td><small>{{ SETORES[p.quem] }}</small></td>
         <td data-ordem="{{ p.data or '' }}">{{ p.data|data if p.data else '—' }}</td>
         <td class="num" data-ordem="{{ p.valor if p.valor is not none else '' }}" data-filtro="{{ p.r.moeda if p.valor is not none else '—' }}">{{ p.valor|moeda(p.r.moeda) if p.valor is not none else '—' }}</td>
-        <td><a class="btn pequeno {{ 'primario' if p.minha }}" href="{{ url_for('invoice_detalhe', id=p.r.id) }}">Abrir</a></td>
+        <td><a class="btn pequeno {{ 'primario' if p.minha }}" href="{{ p.link or url_for('invoice_detalhe', id=p.r.id) }}">Abrir</a></td>
       </tr>
     {% endfor %}
     </tbody>

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.90)
+# Controle de Invoices e Descontos (v4.91)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -165,6 +165,18 @@ v4.90: **Sistema → "Verificar e instalar atualização"** não dá mais "Inter
 (ex.: espaço em disco esgotado no plano gratuito), as cópias antigas são apagadas e o backup é refeito; se ainda assim não
 der, a atualização continua com um aviso, e qualquer outra falha aparece na tela com o motivo. Os backups passam a ser no
 máximo 15 cópias e ~150 MB (antes, 30 cópias), e a tela Sistema mostra quanto eles ocupam.
+
+v4.91: nova aba **Relatórios de Qualidade**: um relatório por item do invoice, inteiro em inglês, para o fornecedor (só itens
+com peça B, C ou D ou medida fora da especificação). O **CQR** (novo perfil, que só vê esta aba) envia as fotos dos defeitos na
+hora da inspeção, escolhendo o invoice, o item e o defeito em listas; as fotos ficam "Aguardando dados" até a importação da base
+do MEGA, que traz as quantidades. O **Catálogo de defeitos** padroniza os nomes (português para o CQR, inglês para o relatório) e
+liga os termos do MEGA a cada defeito como sinônimos; defeito novo sugerido pelo CQR fica provisório até a Engenharia de Processos
+aprovar, mesclar com um existente ou recusar (o sistema mostra os nomes parecidos para evitar repetição). Em cada item: ocultar os
+defeitos que não vão ao fornecedor (sem mudar o desconto, e as reclassificações do desconto não mudam o relatório), medições
+(cotas A a K e dureza), observação em inglês, prévia do PDF, **aprovar** ou **devolver ao CQR**. Itens a aprovar aparecem em
+Pendências; mudança depois da aprovação deixa o relatório "Desatualizado". C + D acima de 20% faz o relatório pedir uma solução
+ao fornecedor (o limite não aparece no relatório). O envio diário automático dos aprovados fica desativado por enquanto: baixe os
+PDFs (um por item ou .zip do invoice) e use "Marcar como enviado".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

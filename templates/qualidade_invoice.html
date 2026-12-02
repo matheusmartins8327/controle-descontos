@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titulo %}Qualidade · {{ r.numero }}{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('qualidade') }}">← Relatórios de Qualidade</a></p>
+<h1>{{ r.fornecedor }} · {{ r.numero }}</h1>
+<p class="sub">Situação do invoice: {{ SITUACOES.get(r.situacao, r.situacao) }}.
+  {% for s in qld.ORDEM_SITUACOES if cont.get(s) %}<span class="q-sit {{ qld.CLASSE_SITUACAO[s] }}">{{ cont[s] }} · {{ s }}</span> {% endfor %}</p>
+
+<form method="post" action="{{ url_for('qualidade_aprovar_lote', iid=r.id) }}" id="form-lote">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<section class="bloco">
+  {% if itens %}
+  <div class="rolagem">
+  <table class="tabela-filtro" data-rotulo="itens">
+    <thead><tr>{% if admin %}<th data-filtro="nenhum"><input type="checkbox" title="Marcar todos os pendentes de aprovação" onclick="document.querySelectorAll('.q-marca').forEach(c => c.checked = this.checked)"></th>{% endif %}
+      <th data-filtro="texto">Item</th><th data-filtro="texto">Descrição</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">Inspecionadas</th>
+      <th class="num" data-filtro="nenhum">A</th><th class="num" data-filtro="nenhum">B</th><th class="num" data-filtro="nenhum">C</th><th class="num" data-filtro="nenhum">D</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">% C+D</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">Fotos</th>
+      <th data-filtro="lista">Situação</th><th data-filtro="nenhum"></th></tr></thead>
+    <tbody>
+    {% for it in itens %}{% set q = it.c.qtd %}
+      <tr>
+        {% if admin %}<td>{% if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO) %}<input type="checkbox" class="q-marca" name="produto" value="{{ it.produto }}">{% endif %}</td>{% endif %}
+        <td><a href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}"><strong>{{ it.produto }}</strong></a></td>
+        <td>{{ it.descricao or it.descricao_mega or '—' }}</td>
+        <td class="num" data-ordem="{{ it.c.inspecionado }}">{{ it.c.inspecionado|qtd if it.eventos else '—' }}</td>
+        {% for c in ['A','B','C','D'] %}<td class="num">{{ q[c]|qtd if q[c] else '' }}</td>{% endfor %}
+        <td class="num" data-ordem="{{ it.pct_cd or 0 }}">{{ ((it.pct_cd * 100)|num(1) ~ '%') if it.pct_cd is not none else '—' }}</td>
+        <td class="num">{{ it.fotos|length or '' }}</td>
+        <td data-filtro="{{ it.situacao }}"><span class="q-sit {{ it.classe }}" {% if it.bloqueios %}title="{{ it.bloqueios|join(' · ') }}"{% endif %}>{{ it.situacao }}</span></td>
+        <td class="acoes-lanc"><a class="btn pequeno {{ 'primario' if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO) and admin }}" href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}">Abrir</a>
+          {% if it.gera %}<a class="btn pequeno" href="{{ url_for('qualidade_pdf', iid=r.id, produto=it.produto) }}" target="_blank">PDF</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="vazio">Nenhum item cadastrado, inspecionado ou com foto neste invoice.</p>{% endif %}
+  <div class="acoes">
+    {% if admin %}<button class="btn primario">Aprovar os marcados</button>{% endif %}
+    {% if cont.get(qld.APROVADO) or cont.get(qld.ENVIADO) %}<a class="btn" href="{{ url_for('qualidade_zip', iid=r.id) }}">Baixar os aprovados (.zip)</a>{% endif %}
+  </div>
+</section>
+</form>
+{% endblock %}
