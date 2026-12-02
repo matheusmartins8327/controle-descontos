@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v4.96)
+# Controle de Invoices e Descontos (v4.97)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -213,6 +213,9 @@ período escolhido em De/Até (padrão: os últimos 12 meses), ex.: "jan/26 a de
 passa a ser os **últimos 10 invoices** dos filtros escolhidos (ex.: do fornecedor filtrado), de qualquer data, e o título
 mostra as datas dos laudos do primeiro ao último. No campo **Mostrar** dá para trocar para os últimos 5, 20, 30 ou 50
 invoices, ou para "Todos do período" (aí voltam os campos De/Até). Cartões, tabela, Excel e PDF seguem a mesma escolha.
+
+v4.97: no gráfico da **Evolução do fornecedor**, a linha preta do % de C + D virou uma **linha azul com o % de A + B**
+(peças aprovadas), mais grossa e com pontos destacados. A tabela continua mostrando também o % de C + D.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

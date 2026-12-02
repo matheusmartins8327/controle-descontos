@@ -31,7 +31,7 @@
     <h3>% de peças por categoria <small id="evol-sub">· {{ periodo }} · {{ x.filtros_txt }}</small></h3>
     <p class="evol-legenda">Cada barra soma 100%. O número em cima é o total de peças inspecionadas
       <span id="evol-sub-col">{{ 'no mês' if x.modo == 'mes' else 'no invoice' }}</span>; "—" = sem inspeção.
-      A linha mostra o % de C + D (clique na legenda para esconder ou mostrar uma categoria).</p>
+      A linha azul mostra o % de A + B (clique na legenda para esconder ou mostrar uma categoria).</p>
     <div class="evol-rolagem"><div class="area evol-area" id="evol-area"><canvas id="evol-canvas"></canvas></div></div>
   </div>
 </div>
@@ -135,8 +135,8 @@
       return { label: k, data: x.colunas.map(function (c) { return c.pct ? c.pct[k] : null; }), backgroundColor: CORES[k],
                stack: 'cat', maxBarThickness: 64, order: 2 };
     });
-    ds.push({ type: 'line', label: '% C + D', stack: 'linha', order: 1, data: x.colunas.map(function (c) { return c.pct ? Math.round((c.pct.C + c.pct.D) * 10) / 10 : null; }),
-              borderColor: '#1f2933', backgroundColor: '#1f2933', borderWidth: 2, pointRadius: 4, pointBorderColor: '#fff', pointBorderWidth: 1.5, spanGaps: true, tension: .2 });
+    ds.push({ type: 'line', label: '% A + B', stack: 'linha', order: 1, data: x.colunas.map(function (c) { return c.pct ? Math.round((c.pct.A + c.pct.B) * 10) / 10 : null; }),
+              borderColor: '#1a6fe8', backgroundColor: '#1a6fe8', borderWidth: 3, pointRadius: 5, pointHoverRadius: 7, pointBorderColor: '#fff', pointBorderWidth: 2, spanGaps: true, tension: .2 });
     grafico = new Chart(canvas, {
       type: 'bar', data: { labels: rotulos, datasets: ds },
       options: {
@@ -146,7 +146,7 @@
           tooltip: { callbacks: {
             title: function (it) { var c = x.colunas[it[0].dataIndex]; return [].concat(rotulos[it[0].dataIndex]).filter(Boolean).join(' · ') + ' — ' + (c.total === null ? 'sem inspeção' : num(c.total) + ' peças'); },
             label: function (it) { var c = x.colunas[it.dataIndex]; if (it.raw === null) return null;
-              if (it.dataset.type === 'line') return '% C + D: ' + num(it.raw, 1) + '%';
+              if (it.dataset.type === 'line') return '% A + B: ' + num(it.raw, 1) + '%';
               return it.dataset.label + ': ' + num(it.raw, 1) + '% (' + num(c.qtd[it.dataset.label]) + ' pç)'; } } } },
         scales: { x: { stacked: true, ticks: { autoSkip: false, maxRotation: 50, font: { size: 11 } } },
                   y: { stacked: true, min: 0, max: 100, ticks: { callback: function (v) { return v + '%'; } } } }
