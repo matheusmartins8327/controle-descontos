@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.06)
+# Controle de Invoices e Descontos (v5.07)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -277,6 +277,11 @@ v5.06: nova condição de pagamento **"Após o pedido"**: a parcela vence na **d
 há o campo **Data do pedido**, obrigatório quando houver parcela desse tipo (sem ele o cadastro não é concluído). Pode ser
 combinada com as outras (ex.: 30% antecipado + 70% 45 dias após o pedido) e também usada na condição padrão do fornecedor e na carga
 de histórico. Como a antecipada, a parcela após o pedido não depende da liberação da Engenharia de Processos (só as após a HAWB dependem).
+
+v5.07: na aba **Processos de importação**, os cartões do topo passam a se chamar **Cadastro de Fatura**, **Coleta no
+Fornecedor**, **Transporte Aéreo**, **Desembaraço** e **Transporte Terrestre** (sem o número da etapa; as quantidades continuam
+as mesmas). Novo filtro **Código do item**: mostra só os invoices que têm o item e, na linha de cada um, a quantidade dele no
+invoice (o mesmo item em mais de uma linha é somado; parte do código também encontra).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

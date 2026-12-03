@@ -2,15 +2,16 @@
 {% from "_documentos.html" import arquivos, botao_anexar %}
 {% block titulo %}Importação{% endblock %}
 {% block conteudo %}
-{% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro (1)', 'COLETA': 'Coleta (2)', 'EMBARQUE': 'Embarque (3)', 'DESEMBARACO': 'Desembaraço (4)', 'CHEGADA': 'Transporte Terrestre (5)'} %}
+{% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
 <details class="painel-lanc painel-imp" id="inv-{{ r.id }}" {{ 'open' if aberto == r.id }}>
   <summary>
     <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span></span>
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
-    {% if r.situacao != 'CRIACAO' %}{% set volta = url_for('importacao', etapa=etapa, q=busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
+    {% if r.situacao != 'CRIACAO' %}{% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
     <span class="duimp-chip">{% if r.duimp_arquivos %}<a class="tem" href="{{ url_for('arquivo_ver', aid=r.duimp_arquivos[-1].id) }}" target="_blank" rel="noopener" title="Abrir a DUIMP anexada ({{ r.duimp_arquivos[-1].nome }})">✔ DUIMP</a>
       {% elif editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP') }}{% else %}<span class="falta" title="DUIMP ainda não anexada">sem DUIMP</span>{% endif %}</span>{% endif %}
+    {% if r.itens_filtro %}<span class="item-filtro" title="Quantidade do item neste invoice">{% for cod, q in r.itens_filtro %}<span><b>{{ cod }}</b> · qtd {{ q|qtd }}</span>{% endfor %}</span>{% endif %}
     <span class="seta">▾</span>
   </summary>
   <div class="pl-corpo">
@@ -62,7 +63,7 @@
 </details>
 {% endmacro %}
 
-{% set NOME_ETAPA = {'CRIACAO': 'Cadastro (1)', 'COLETA': 'Coleta (2)', 'EMBARQUE': 'Embarque (3)', 'DESEMBARACO': 'Desembaraço (4)', 'CHEGADA': 'Transporte Terrestre (5)'} %}
+{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
 <h1>Importação</h1>
 <p class="sub">Invoices em andamento nas etapas 1 a 5 (do cadastro ao transporte terrestre). Clique num invoice para ver e
   editar as informações das etapas de uma vez; o botão <strong>Salvar</strong> grava tudo com as mesmas regras da tela do invoice.
@@ -71,7 +72,7 @@
 
 <section class="fluxo cards-imp">
   {% for e in ETAPAS_IMPORTACAO %}
-  <a class="fluxo-etapa {{ 'sel' if etapa == e }}" href="{{ url_for('importacao', etapa=None if etapa == e else e) }}">
+  <a class="fluxo-etapa {{ 'sel' if etapa == e }}" href="{{ url_for('importacao', etapa=None if etapa == e else e, q=busca or None, item=item_busca or None) }}">
     <span class="n">{{ contagem[e] }} <small>invoice{{ 's' if contagem[e] != 1 }}</small></span><span class="rot">{{ NOME_ETAPA[e] }}</span></a>
   {% endfor %}
 </section>
@@ -79,8 +80,9 @@
 <form class="filtros" method="get">
   {% if etapa %}<input type="hidden" name="etapa" value="{{ etapa }}">{% endif %}
   <input name="q" value="{{ busca }}" placeholder="Buscar invoice, fornecedor ou grupo" style="min-width: 270px">
+  <input name="item" value="{{ item_busca }}" placeholder="Código do item" style="min-width: 160px" autocomplete="off">
   <button class="btn">Buscar</button>
-  {% if busca or etapa %}<a class="btn link" href="{{ url_for('importacao') }}">Limpar ({{ total }} em andamento)</a>{% endif %}
+  {% if busca or etapa or item_busca %}<a class="btn link" href="{{ url_for('importacao') }}">Limpar ({{ total }} em andamento)</a>{% endif %}
   <span class="espaco"></span>
   <button type="button" class="btn link" id="expandir">Expandir todos</button>
   <button type="button" class="btn link" id="recolher">Recolher todos</button>
@@ -117,7 +119,7 @@
 </section>
 {% else %}{{ painel(rs[0]) }}{% endif %}
 {% else %}
-<p class="vazio">Nenhum invoice {{ 'nesta etapa' if etapa else 'em andamento nas etapas 1 a 5' }}{{ ' para a busca' if busca }}.</p>
+<p class="vazio">Nenhum invoice {{ 'nesta etapa' if etapa else 'em andamento nas etapas 1 a 5' }}{{ ' para a busca' if busca }}{{ (' com o item ' ~ item_busca) if item_busca }}.</p>
 {% endfor %}
 <script>
   document.getElementById('expandir').onclick = () => document.querySelectorAll('.painel-imp').forEach(d => d.open = true);

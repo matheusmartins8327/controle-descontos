@@ -997,3 +997,6 @@ tr.q-oculto td:last-child { text-decoration: none; }
 .itens-pedido input.num { text-align: right; max-width: 110px; }
 .itens-pedido td.n { color: var(--suave); }
 input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro); }
+/* v5.07: quantidade do item filtrado na aba Importação */
+.item-filtro { flex: 0 0 auto; display: inline-flex; gap: .3rem; flex-wrap: wrap; margin-right: .5rem; font-size: .8rem; }
+.item-filtro span { background: #fff3c4; color: #6b5200; border-radius: 99px; padding: .12rem .55rem; }

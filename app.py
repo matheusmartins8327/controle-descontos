@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.06"
+VERSAO = "5.07"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2627,8 +2627,23 @@ def importacao():
     if busca:
         lista = [r for r in lista if busca in r["numero"].lower() or busca in (r["fornecedor"] or "").lower()
                  or busca == (r["grupo_consolidacao"] or "").strip().lower()]
+    # v5.07: filtro por código de item: só os invoices com o item, mostrando a quantidade dele em cada um
+    item_busca = " ".join((request.args.get("item") or "").split())
+    if item_busca:
+        alvo = item_busca.lower()
+        filtrados = []
+        for r in lista:
+            achados = {}
+            for x in r.get("itens") or []:
+                cod = (x["codigo"] or "").strip()
+                if cod and alvo in cod.lower():
+                    achados[cod] = achados.get(cod, 0) + (x["quantidade"] or 0)
+            if achados:
+                r["itens_filtro"] = sorted(achados.items())
+                filtrados.append(r)
+        lista = filtrados
     return render_template("importacao.html", lista=lista, blocos=agrupar_consolidacao(lista), grupos_info=grupos_info,
-                           CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo, contagem=contagem, total=total, etapa=etapa, busca=busca,
+                           CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo, contagem=contagem, total=total, etapa=etapa, busca=busca, item_busca=item_busca,
                            ETAPAS_IMPORTACAO=ETAPAS_IMPORTACAO, aberto=request.args.get("aberto", type=int),
                            editar=pode("importacao"))
 
