@@ -108,6 +108,33 @@
   </div>
 </section>
 
+{# ---------- v5.02: pedidos de compra que este invoice consome ---------- #}
+{% if consumo_ped %}
+<section class="bloco" id="pedidos">
+  <h2>Pedidos de compra <small>· saldo consumido pelos itens deste invoice</small></h2>
+  {% if consumo_ped.modo == 'historico' %}<p><small>Invoice da carga de histórico: não consome saldo de pedidos.</small></p>
+  {% elif consumo_ped.modo == 'anterior' %}<p><small>Invoice criado antes da ativação do consumo de saldo ({{ consumo_ped.desde|data }}): não consome saldo de pedidos.</small></p>
+  {% elif r.cancelado_em %}<p><small>Invoice cancelado: não consome saldo de pedidos.</small></p>
+  {% else %}
+  {% if consumo_ped.modo == 'simulacao' %}<div class="duimp-aviso"><strong>Simulação (período de teste):</strong> o consumo de saldo ainda não está ativo. Abaixo, de quais pedidos sairiam os itens deste invoice; nenhum saldo é consumido.</div>{% endif %}
+  {% for a in consumo_ped.alertas %}<div class="duimp-aviso">⚠ {{ a }}</div>{% endfor %}
+  {% if consumo_ped.linhas %}
+  <div class="rolagem"><table>
+    <thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>Entrega do pedido</th><th class="num">Quantidade</th>
+      <th class="num">Preço no pedido</th><th class="num">Preço no invoice</th><th>Prazo (coleta programada)</th></tr></thead>
+    <tbody>{% for l in consumo_ped.linhas %}<tr>
+      <td>{{ l.codigo }}</td><td>{{ l.descricao or '—' }}</td><td><a href="{{ url_for('pedido_detalhe', id=l.pedido_id) }}">{{ l.pedido }}</a></td>
+      <td>{{ l.entrega|data }}</td><td class="num">{{ l.quantidade|qtd }}</td>
+      <td class="num">{{ l.preco_pedido|moeda(l.moeda_pedido) }}</td>
+      <td class="num {{ 'erro-texto' if l.preco_dif }}">{{ l.preco_invoice|moeda(m) }}{% if l.preco_dif %} <small title="Preço diferente do pedido">⚠ diferente do pedido</small>{% endif %}</td>
+      <td>{% if l.no_prazo is none %}<small>Sem coleta programada</small>{% elif l.no_prazo %}<span class="status-imp st-verde">No prazo</span>{% else %}<span class="status-imp st-vermelho">Após a entrega do pedido</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif not consumo_ped.alertas %}<p><small>Nenhum item deste invoice está em pedidos cadastrados.</small></p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
 {# ---------- deduções recebidas ---------- #}
 <section class="bloco" id="deducoes">
   <h2>Descontos deduzidos neste invoice</h2>

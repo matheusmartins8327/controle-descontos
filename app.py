@@ -43,6 +43,7 @@ import relatorio as rel  # Excel e e-mail do relatório de inspeção ao fornece
 import qualidade as qld  # v4.91: relatórios de qualidade por item (fotos do CQR, catálogo de defeitos, PDF)
 import relatorios_imp as rimp  # v4.66: relatórios e indicadores da importação (regras de status e de dias)
 import exportar_imp as exp_imp  # v4.66: Excel e PDF dos relatórios da importação
+import pedidos as ped  # v5.02: pedidos de compra (leitura do Excel e consumo do saldo)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -55,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.01"
+VERSAO = "5.02"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -584,6 +585,43 @@ CREATE TABLE IF NOT EXISTS qualidade_relatorios (
     enviado_por INTEGER REFERENCES usuarios(id), enviado_em TEXT, enviado_para TEXT,
     devolvido_por INTEGER REFERENCES usuarios(id), devolvido_em TEXT, devolvido_msg TEXT,
     PRIMARY KEY (invoice_id, produto)
+);
+-- v5.02: pedidos de compra (o número nunca se repete). O saldo a embarcar é calculado na hora (ver ped.alocar).
+CREATE TABLE IF NOT EXISTS pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id),
+    moeda TEXT NOT NULL,
+    data_pedido TEXT NOT NULL,
+    termo_pagamento TEXT,
+    incoterm TEXT,
+    data_entrega TEXT NOT NULL,
+    arquivo_nome TEXT,
+    criado_por INTEGER REFERENCES usuarios(id),
+    criado_em TEXT NOT NULL,
+    cancelado_em TEXT,
+    cancelado_por INTEGER REFERENCES usuarios(id),
+    motivo_cancelamento TEXT
+);
+CREATE TABLE IF NOT EXISTS pedido_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    codigo TEXT NOT NULL,                 -- código Quinelato (liga com o código do item do invoice)
+    codigo_fornecedor TEXT,
+    descricao TEXT,
+    quantidade REAL NOT NULL,
+    preco_unit REAL NOT NULL,
+    data_entrega TEXT NOT NULL            -- por item: pronto para a reprogramação de prazos (futuro)
+);
+CREATE INDEX IF NOT EXISTS idx_pedido_itens ON pedido_itens(pedido_id);
+CREATE TABLE IF NOT EXISTS pedido_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    usuario_id INTEGER REFERENCES usuarios(id),
+    acao TEXT NOT NULL,
+    observacao TEXT,
+    criado_em TEXT NOT NULL
 );
 """
 
@@ -1653,7 +1691,7 @@ def painel():
         r["progresso"] = progresso_fluxo(r)
         r["fator"], r["fator_final"] = fator_resumido(r["id"], r) if r["situacao"] != "CANCELADO" else (None, False)
     alertas_imp = rimp.alertas(processos_importacao(invoices), hj)  # v4.66
-    return render_template("painel.html", invoices=lista, contagem=contagem, fornecedores=fornecedores, alertas_imp=alertas_imp,
+    return render_template("painel.html", alertas_pedidos=alertas_pedidos_painel(), invoices=lista, contagem=contagem, fornecedores=fornecedores, alertas_imp=alertas_imp,
                            filtro_sit=filtro_sit, filtro_forn=filtro_forn, filtro_moeda=filtro_moeda, busca=busca,
                            hoje=hj, ETAPAS_PAINEL=ETAPAS_PAINEL)
 
@@ -2435,7 +2473,7 @@ def invoice_detalhe(id):
     r["relatorios_revisao"] = arquivos_de("revisao", [v["id"] for v in revisoes])
     disponiveis = descontos_disponiveis(r["fornecedor_id"], r["moeda"], excluir_invoice_id=id)
     nomes = {u["id"]: u["nome"] for u in db.execute("SELECT id, nome FROM usuarios")}
-    return render_template("invoice_detalhe.html", r=r, eventos=eventos, revisoes=revisoes, disponiveis=disponiveis, fator=fator,
+    return render_template("invoice_detalhe.html", consumo_ped=consumo_do_invoice(r), r=r, eventos=eventos, revisoes=revisoes, disponiveis=disponiveis, fator=fator,
                            nomes=nomes, hoje=hoje())
 
 
@@ -6576,7 +6614,8 @@ def lancamento_erp(lid):
 # origem: 'lancamento' (custos da aba Lançamentos Financeiros) | 'pagamento' (Swift de cada pagamento)
 ORIGENS_ARQUIVO = {"lancamento": "lançamento financeiro", "pagamento": "pagamento (Swift)", "duimp": "DUIMP",
                    "invoice": "invoice assinado", "relatorio": "relatório de inspeção",
-                   "revisao": "revisão do relatório de inspeção", "relatorio_versao": "relatório enviado ao fornecedor"}
+                   "revisao": "revisão do relatório de inspeção", "relatorio_versao": "relatório enviado ao fornecedor",
+                   "pedido": "pedido de compra"}
 # v4.41: relatório de inspeção (desconto) e revisão do relatório (revalidação) — obrigatórios, somente Excel
 EXTENSOES_EXCEL = ("xlsx", "xlsm", "xls")
 
@@ -6690,6 +6729,9 @@ def info_origem(a):
         return a["origem_id"], "DUIMP", url_for("invoice_detalhe", id=a["origem_id"]) + "#etapa-DESEMBARACO"
     if a["origem"] == "invoice":
         return a["origem_id"], "invoice assinado", url_for("invoice_detalhe", id=a["origem_id"])
+    if a["origem"] == "pedido":
+        p = db.execute("SELECT numero FROM pedidos WHERE id = ?", (a["origem_id"],)).fetchone()
+        return None, f"pedido {p['numero']}" if p else "pedido", url_for("pedido_detalhe", id=a["origem_id"])
     if a["origem"] in ("relatorio", "revisao", "relatorio_versao"):
         sql = {"relatorio": "SELECT invoice_id FROM descontos WHERE id = ?",
                "revisao": "SELECT d.invoice_id FROM revisoes_desconto v JOIN descontos d ON d.id = v.desconto_id WHERE v.id = ?",
@@ -7132,6 +7174,9 @@ def arquivo_excluir(aid):
         permitido = pode("financeiro")
     elif a["origem"] in ("duimp", "invoice"):
         permitido = pode("importacao")
+    elif a["origem"] == "pedido":  # v5.02: a planilha publicada é o registro do pedido
+        flash("A planilha do pedido faz parte do registro e não pode ser excluída.", "erro")
+        return voltar()
     elif a["origem"] in ("relatorio", "revisao", "relatorio_versao"):  # histórico do desconto: o relatório não é excluído
         flash("O relatório de inspeção faz parte do histórico do desconto e não pode ser excluído. "
               "Para corrigir, anexe a versão certa na edição da inspeção ou numa revalidação.", "erro")
@@ -9403,6 +9448,529 @@ def ip_local():
             return sk.getsockname()[0]
     except OSError:
         return "127.0.0.1"
+
+
+# ---------------------------------------------------------------------------
+# v5.02: Pedidos de compra (Purchase Order) e saldo a embarcar
+# ---------------------------------------------------------------------------
+# O consumo do saldo pelos invoices só vale depois de ativado (período de teste até lá). Ao ativar, grava-se a data e
+# hora: só invoices criados a partir dela (e que não sejam da carga de histórico) consomem saldo.
+CHAVE_CONSUMO_PEDIDOS = "pedidos_consumo_desde"
+PEDIDO_AVISO_DIAS = 30  # saldo com entrega nos próximos 30 dias aparece como "vence em X dias"
+
+
+def consumo_pedidos_desde():
+    return config(CHAVE_CONSUMO_PEDIDOS) or None
+
+
+def _dias_entre(d1, d2):
+    return (date.fromisoformat(d2) - date.fromisoformat(d1)).days
+
+
+def linhas_de_pedido(db, pedido_id=None):
+    """Itens dos pedidos não cancelados (os que recebem consumo), como dicts."""
+    sql = ("SELECT pi.*, p.numero, p.fornecedor_id, p.moeda, p.data_pedido, f.nome AS fornecedor"
+           " FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id JOIN fornecedores f ON f.id = p.fornecedor_id"
+           " WHERE p.cancelado_em IS NULL")
+    linhas = []
+    for x in db.execute(sql + " ORDER BY pi.pedido_id, pi.ordem"):
+        l = dict(x)
+        l["codigo_norm"] = ped.normalizar_codigo(l["codigo"])
+        linhas.append(l)
+    return linhas
+
+
+def embarques_para_consumo(db, desde, invoice_id=None):
+    """Itens dos invoices que consomem saldo, na ordem em que os invoices foram feitos.
+    Com invoice_id, só os itens daquele invoice (para a simulação no período de teste)."""
+    sql = ("SELECT it.id AS item_id, it.invoice_id, it.codigo, it.quantidade, it.valor_unit, i.fornecedor_id,"
+           " i.data_assinatura, i.data_prog_coleta, i.numero, i.moeda FROM invoice_itens it"
+           " JOIN invoices i ON i.id = it.invoice_id WHERE i.cancelado_em IS NULL AND COALESCE(i.historico, 0) = 0"
+           " AND it.codigo IS NOT NULL AND trim(it.codigo) <> '' AND it.quantidade > 0")
+    params = []
+    if invoice_id is not None:
+        sql += " AND i.id = ?"
+        params.append(invoice_id)
+    else:
+        if not desde:
+            return []
+        sql += " AND i.criado_em >= ?"
+        params.append(desde)
+    emb = []
+    for x in db.execute(sql + " ORDER BY i.criado_em, i.id, it.id", params):
+        e = dict(x)
+        e["codigo_norm"] = e["codigo"] = ped.normalizar_codigo(e["codigo"])
+        e["data_invoice"] = e["data_assinatura"]
+        emb.append(e)
+    return emb
+
+
+def _para_alocar(linhas):
+    return [{"id": l["id"], "fornecedor_id": l["fornecedor_id"], "codigo": l["codigo_norm"], "quantidade": l["quantidade"],
+             "data_entrega": l["data_entrega"], "data_pedido": l["data_pedido"], "numero": l["numero"]} for l in linhas]
+
+
+def situacao_linha(l, hj):
+    """(chave, texto) da situação de um item de pedido: prazo controlado pela coleta programada do invoice."""
+    if l["saldo"] <= ped.TOLERANCIA_QTD:
+        coletas = [c["data_coleta"] for c in l["consumos"]]
+        if not coletas or any(not c for c in coletas):
+            return "atendido", "Embarcado (sem data de coleta em algum invoice)"
+        ultima = max(coletas)
+        if ultima <= l["data_entrega"]:
+            return "atendido", "Embarcado no prazo"
+        return "atendido-atraso", f"Embarcado com {_dias_entre(l['data_entrega'], ultima)} dia(s) de atraso"
+    dias = _dias_entre(hj, l["data_entrega"])
+    if dias < 0:
+        return "atrasado", f"Atrasado há {-dias} dia(s)"
+    if dias <= PEDIDO_AVISO_DIAS:
+        return "vence", "Vence hoje" if dias == 0 else f"Vence em {dias} dia(s)"
+    return "prazo", f"No prazo ({dias} dias)"
+
+
+def calcular_saldos(db=None):
+    """Saldo a embarcar de todos os pedidos, calculado na hora (o consumo segue os invoices atuais: editar ou cancelar
+    um invoice devolve o saldo automaticamente). Retorna dict com linhas (por id), consumos/excedentes por invoice."""
+    db = db or get_db()
+    desde = consumo_pedidos_desde()
+    linhas = linhas_de_pedido(db)
+    emb = embarques_para_consumo(db, desde)
+    consumos, excedentes = ped.alocar(_para_alocar(linhas), emb)
+    por_item = {e["item_id"]: e for e in emb}
+    por_id = {}
+    for l in linhas:
+        l.update(embarcado=0.0, consumos=[])
+        por_id[l["id"]] = l
+    por_invoice = {}
+    for c in consumos:
+        l, e = por_id[c["linha_id"]], por_item[c["item_id"]]
+        l["embarcado"] += c["quantidade"]
+        l["consumos"].append({"invoice_id": e["invoice_id"], "invoice": e["numero"], "quantidade": c["quantidade"],
+                              "data_coleta": e["data_prog_coleta"]})
+        por_invoice.setdefault(e["invoice_id"], {"consumos": [], "excedentes": []})["consumos"].append(
+            {"item_id": e["item_id"], "linha": l, "quantidade": c["quantidade"]})
+    codigos = {(l["fornecedor_id"], l["codigo_norm"]) for l in linhas}
+    for x in excedentes:
+        e = por_item[x["item_id"]]
+        por_invoice.setdefault(e["invoice_id"], {"consumos": [], "excedentes": []})["excedentes"].append(
+            {"item_id": e["item_id"], "codigo": e["codigo"], "quantidade": x["quantidade"],
+             "sem_pedido": (e["fornecedor_id"], e["codigo"]) not in codigos})
+    hj = hoje()
+    for l in linhas:
+        l["saldo"] = max(0.0, l["quantidade"] - l["embarcado"])
+        l["situacao"], l["situacao_texto"] = situacao_linha(l, hj)
+    return {"desde": desde, "linhas": por_id, "por_invoice": por_invoice}
+
+
+def resumo_pedido(p, linhas):
+    """Totais e situação de um pedido a partir dos seus itens (já calculados)."""
+    qtd = sum(l["quantidade"] for l in linhas)
+    emb = sum(l["embarcado"] for l in linhas)
+    valor = sum(l["quantidade"] * l["preco_unit"] for l in linhas)
+    saldo_valor = sum(l["saldo"] * l["preco_unit"] for l in linhas)
+    if p["cancelado_em"]:
+        sit = ("cancelado", "Cancelado")
+    elif linhas and all(l["saldo"] <= ped.TOLERANCIA_QTD for l in linhas):
+        sit = ("atendido-atraso", "Embarcado com atraso") if any(l["situacao"] == "atendido-atraso" for l in linhas) \
+            else ("atendido", "Embarcado")
+    elif any(l["situacao"] == "atrasado" for l in linhas):
+        sit = ("atrasado", "Atrasado")
+    elif emb > ped.TOLERANCIA_QTD:
+        sit = ("parcial", "Embarcado em parte")
+    else:
+        sit = ("aberto", "Em aberto")
+    cancelado = bool(p["cancelado_em"])
+    return {"qtd": qtd, "embarcado": emb, "saldo": None if cancelado else max(0.0, qtd - emb), "valor": valor,
+            "saldo_valor": None if cancelado else saldo_valor, "pct": (emb / qtd * 100) if qtd and not cancelado else None,
+            "situacao": sit[0], "situacao_texto": sit[1]}
+
+
+def linhas_canceladas(db, pedido_id):
+    linhas = []
+    for x in db.execute("SELECT * FROM pedido_itens WHERE pedido_id = ? ORDER BY ordem", (pedido_id,)):
+        l = dict(x)
+        l.update(embarcado=0.0, saldo=0.0, consumos=[], situacao="cancelado", situacao_texto="Cancelado")
+        linhas.append(l)
+    return linhas
+
+
+def pedidos_com_resumo(db, saldos):
+    por_pedido = {}
+    for l in saldos["linhas"].values():
+        por_pedido.setdefault(l["pedido_id"], []).append(l)
+    lista = []
+    for p in db.execute("SELECT p.*, f.nome AS fornecedor FROM pedidos p JOIN fornecedores f ON f.id = p.fornecedor_id"
+                        " ORDER BY p.data_entrega, p.numero"):
+        p = dict(p)
+        linhas = por_pedido.get(p["id"]) or (linhas_canceladas(db, p["id"]) if p["cancelado_em"] else [])
+        p.update(resumo_pedido(p, linhas))
+        p["itens"] = len(linhas)
+        lista.append(p)
+    return lista
+
+
+def registrar_evento_pedido(pedido_id, acao, obs=None):
+    get_db().execute("INSERT INTO pedido_eventos (pedido_id, usuario_id, acao, observacao, criado_em)"
+                     " VALUES (?, ?, ?, ?, ?)", (pedido_id, g.usuario["id"], acao, obs, agora()))
+
+
+def linhas_saldo_aberto(saldos, fornecedor_id=None):
+    linhas = [l for l in saldos["linhas"].values() if l["saldo"] > ped.TOLERANCIA_QTD
+              and (fornecedor_id is None or l["fornecedor_id"] == fornecedor_id)]
+    return sorted(linhas, key=lambda l: (l["data_entrega"], l["fornecedor"].lower(), l["numero"], l["ordem"]))
+
+
+CAB_SALDO = ["Fornecedor", "Pedido", "Data do pedido", "Entrega", "Situação", "Código Quinelato", "Código do fornecedor",
+             "Descrição", "Qtd. do pedido", "Qtd. embarcada", "Saldo a embarcar", "Moeda", "Preço unitário",
+             "Valor do saldo"]
+
+
+def _linha_saldo_planilha(l):
+    return [l["fornecedor"], l["numero"], fmt_data(l["data_pedido"]), fmt_data(l["data_entrega"]), l["situacao_texto"],
+            l["codigo"], l["codigo_fornecedor"] or "", l["descricao"] or "", l["quantidade"], round(l["embarcado"], 4),
+            round(l["saldo"], 4), l["moeda"], l["preco_unit"], round(l["saldo"] * l["preco_unit"], 2)]
+
+
+@app.route("/pedidos")
+@login_obrigatorio
+def pedidos():
+    db = get_db()
+    saldos = calcular_saldos(db)
+    lista = pedidos_com_resumo(db, saldos)
+    abertos = [p for p in lista if p["situacao"] in ("aberto", "parcial", "atrasado")]
+    cont = {"abertos": len(abertos), "atrasados": sum(1 for p in lista if p["situacao"] == "atrasado"),
+            "vencendo": len({l["pedido_id"] for l in saldos["linhas"].values() if l["situacao"] == "vence"})}
+    saldo_moeda = {}
+    for p in abertos:
+        saldo_moeda[p["moeda"]] = saldo_moeda.get(p["moeda"], 0) + p["saldo_valor"]
+    return render_template("pedidos.html", lista=lista, cont=cont, saldo_moeda=saldo_moeda, desde=saldos["desde"],
+                           pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
+
+
+@app.route("/pedidos/consumo", methods=["POST"])
+@somente_admin
+def pedidos_consumo():
+    if request.form.get("acao") == "ativar":
+        salvar_config(CHAVE_CONSUMO_PEDIDOS, agora())
+        get_db().commit()
+        flash("Consumo de saldo ativado: a partir de agora, os invoices novos (criados a partir deste momento) consomem o "
+              "saldo dos pedidos. Invoices anteriores e da carga de histórico não consomem.", "ok")
+    else:
+        salvar_config(CHAVE_CONSUMO_PEDIDOS, "")
+        get_db().commit()
+        flash("Consumo de saldo desativado (período de teste): nenhum invoice consome saldo dos pedidos.", "aviso-box")
+    return redirect(url_for("pedidos"))
+
+
+def caminho_previa_pedido(token, ext):
+    if not re.fullmatch(r"[0-9a-f]{16}", token or ""):
+        abort(404)
+    return os.path.join(PASTA_IMPORTACOES, f"pedido-{token}.{ext}")
+
+
+@app.route("/pedidos/novo", methods=["GET", "POST"])
+@login_obrigatorio
+def pedido_novo():
+    if not pode("importacao"):
+        abort(403)
+    if request.method == "POST":
+        arq = request.files.get("arquivo")
+        if not arq or not arq.filename or arq.filename.rsplit(".", 1)[-1].lower() not in ("xlsx", "xlsm"):
+            flash("Escolha o pedido em Excel (.xlsx).", "erro")
+            return redirect(url_for("pedido_novo"))
+        conteudo = arq.read(ANEXO_MAX_MB * 1024 * 1024 + 1)
+        if len(conteudo) > ANEXO_MAX_MB * 1024 * 1024:
+            flash(f"O arquivo passa de {ANEXO_MAX_MB} MB.", "erro")
+            return redirect(url_for("pedido_novo"))
+        try:
+            dados, avisos, erros = ped.ler_pedido(io.BytesIO(conteudo))
+        except Exception as e:
+            app.logger.warning("Falha ao ler o pedido: %s", e)
+            flash("Não foi possível ler a planilha. Confira se é o pedido em Excel (.xlsx) no formato padrão.", "erro")
+            return redirect(url_for("pedido_novo"))
+        if dados is None:
+            for e in erros:
+                flash(e, "erro")
+            return redirect(url_for("pedido_novo"))
+        os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
+        for antigo in glob.glob(os.path.join(PASTA_IMPORTACOES, "pedido-*")):  # prévias abandonadas
+            try:
+                if datetime.now().timestamp() - os.path.getmtime(antigo) > 86400:
+                    os.remove(antigo)
+            except OSError:
+                pass
+        token = secrets.token_hex(8)
+        nome = os.path.basename(arq.filename.replace("\\", "/")).strip()[:150] or "pedido.xlsx"
+        with open(caminho_previa_pedido(token, "xlsx"), "wb") as fh:
+            fh.write(conteudo)
+        with open(caminho_previa_pedido(token, "json"), "w", encoding="utf-8") as fh:
+            json.dump({"arquivo": nome, "dados": dados, "avisos": avisos, "erros": erros}, fh, default=str)
+        return redirect(url_for("pedido_previa", token=token))
+    return render_template("pedido_novo.html")
+
+
+def sugerir_fornecedor(fornecedores, nome_planilha):
+    n = normalizar(nome_planilha)
+    if not n:
+        return None
+    for f in fornecedores:
+        if normalizar(f["nome"]) == n:
+            return f["id"]
+    for f in fornecedores:
+        nf = normalizar(f["nome"])
+        if n in nf or nf in n:
+            return f["id"]
+    return None
+
+
+@app.route("/pedidos/previa/<token>", methods=["GET", "POST"])
+@login_obrigatorio
+def pedido_previa(token):
+    if not pode("importacao"):
+        abort(403)
+    caminho = caminho_previa_pedido(token, "json")
+    if not os.path.exists(caminho):
+        flash("A prévia expirou: envie o pedido de novo.", "erro")
+        return redirect(url_for("pedido_novo"))
+    with open(caminho, encoding="utf-8") as fh:
+        prev = json.load(fh)
+    d, avisos, erros = prev["dados"], prev["avisos"], list(prev["erros"])
+    db = get_db()
+    fornecedores = db.execute("SELECT * FROM fornecedores WHERE ativo = 1 ORDER BY nome").fetchall()
+    existente = db.execute("SELECT id FROM pedidos WHERE numero = ? COLLATE NOCASE", (d["numero"],)).fetchone() \
+        if d["numero"] else None
+    if request.method == "POST":
+        fid = request.form.get("fornecedor_id", type=int)
+        moeda = request.form.get("moeda", "")
+        if existente:
+            erros.append(f"O pedido {d['numero']} já está cadastrado.")
+        if not fid or not any(f["id"] == fid for f in fornecedores):
+            erros.append("Escolha o fornecedor do pedido.")
+        if moeda not in MOEDAS:
+            erros.append("Escolha a moeda do pedido.")
+        if not erros:
+            pid = db.execute(
+                "INSERT INTO pedidos (numero, fornecedor_id, moeda, data_pedido, termo_pagamento, incoterm, data_entrega,"
+                " arquivo_nome, criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (d["numero"], fid, moeda, d["data_pedido"], d["termo_pagamento"] or None, d["incoterm"] or None,
+                 d["data_entrega"], prev["arquivo"], g.usuario["id"], agora())).lastrowid
+            for ordem, it in enumerate(d["itens"], 1):
+                db.execute("INSERT INTO pedido_itens (pedido_id, ordem, codigo, codigo_fornecedor, descricao, quantidade,"
+                           " preco_unit, data_entrega) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (pid, ordem, it["codigo"].strip(), it["codigo_fornecedor"], it["descricao"], it["quantidade"],
+                            it["preco"], d["data_entrega"]))
+            total = sum(i["quantidade"] * i["preco"] for i in d["itens"])
+            registrar_evento_pedido(pid, "Pedido publicado", f"{len(d['itens'])} item(ns) · {fmt_moeda(total, moeda)}"
+                                    f" · arquivo {prev['arquivo']}")
+            try:
+                with open(caminho_previa_pedido(token, "xlsx"), "rb") as fh:
+                    salvar_arquivo_bytes("pedido", pid, prev["arquivo"], fh.read())
+            except OSError:
+                app.logger.warning("Planilha da prévia do pedido %s não encontrada para anexar", d["numero"])
+            db.commit()
+            for ext in ("json", "xlsx"):
+                try:
+                    os.remove(caminho_previa_pedido(token, ext))
+                except OSError:
+                    pass
+            flash(f"Pedido {d['numero']} publicado.", "ok")
+            return redirect(url_for("pedido_detalhe", id=pid))
+        for e in erros:
+            flash(e, "erro")
+        return redirect(url_for("pedido_previa", token=token))
+    ex = None
+    if existente:
+        saldos = calcular_saldos(db)
+        ex = dados_pedido(db, existente["id"], saldos)
+    sugerido = sugerir_fornecedor(fornecedores, d.get("fornecedor_planilha"))
+    moeda_sug = None
+    if sugerido:
+        ult = db.execute("SELECT moeda FROM pedidos WHERE fornecedor_id = ? ORDER BY id DESC LIMIT 1", (sugerido,)).fetchone() \
+            or db.execute("SELECT moeda FROM invoices WHERE fornecedor_id = ? ORDER BY id DESC LIMIT 1", (sugerido,)).fetchone()
+        moeda_sug = ult["moeda"] if ult else None
+    total = sum((i["quantidade"] or 0) * (i["preco"] or 0) for i in d["itens"])
+    qtd = sum(i["quantidade"] or 0 for i in d["itens"])
+    return render_template("pedido_previa.html", d=d, avisos=avisos, erros=erros, arquivo=prev["arquivo"], token=token,
+                           fornecedores=fornecedores, sugerido=sugerido, moeda_sug=moeda_sug or "USD", total=total,
+                           qtd=qtd, ex=ex)
+
+
+def dados_pedido(db, pid, saldos):
+    p = db.execute("SELECT p.*, f.nome AS fornecedor, u.nome AS criado_por_nome, c.nome AS cancelado_por_nome"
+                   " FROM pedidos p JOIN fornecedores f ON f.id = p.fornecedor_id"
+                   " LEFT JOIN usuarios u ON u.id = p.criado_por LEFT JOIN usuarios c ON c.id = p.cancelado_por"
+                   " WHERE p.id = ?", (pid,)).fetchone()
+    if p is None:
+        abort(404)
+    p = dict(p)
+    if p["cancelado_em"]:
+        linhas = linhas_canceladas(db, pid)
+    else:
+        linhas = sorted((l for l in saldos["linhas"].values() if l["pedido_id"] == pid), key=lambda l: l["ordem"])
+    p.update(resumo_pedido(p, linhas))
+    p["linhas"] = linhas
+    p["arquivos"] = arquivos_de("pedido", [pid]).get(pid, [])
+    return p
+
+
+@app.route("/pedidos/<int:id>")
+@login_obrigatorio
+def pedido_detalhe(id):
+    db = get_db()
+    saldos = calcular_saldos(db)
+    p = dados_pedido(db, id, saldos)
+    eventos = db.execute("SELECT e.*, u.nome AS usuario FROM pedido_eventos e LEFT JOIN usuarios u ON u.id = e.usuario_id"
+                         " WHERE e.pedido_id = ? ORDER BY e.id", (id,)).fetchall()
+    return render_template("pedido_detalhe.html", p=p, eventos=eventos, desde=saldos["desde"],
+                           pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
+
+
+@app.route("/pedidos/<int:id>/cancelar", methods=["POST"])
+@login_obrigatorio
+def pedido_cancelar(id):
+    if not pode("importacao"):
+        abort(403)
+    db = get_db()
+    p = db.execute("SELECT * FROM pedidos WHERE id = ?", (id,)).fetchone()
+    if p is None:
+        abort(404)
+    motivo = (request.form.get("motivo") or "").strip()
+    if p["cancelado_em"]:
+        flash("O pedido já está cancelado.", "erro")
+    elif not motivo:
+        flash("Informe o motivo do cancelamento.", "erro")
+    else:
+        db.execute("UPDATE pedidos SET cancelado_em = ?, cancelado_por = ?, motivo_cancelamento = ? WHERE id = ?",
+                   (agora(), g.usuario["id"], motivo, id))
+        registrar_evento_pedido(id, "Pedido cancelado", motivo)
+        db.commit()
+        flash(f"Pedido {p['numero']} cancelado: o saldo dele deixa de ser consumido (o número continua reservado).", "ok")
+    return redirect(url_for("pedido_detalhe", id=id))
+
+
+@app.route("/pedidos/<int:id>/excluir", methods=["POST"])
+@somente_admin
+def pedido_excluir(id):
+    """Para corrigir um pedido publicado por engano: apaga o pedido e libera o número."""
+    db = get_db()
+    p = db.execute("SELECT * FROM pedidos WHERE id = ?", (id,)).fetchone()
+    if p is None:
+        abort(404)
+    if not request.form.get("confirmar"):
+        flash("Marque a confirmação para excluir o pedido.", "erro")
+        return redirect(url_for("pedido_detalhe", id=id))
+    arquivos = excluir_arquivos_de("pedido", id)
+    db.execute("DELETE FROM pedido_eventos WHERE pedido_id = ?", (id,))
+    db.execute("DELETE FROM pedido_itens WHERE pedido_id = ?", (id,))
+    db.execute("DELETE FROM pedidos WHERE id = ?", (id,))
+    db.commit()
+    remover_arquivos(arquivos)
+    flash(f"Pedido {p['numero']} excluído. O número pode ser cadastrado de novo.", "ok")
+    return redirect(url_for("pedidos"))
+
+
+@app.route("/pedidos/saldo")
+@app.route("/pedidos/saldo.<fmt>")
+@login_obrigatorio
+def pedidos_saldo(fmt=None):
+    db = get_db()
+    saldos = calcular_saldos(db)
+    linhas = linhas_saldo_aberto(saldos)
+    hj = hoje()
+    if fmt == "xlsx":
+        abas = [{"nome": "Saldo a embarcar", "titulo": f"Saldo de pedidos a embarcar · {fmt_data(hj)}", "cab": CAB_SALDO,
+                 "linhas": [_linha_saldo_planilha(l) for l in linhas]}]
+        return _baixar(exp_imp.xlsx(abas), f"saldo-pedidos-{hj}.xlsx", XLSX_MIME)
+    if fmt == "pdf":
+        if not _pdf_disponivel():
+            return redirect(url_for("pedidos_saldo"))
+        sub = ("consumo ativo desde " + fmt_data(saldos["desde"])) if saldos["desde"] else \
+            "período de teste: nenhum invoice consome saldo"
+        pdf = exp_imp.Pdf("Saldo de pedidos a embarcar", sub, paisagem=True)
+        pdf.tabela(["Fornecedor", "Pedido", "Entrega", "Situação", "Código", "Descrição", "Pedido", "Embarcado", "Saldo",
+                    "Valor do saldo"],
+                   [[l["fornecedor"], l["numero"], fmt_data(l["data_entrega"]), l["situacao_texto"], l["codigo"],
+                     l["descricao"] or "", fmt_qtd(l["quantidade"]), fmt_qtd(round(l["embarcado"], 4)),
+                     fmt_qtd(round(l["saldo"], 4)), fmt_moeda(l["saldo"] * l["preco_unit"], l["moeda"])] for l in linhas],
+                   [11, 7, 8, 13, 9, 26, 6, 7, 6, 10], vazio="Nenhum saldo a embarcar.")
+        return _baixar(pdf.bytes(_gerado_em()), f"saldo-pedidos-{hj}.pdf", "application/pdf")
+    if fmt is not None:
+        abort(404)
+    return render_template("pedidos_saldo.html", linhas=linhas, desde=saldos["desde"])
+
+
+def consumo_do_invoice(r):
+    """Quadro "Pedidos de compra" da tela do invoice: de quais pedidos sai cada item.
+    Consumo ativo -> o consumo real; período de teste -> simulação contra o saldo atual (que não é consumido)."""
+    db = get_db()
+    if not db.execute("SELECT 1 FROM pedidos LIMIT 1").fetchone():
+        return None
+    saldos = calcular_saldos(db)
+    desde = saldos["desde"]
+    if r["historico"]:
+        return {"modo": "historico"}
+    if desde and r["criado_em"] < desde:
+        return {"modo": "anterior", "desde": desde}
+    if desde:
+        dados = saldos["por_invoice"].get(r["id"], {"consumos": [], "excedentes": []})
+        modo = "ativo"
+    else:
+        linhas = list(saldos["linhas"].values())
+        disponiveis = _para_alocar(linhas)
+        for x, l in zip(disponiveis, linhas):
+            x["quantidade"] = l["saldo"]
+        emb = embarques_para_consumo(db, None, invoice_id=r["id"]) if not r["cancelado_em"] else []
+        cons, exc = ped.alocar(disponiveis, emb)
+        dados = {"consumos": [{"item_id": c["item_id"], "linha": saldos["linhas"][c["linha_id"]], "quantidade": c["quantidade"]}
+                              for c in cons],
+                 "excedentes": []}
+        codigos = {(l["fornecedor_id"], l["codigo_norm"]) for l in linhas}
+        for x in exc:
+            dados["excedentes"].append({"item_id": x["item_id"], "codigo": x["codigo"], "quantidade": x["quantidade"],
+                                        "sem_pedido": (r["fornecedor_id"], x["codigo"]) not in codigos})
+        modo = "simulacao"
+    itens = {it["id"]: it for it in r["itens"]}
+    linhas_q = []
+    for c in dados["consumos"]:
+        it, l = itens.get(c["item_id"]), c["linha"]
+        if it is None:
+            continue
+        preco_dif = (it["valor_unit"] is not None and l["moeda"] == r["moeda"]
+                     and abs((it["valor_unit"] or 0) - l["preco_unit"]) > 0.00005)
+        linhas_q.append({"codigo": it["codigo"], "descricao": it["item"], "pedido_id": l["pedido_id"], "pedido": l["numero"],
+                         "entrega": l["data_entrega"], "quantidade": c["quantidade"], "preco_pedido": l["preco_unit"],
+                         "moeda_pedido": l["moeda"], "preco_invoice": it["valor_unit"], "preco_dif": preco_dif,
+                         "no_prazo": (r["data_prog_coleta"] <= l["data_entrega"]) if r["data_prog_coleta"] else None})
+    alertas = []
+    for x in dados["excedentes"]:
+        it = itens.get(x["item_id"])
+        nome = f"{x['codigo']}" + (f" ({it['item']})" if it and it["item"] else "")
+        if x["sem_pedido"]:
+            alertas.append(f"{nome}: {fmt_qtd(round(x['quantidade'], 4))} un. sem nenhum pedido deste fornecedor.")
+        else:
+            alertas.append(f"{nome}: {fmt_qtd(round(x['quantidade'], 4))} un. acima do saldo em aberto dos pedidos.")
+    sem_codigo = [it["item"] for it in r["itens"] if not (it["codigo"] or "").strip() and (it["quantidade"] or 0) > 0]
+    if sem_codigo:
+        alertas.append(f"{len(sem_codigo)} item(ns) sem código: não dá para ligar ao pedido.")
+    return {"modo": modo, "desde": desde, "linhas": linhas_q, "alertas": alertas}
+
+
+def alertas_pedidos_painel():
+    """Pedidos com entrega vencida e saldo em aberto (Painel)."""
+    db = get_db()
+    if not db.execute("SELECT 1 FROM pedidos WHERE cancelado_em IS NULL LIMIT 1").fetchone():
+        return []
+    saldos = calcular_saldos(db)
+    por_pedido = {}
+    for l in saldos["linhas"].values():
+        if l["situacao"] == "atrasado":
+            x = por_pedido.setdefault(l["pedido_id"], {"id": l["pedido_id"], "numero": l["numero"],
+                                                       "fornecedor": l["fornecedor"], "entrega": l["data_entrega"],
+                                                       "itens": 0, "saldo": 0.0})
+            x["itens"] += 1
+            x["saldo"] += l["saldo"]
+            x["entrega"] = min(x["entrega"], l["data_entrega"])
+    return sorted(por_pedido.values(), key=lambda x: x["entrega"])
 
 
 init_db()

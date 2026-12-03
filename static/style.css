@@ -988,3 +988,6 @@ tr.q-oculto td:last-child { text-decoration: none; }
 .q-traduzir { margin-top: 1rem; padding: .8rem; background: var(--alerta-claro); border-radius: var(--raio); }
 .q-traduzir label { display: flex; gap: .6rem; align-items: center; margin: .3rem 0; }
 .q-traduzir label input[name=texto_en] { max-width: 320px; }
+/* v5.02: pedidos de compra */
+.tabela-pedido .status-imp { white-space: nowrap; }
+.tabela-pedido td { vertical-align: middle; }

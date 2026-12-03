@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.01)
+# Controle de Invoices e Descontos (v5.02)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -240,6 +240,23 @@ de outro item ou de outra fatura é recusado. O Catálogo de defeitos da v4.91 f
 v5.01: novo campo obrigatório **Chave da DUIMP** (só números) na etapa **Desembaraço**, logo abaixo do anexo da DUIMP, na aba
 Importação e na tela do invoice. Quem preenche é a Importação; sem a chave o Desembaraço não é concluído (aparece em "Para
 concluir" e nas pendências). Invoices que já tinham concluído o desembaraço antes desta versão ficam dispensados.
+
+v5.02: novo menu **Importação → Pedidos de compra**. A Importação clica em **Novo pedido**, anexa o pedido em Excel (formato
+padrão, aba "P.O. NUMBER") e o sistema mostra uma **prévia** com número, data do pedido, termo de pagamento, data de entrega,
+incoterm e itens (código Quinelato, código do fornecedor, descrição, quantidade e preço unitário). Na prévia escolhem-se o
+fornecedor (já sugerido pelo cabeçalho da planilha, ex.: "Orthogent Reference") e a moeda, e o pedido só é gravado ao clicar em
+**Publicar pedido**; a planilha fica anexada ao pedido. O número do pedido não se repete: se ele já existir, a prévia avisa e
+mostra as informações do pedido que está no sistema. Cada pedido mostra o que foi embarcado e o **saldo a embarcar** por item,
+com o prazo (no prazo, vence em até 30 dias, atrasado, embarcado no prazo ou com atraso, conferido pela **coleta programada**
+do invoice); a tela **Saldo a embarcar** lista todos os itens em aberto por data de entrega (Excel e PDF) e o Painel mostra os
+pedidos atrasados. Os itens dos invoices consomem o saldo pelo mesmo fornecedor e código Quinelato, **sempre do pedido de entrega
+mais antiga para o mais novo** (ex.: embarque de 300 com pedidos de 200, 50 e 300 consome 200 + 50 + 50), só de pedidos com data
+igual ou anterior à do invoice; editar ou cancelar o invoice devolve o saldo. A tela do invoice ganhou o quadro "Pedidos de
+compra" (de quais pedidos sai cada item, preço diferente do pedido, quantidade acima do saldo ou item sem pedido). **Período de
+teste:** por enquanto nenhum invoice consome saldo (o quadro do invoice mostra só uma simulação). Quando o teste terminar, o
+Administrador usa **Ativar consumo de saldo** na tela Pedidos de compra: só invoices criados a partir desse momento consomem; os
+anteriores e a carga de histórico nunca consomem. A Importação pode cancelar um pedido (com motivo) e o Administrador pode excluir
+um pedido publicado por engano (libera o número).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
@@ -517,6 +534,8 @@ Os dados ficam em `instance\descontos.db`. **Copie a pasta `instance` periodicam
 ## Próximas versões (planejado)
 - Relatórios e indicadores (tempo por etapa, pontualidade ETD/ETA, ranking de qualidade, custo real × estimado).
 - Notificações de pendências.
+- Pedidos de compra: reprogramação da data de entrega (do pedido inteiro ou de um item), com histórico. A data de entrega
+  já é gravada por item para isso.
 
 ## Histórico
 A versão 3.0 recomeçou os registros do zero. Usuários e fornecedores foram mantidos; os dados da versão 2 (controle só de descontos) ficam preservados no banco com o prefixo `legacy_v2_`.

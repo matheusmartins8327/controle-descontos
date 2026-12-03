@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_pedidos.html" import situacao %}
+{% block titulo %}Prévia do pedido {{ d.numero }}{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedido_novo') }}">← Enviar outro arquivo</a></p>
+<h1>Prévia do pedido {{ d.numero or '(sem número)' }}</h1>
+<p class="sub">{{ arquivo }} · aba "{{ d.aba }}". Confira as informações lidas da planilha antes de publicar.</p>
+{% if ex %}
+<div class="flash erro"><strong>O pedido {{ ex.numero }} já está cadastrado</strong> e não pode ser cadastrado de novo.
+  Abaixo, as informações do pedido que já está no sistema.</div>
+<section class="bloco">
+  <h2>Pedido {{ ex.numero }} no sistema <a class="btn pequeno" href="{{ url_for('pedido_detalhe', id=ex.id) }}">Abrir pedido</a></h2>
+  <dl class="dl-colunas">
+    <dt>Fornecedor</dt><dd>{{ ex.fornecedor }}</dd>
+    <dt>Data do pedido</dt><dd>{{ ex.data_pedido|data }}</dd>
+    <dt>Termo de pagamento</dt><dd>{{ ex.termo_pagamento or '—' }}</dd>
+    <dt>Data de entrega</dt><dd>{{ ex.data_entrega|data }}</dd>
+    <dt>Situação</dt><dd>{{ situacao(ex.situacao, ex.situacao_texto) }}</dd>
+    <dt>Itens · valor</dt><dd>{{ ex.linhas|length }} · {{ ex.valor|moeda(ex.moeda) }}</dd>
+    <dt>Saldo a embarcar</dt><dd>{{ ex.saldo|qtd if ex.saldo is not none else '—' }} un. · {{ ex.saldo_valor|moeda(ex.moeda) }}</dd>
+    <dt>Cadastrado por</dt><dd>{{ ex.criado_por_nome or '—' }} em {{ ex.criado_em|data }}</dd>
+  </dl>
+  <div class="rolagem"><table>
+    <thead><tr><th>Código Quinelato</th><th>Código do fornecedor</th><th>Descrição</th><th class="num">Quantidade</th>
+      <th class="num">Preço unitário</th><th class="num">Embarcado</th><th class="num">Saldo</th></tr></thead>
+    <tbody>{% for l in ex.linhas %}<tr><td>{{ l.codigo }}</td><td>{{ l.codigo_fornecedor or '—' }}</td><td>{{ l.descricao or '—' }}</td>
+      <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(ex.moeda) }}</td>
+      <td class="num">{{ l.embarcado|qtd }}</td><td class="num">{{ l.saldo|qtd }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% for e in erros %}<div class="flash erro">{{ e }}</div>{% endfor %}
+{% for a in avisos %}<div class="duimp-aviso">{{ a }}</div>{% endfor %}
+<form method="post" class="bloco">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2>Dados do pedido</h2>
+  <dl class="dl-colunas">
+    <dt>Número do pedido</dt><dd><strong>{{ d.numero or '—' }}</strong></dd>
+    <dt>Data do pedido</dt><dd>{{ d.data_pedido|data }}</dd>
+    <dt>Termo de pagamento</dt><dd>{{ d.termo_pagamento or '—' }}</dd>
+    <dt>Data de entrega</dt><dd>{{ d.data_entrega|data }}</dd>
+    <dt>Incoterm</dt><dd>{{ d.incoterm or '—' }}</dd>
+    <dt>Itens</dt><dd>{{ d.itens|length }} · {{ qtd|qtd }} un.</dd>
+  </dl>
+  {% if not ex %}
+  <div class="grade">
+    <label>Fornecedor *{% if d.fornecedor_planilha %} <small>(na planilha: "{{ d.fornecedor_planilha }}")</small>{% endif %}
+      <select name="fornecedor_id" required><option value="">Escolha…</option>
+        {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if f.id == sugerido }}>{{ f.nome }}</option>{% endfor %}
+      </select></label>
+    <label>Moeda *<select name="moeda" required>{% for k, v in MOEDAS.items() %}<option value="{{ k }}" {{ 'selected' if k == moeda_sug }}>{{ k }} ({{ v }})</option>{% endfor %}</select></label>
+  </div>
+  {% endif %}
+  <h2>Itens</h2>
+  <div class="rolagem"><table>
+    <thead><tr><th>#</th><th>Código Quinelato</th><th>Código do fornecedor</th><th>Descrição</th><th class="num">Quantidade</th>
+      <th class="num">Preço unitário</th><th class="num">Total</th></tr></thead>
+    <tbody>{% for it in d.itens %}<tr><td>{{ loop.index }}</td><td>{{ it.codigo }}</td><td>{{ it.codigo_fornecedor or '—' }}</td>
+      <td>{{ it.descricao or '—' }}</td><td class="num">{{ it.quantidade|qtd if it.quantidade is not none else '—' }}</td>
+      <td class="num">{{ it.preco|num(2) if it.preco is not none else '—' }}</td>
+      <td class="num">{{ (it.quantidade * it.preco)|num(2) if it.quantidade is not none and it.preco is not none else '—' }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th colspan="4">Total</th><th class="num">{{ qtd|qtd }}</th><th></th><th class="num">{{ total|num(2) }}</th></tr></tfoot>
+  </table></div>
+  <div class="linha-form">
+    {% if not ex and not erros %}<button class="btn primario">Publicar pedido</button>{% endif %}
+    <a class="btn link" href="{{ url_for('pedidos') }}">{{ 'Voltar' if ex or erros else 'Cancelar' }}</a>
+  </div>
+</form>
+{% endblock %}

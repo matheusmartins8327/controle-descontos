@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_pedidos.html" import situacao, aviso_consumo %}
+{% block titulo %}Pedido {{ p.numero }}{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedidos') }}">← Pedidos de compra</a></p>
+<h1>Pedido {{ p.numero }} <small>· {{ p.fornecedor }}</small> {{ situacao(p.situacao, p.situacao_texto) }}</h1>
+{{ aviso_consumo(desde, admin) }}
+{% if p.cancelado_em %}<div class="flash erro">Cancelado em {{ p.cancelado_em|data }} por {{ p.cancelado_por_nome or '—' }}: {{ p.motivo_cancelamento }}</div>{% endif %}
+<section class="fluxo cards-imp">
+  <div class="fluxo-etapa"><span class="n">{{ p.valor|moeda(p.moeda) }}</span><span class="rot">Valor do pedido</span><small>{{ p.linhas|length }} item(ns) · {{ p.qtd|qtd }} un.</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ p.embarcado|qtd }}</span><span class="rot">Unidades embarcadas</span><small>{{ (p.pct|num(0) ~ '% do pedido') if p.pct is not none else '' }}</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ p.saldo|qtd if p.saldo is not none else '—' }}</span><span class="rot">Saldo a embarcar (un.)</span></div>
+  <div class="fluxo-etapa"><span class="n">{{ p.saldo_valor|moeda(p.moeda) }}</span><span class="rot">Valor do saldo</span></div>
+  <div class="fluxo-etapa {{ 'alerta-card' if p.situacao == 'atrasado' }}"><span class="n">{{ p.data_entrega|data }}</span><span class="rot">Data de entrega</span></div>
+</section>
+<section class="bloco">
+  <h2>Dados do pedido</h2>
+  <dl class="dl-colunas">
+    <dt>Número do pedido</dt><dd>{{ p.numero }}</dd>
+    <dt>Fornecedor</dt><dd>{{ p.fornecedor }}</dd>
+    <dt>Moeda</dt><dd>{{ p.moeda }}</dd>
+    <dt>Data do pedido</dt><dd>{{ p.data_pedido|data }}</dd>
+    <dt>Termo de pagamento</dt><dd>{{ p.termo_pagamento or '—' }}</dd>
+    <dt>Incoterm</dt><dd>{{ p.incoterm or '—' }}</dd>
+    <dt>Data de entrega</dt><dd>{{ p.data_entrega|data }}</dd>
+    <dt>Cadastrado por</dt><dd>{{ p.criado_por_nome or '—' }} em {{ p.criado_em|data }}</dd>
+    <dt>Planilha do pedido</dt><dd>{% for a in p.arquivos %}<a href="{{ url_for('arquivo_ver', aid=a.id) }}" target="_blank">{{ a.nome }}</a>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</dd>
+  </dl>
+</section>
+<section class="bloco">
+  <h2>Itens e saldo</h2>
+  <div class="rolagem">
+  <table class="tabela-filtro tabela-pedido" data-rotulo="itens">
+    <thead><tr><th data-filtro="texto">Código Quinelato</th><th data-filtro="texto">Código do fornecedor</th><th data-filtro="texto">Descrição</th>
+      <th class="num" data-filtro="nenhum">Quantidade</th><th class="num" data-filtro="nenhum">Preço unitário</th>
+      <th class="num" data-filtro="nenhum">Embarcado</th><th class="num" data-filtro="nenhum">Saldo</th>
+      <th data-filtro="lista">Situação</th><th data-filtro="nenhum">Invoices</th></tr></thead>
+    <tbody>
+    {% for l in p.linhas %}
+      <tr><td>{{ l.codigo }}</td><td>{{ l.codigo_fornecedor or '—' }}</td><td>{{ l.descricao or '—' }}</td>
+        <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(p.moeda) }}</td>
+        <td class="num">{{ l.embarcado|qtd }}</td><td class="num"><strong>{{ l.saldo|qtd }}</strong></td>
+        <td data-filtro="{{ l.situacao_texto }}">{{ situacao(l.situacao, l.situacao_texto) }}{% if l.data_entrega != p.data_entrega %}<br><small>entrega {{ l.data_entrega|data }}</small>{% endif %}</td>
+        <td><small>{% for c in l.consumos %}<a href="{{ url_for('invoice_detalhe', id=c.invoice_id) }}">{{ c.invoice }}</a> ({{ c.quantidade|qtd }} un.{% if c.data_coleta %}, coleta {{ c.data_coleta|data }}{% else %}, sem coleta programada{% endif %}){% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</small></td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="3">Total</th><th class="num">{{ p.qtd|qtd }}</th><th></th>
+      <th class="num">{{ p.embarcado|qtd }}</th><th class="num">{{ p.saldo|qtd if p.saldo is not none else '—' }}</th><th colspan="2"></th></tr></tfoot>
+  </table>
+  </div>
+</section>
+<section class="bloco">
+  <h2>Histórico</h2>
+  <ul class="historico">
+    {% for e in eventos %}
+    <li><time>{{ e.criado_em|data }}</time> <strong>{{ e.acao }}</strong> · {{ e.usuario or '—' }}
+      {% if e.observacao %}<div class="obs">{{ e.observacao }}</div>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% if pode_editar and not p.cancelado_em %}
+<section class="bloco">
+  <h2>Cancelar pedido</h2>
+  <form method="post" action="{{ url_for('pedido_cancelar', id=p.id) }}" class="linha-form" onsubmit="return confirm('Cancelar o pedido {{ p.numero }}? O saldo dele deixa de ser consumido pelos invoices.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="cresce">Motivo *<input name="motivo" required></label>
+    <button class="btn">Cancelar pedido</button>
+  </form>
+</section>
+{% endif %}
+{% if admin %}
+<section class="bloco admin">
+  <h2>Ações do administrador</h2>
+  <form method="post" action="{{ url_for('pedido_excluir', id=p.id) }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="flag-etapa"><input type="checkbox" name="confirmar" value="1" required> Excluir este pedido (publicado por engano): apaga o pedido e a planilha e libera o número para cadastrar de novo</label>
+    <button class="btn">Excluir pedido</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

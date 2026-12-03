@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_pedidos.html" import situacao, aviso_consumo %}
+{% block titulo %}Pedidos de compra{% endblock %}
+{% block conteudo %}
+<h1>Pedidos de compra
+  {% if pode_editar %}<a class="btn pequeno primario" href="{{ url_for('pedido_novo') }}">Novo pedido</a>{% endif %}
+  <a class="btn pequeno" href="{{ url_for('pedidos_saldo') }}">Saldo a embarcar</a></h1>
+<p class="sub">Cada pedido é controlado pelo número (não se repete). O saldo a embarcar de cada item é consumido pelos
+  invoices do mesmo fornecedor e mesmo código Quinelato, do pedido de entrega mais antiga para o mais novo. O prazo é
+  conferido pela coleta programada do invoice.</p>
+{{ aviso_consumo(desde, admin) }}
+{% if admin %}
+<form method="post" action="{{ url_for('pedidos_consumo') }}" class="linha-form" style="margin:-.4rem 0 1rem"
+      onsubmit="return confirm({{ ('Desativar o consumo de saldo? Os pedidos voltam a mostrar o saldo cheio (período de teste).' if desde else 'Ativar o consumo de saldo agora? Só os invoices criados a partir deste momento vão consumir o saldo dos pedidos.')|tojson }})">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="acao" value="{{ 'desativar' if desde else 'ativar' }}">
+  <button class="btn pequeno {{ '' if desde else 'primario' }}">{{ 'Desativar consumo (voltar ao teste)' if desde else 'Ativar consumo de saldo' }}</button>
+</form>
+{% endif %}
+<section class="fluxo cards-imp">
+  <div class="fluxo-etapa"><span class="n">{{ cont.abertos }}</span><span class="rot">Pedidos com saldo a embarcar</span></div>
+  <div class="fluxo-etapa {{ 'alerta-card' if cont.atrasados }}"><span class="n">{{ cont.atrasados }}</span><span class="rot">Pedidos atrasados</span><small>entrega vencida com saldo</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ cont.vencendo }}</span><span class="rot">Vencem em até 30 dias</span></div>
+  <div class="fluxo-etapa"><span class="n" style="font-size:1.05rem">{% for m, v in saldo_moeda|dictsort %}{{ v|moeda(m) }}<br>{% else %}—{% endfor %}</span><span class="rot">Valor do saldo a embarcar</span><small>por moeda</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ lista|length }}</span><span class="rot">Pedidos cadastrados</span></div>
+</section>
+<section class="bloco">
+  {% if lista %}
+  <div class="rolagem">
+  <table class="tabela-filtro tabela-pedido" data-rotulo="pedidos">
+    <thead><tr><th data-filtro="texto">Pedido</th><th data-filtro="lista">Fornecedor</th><th data-filtro="nenhum">Data do pedido</th>
+      <th data-filtro="nenhum">Entrega</th><th data-filtro="lista">Termo de pagamento</th><th class="num" data-filtro="nenhum">Itens</th>
+      <th class="num" data-filtro="nenhum">Valor</th><th class="num" data-filtro="nenhum">Embarcado</th>
+      <th class="num" data-filtro="nenhum">Saldo (qtd.)</th><th data-filtro="lista">Situação</th></tr></thead>
+    <tbody>
+    {% for p in lista %}
+      <tr>
+        <td><a href="{{ url_for('pedido_detalhe', id=p.id) }}"><strong>{{ p.numero }}</strong></a></td>
+        <td>{{ p.fornecedor }}</td><td>{{ p.data_pedido|data }}</td><td>{{ p.data_entrega|data }}</td>
+        <td>{{ p.termo_pagamento or '—' }}</td><td class="num">{{ p.itens }}</td><td class="num">{{ p.valor|moeda(p.moeda) }}</td>
+        <td class="num">{{ (p.pct|num(0) ~ '%') if p.pct is not none else '—' }}</td>
+        <td class="num">{{ p.saldo|qtd if p.saldo is not none else '—' }}</td>
+        <td data-filtro="{{ p.situacao_texto }}">{{ situacao(p.situacao, p.situacao_texto) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p>Nenhum pedido cadastrado ainda.{% if pode_editar %} Use "Novo pedido" e anexe o pedido em Excel.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

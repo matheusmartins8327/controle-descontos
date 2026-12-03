@@ -1,0 +1,15 @@
+{# v5.02: peças comuns das telas de pedidos de compra #}
+{% set COR_SIT = {'atendido': 'st-verde', 'atendido-atraso': 'st-amarelo', 'atrasado': 'st-vermelho', 'vence': 'st-amarelo',
+                  'prazo': 'st-azul', 'aberto': 'st-azul', 'parcial': 'st-azul', 'cancelado': 'st-neutro'} %}
+{% macro situacao(chave, texto) -%}<span class="status-imp {{ COR_SIT.get(chave, 'st-neutro') }}">{{ texto }}</span>{%- endmacro %}
+{% macro aviso_consumo(desde, admin) -%}
+{% if desde %}
+<div class="flash ok">Consumo de saldo <strong>ativo</strong> desde {{ desde|data }}: os invoices criados a partir dessa data
+  consomem o saldo dos pedidos, sempre do pedido de entrega mais antiga para o mais novo. Invoices anteriores e da carga de
+  histórico não consomem.</div>
+{% else %}
+<div class="flash aviso-box"><strong>Período de teste:</strong> nenhum invoice consome saldo dos pedidos ainda. Na tela do
+  invoice aparece só uma simulação de quais pedidos seriam usados.{% if admin %} Quando o teste terminar, use
+  "Ativar consumo de saldo" (só os invoices criados depois da ativação consomem).{% endif %}</div>
+{% endif %}
+{%- endmacro %}

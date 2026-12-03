@@ -23,6 +23,18 @@
   {% endfor %}
 </section>
 
+{% if alertas_pedidos %}
+<details class="bloco alertas-imp" {{ 'open' if alertas_pedidos|length <= 8 }}>
+  <summary><strong>Pedidos de compra atrasados</strong> <span class="cont">{{ alertas_pedidos|length }}</span>
+    <small>· data de entrega vencida e ainda com saldo a embarcar</small></summary>
+  <div class="rolagem"><table class="tabela-rel">
+    <thead><tr><th>Pedido</th><th>Entrega</th><th class="num">Itens com saldo</th><th class="num">Saldo (un.)</th></tr></thead>
+    <tbody>{% for x in alertas_pedidos %}<tr><td><a href="{{ url_for('pedido_detalhe', id=x.id) }}">{{ x.fornecedor }} · {{ x.numero }}</a></td>
+      <td>{{ x.entrega|data }}</td><td class="num">{{ x.itens }}</td><td class="num">{{ x.saldo|qtd }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
 {% if alertas_imp %}
 <details class="bloco alertas-imp" {{ 'open' if alertas_imp|length <= 8 }}>
   <summary><strong>Alertas da importação</strong> <span class="cont">{{ alertas_imp|length }}</span>

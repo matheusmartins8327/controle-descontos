@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Novo pedido{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedidos') }}">← Pedidos de compra</a></p>
+<h1>Novo pedido de compra</h1>
+<p class="sub">Anexe o pedido em Excel no formato padrão (aba com "Purchase order", "Date", "TERMS OF PAYMENT",
+  "DELIVERY DATE" e a tabela "Quinelato Reference"). O sistema lê a planilha e mostra uma prévia: nada é gravado antes de
+  você conferir e clicar em "Publicar pedido".</p>
+<form method="post" enctype="multipart/form-data" class="bloco">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="linha-form">
+    <label class="cresce">Pedido em Excel (.xlsx)<input type="file" name="arquivo" accept=".xlsx,.xlsm" required></label>
+    <button class="btn primario">Ler pedido</button>
+  </div>
+</form>
+{% endblock %}
