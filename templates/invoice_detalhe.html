@@ -74,6 +74,7 @@
     <dt>Cadastro concluído (etapa 1)</dt><dd>{{ r.cadastro_concluido_em|data if r.cadastro_concluido_em else 'Ainda não' }}
       <small class="bloco-linha">Base do vencimento da parcela antecipada (+ {{ PRAZO_ANTECIPADO_DIAS }} dias úteis)</small></dd>
     <dt>Condição de pagamento</dt><dd>{{ condicao_texto(r) }}</dd>
+    {% if r.data_pedido or (r.condicao|selectattr('tipo', 'equalto', 'PEDIDO')|list) %}<dt>Data do pedido</dt><dd>{{ r.data_pedido|data if r.data_pedido else '—' }}</dd>{% endif %}
     <dt>Agente de carga</dt><dd>{{ r.agente_carga or '—' }}</dd>
     <dt>Despachante</dt><dd>{{ r.despachante or '—' }}</dd>
     <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }}</dd>

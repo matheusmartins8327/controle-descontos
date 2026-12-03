@@ -27,7 +27,7 @@
   {% if pode_editar %}
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="condicao">
-    <table class="condicao"><thead><tr><th class="num">Percentual</th><th>Tipo</th><th class="num">Dias após a HAWB</th><th></th></tr></thead>
+    <table class="condicao"><thead><tr><th class="num">Percentual</th><th>Tipo</th><th class="num">Dias</th><th></th></tr></thead>
       <tbody id="parcelas-forn">
       {% for c in (condicao or [{'percentual': None, 'tipo': 'PRAZO', 'dias': None}]) %}
         <tr><td><input name="cond_pct" class="num" inputmode="decimal" value="{{ c.percentual|qtd if c.percentual is not none else '' }}"> %</td>
@@ -77,7 +77,7 @@
   const corpo = document.getElementById('parcelas-forn');
   if (corpo) {
     const ajustar = () => corpo.querySelectorAll('tr').forEach(tr => {
-      const prazo = tr.querySelector('[name=cond_tipo]').value === 'PRAZO', d = tr.querySelector('[name=cond_dias]');
+      const prazo = ['PRAZO', 'PEDIDO'].includes(tr.querySelector('[name=cond_tipo]').value), d = tr.querySelector('[name=cond_dias]');
       d.readOnly = !prazo; d.classList.toggle('inativo', !prazo); if (!prazo) d.value = '';
     });
     corpo.addEventListener('change', ajustar);

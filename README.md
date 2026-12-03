@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.05)
+# Controle de Invoices e Descontos (v5.06)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -272,6 +272,11 @@ v5.05: a **Data de liberação da coleta** e a **Data programada de coleta** sa�
 etapa **Coleta**, que agora fica nesta ordem: Data de liberação da coleta (obrigatória), Data programada de coleta, Data real
 de coleta e Data da HAWB. O cadastro inicial não pede mais essas datas. Invoices que já tinham concluído a coleta e os da carga de histórico
 ficam dispensados da data de liberação. O preenchimento por grupo de consolidação também inclui as quatro datas da Coleta.
+
+v5.06: nova condição de pagamento **"Após o pedido"**: a parcela vence na **data do pedido + X dias**. No cadastro do invoice
+há o campo **Data do pedido**, obrigatório quando houver parcela desse tipo (sem ele o cadastro não é concluído). Pode ser
+combinada com as outras (ex.: 30% antecipado + 70% 45 dias após o pedido) e também usada na condição padrão do fornecedor e na carga
+de histórico. Como a antecipada, a parcela após o pedido não depende da liberação da Engenharia de Processos (só as após a HAWB dependem).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

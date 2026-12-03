@@ -65,9 +65,11 @@
 
   <h2>Condição de pagamento</h2>
   <p class="sub">Uma ou mais parcelas que somam 100%. Exemplo: 25% antecipado + 75% 60 dias após a HAWB.
-    Antecipado vence na data de conclusão do cadastro (etapa 1) + {{ PRAZO_ANTECIPADO_DIAS }} dias úteis; a prazo vence na data da HAWB (registrada na etapa Coleta) + os dias.</p>
+    Antecipado vence na data de conclusão do cadastro (etapa 1) + {{ PRAZO_ANTECIPADO_DIAS }} dias úteis; após a HAWB vence na data da HAWB (registrada na etapa Coleta) + os dias;
+    após o pedido vence na <strong>data do pedido</strong> + os dias.</p>
+  <div class="grade"><label>Data do pedido <small>(obrigatória se houver parcela após o pedido)</small><input type="date" name="data_pedido" value="{{ d.data_pedido or '' }}"></label></div>
   <table class="condicao">
-    <thead><tr><th class="num">Percentual *</th><th>Tipo *</th><th class="num">Dias após a HAWB</th><th></th></tr></thead>
+    <thead><tr><th class="num">Percentual *</th><th>Tipo *</th><th class="num">Dias</th><th></th></tr></thead>
     <tbody id="parcelas">
       {% for c in (d.condicao or [{'percentual': 100, 'tipo': 'PRAZO'}]) %}
       <tr>
@@ -158,7 +160,7 @@
     let soma = 0;
     parcelas.querySelectorAll('tr').forEach(tr => {
       soma += num(tr.querySelector('[name=cond_pct]').value) || 0;
-      const prazo = tr.querySelector('[name=cond_tipo]').value === 'PRAZO', dias = tr.querySelector('[name=cond_dias]');
+      const prazo = ['PRAZO', 'PEDIDO'].includes(tr.querySelector('[name=cond_tipo]').value), dias = tr.querySelector('[name=cond_dias]');
       // readonly (e não disabled): campos desabilitados não são enviados e desalinhavam as parcelas
       dias.readOnly = !prazo; dias.classList.toggle('inativo', !prazo); if (!prazo) dias.value = '';
     });
@@ -183,6 +185,11 @@
       if (tipo === 'PRAZO') {
         if (!/^\d+$/.test(diasTxt)) { erros.push(`Parcela ${i + 1}: informe os dias após a HAWB.`); return; }
         linhas.push(`${pct.toLocaleString('pt-BR')}% ${diasTxt} dias após a HAWB`);
+      } else if (tipo === 'PEDIDO') {
+        if (!/^\d+$/.test(diasTxt)) { erros.push(`Parcela ${i + 1}: informe os dias após o pedido.`); return; }
+        const dp = document.querySelector('[name=data_pedido]').value;
+        if (!dp) erros.push(`Parcela ${i + 1}: informe a data do pedido (campo acima da condição).`);
+        linhas.push(`${pct.toLocaleString('pt-BR')}% ${diasTxt} dias após o pedido` + (dp ? ` (vence em ${dp.split('-').reverse().join('/')} + ${diasTxt} dias)` : ''));
       } else {
         linhas.push(`${pct.toLocaleString('pt-BR')}% antecipado (conclusão do cadastro + {{ PRAZO_ANTECIPADO_DIAS }} dias úteis)`);
       }

@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.05"
+VERSAO = "5.06"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -75,7 +75,8 @@ PERFIS_ANTIGOS = {"qualidade": "consulta", "compras": "importacao", "recebimento
 
 MOEDAS = {"USD": "US$", "EUR": "€", "CHF": "CHF", "BRL": "R$"}
 # Condição de pagamento: uma ou mais parcelas (ex.: 25% antecipado + 75% 60 dias após a HAWB)
-CONDICOES = {"ANTECIPADO": "Antecipado", "PRAZO": "Após a HAWB"}
+CONDICOES = {"ANTECIPADO": "Antecipado", "PRAZO": "Após a HAWB", "PEDIDO": "Após o pedido"}
+COM_DIAS = ("PRAZO", "PEDIDO")      # v5.06: tipos de parcela que contam dias (HAWB + dias; data do pedido + dias)
 PRAZO_ANTECIPADO_DIAS = 5          # pagamento antecipado: conclusão do cadastro (etapa 1) + 5 dias úteis
 NACIONALIZACAO_PLANEJADA = (-1, 3)  # impostos de nacionalização: ETA planejado -1 a +3 dias úteis
 NACIONALIZACAO_REAL = (0, 2)        # com o ETA real: ETA real a +2 dias úteis
@@ -700,7 +701,7 @@ def init_db():
         for col, tipo in (("numero_nf", "TEXT"), ("pagamento_liberado_em", "TEXT"), ("pagamento_liberado_por", "INTEGER"),
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
-                          ("liberacao_coleta_dispensada", "INTEGER"),
+                          ("liberacao_coleta_dispensada", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
@@ -820,10 +821,10 @@ def init_db():
         # versão 3.2: condição de pagamento em parcelas (invoices antigos viram uma parcela de 100%)
         db.execute("INSERT INTO condicao_parcelas (invoice_id, ordem, percentual, tipo, dias)"
                    " SELECT id, 1, 100, condicao_tipo, condicao_dias FROM invoices i"
-                   " WHERE condicao_tipo IN ('ANTECIPADO', 'PRAZO')"
+                   " WHERE condicao_tipo IN ('ANTECIPADO', 'PRAZO', 'PEDIDO')"
                    " AND NOT EXISTS (SELECT 1 FROM condicao_parcelas c WHERE c.invoice_id = i.id)")
         # cadastros salvos sem condição de pagamento não recebem parcela automática
-        db.execute("DELETE FROM condicao_parcelas WHERE tipo NOT IN ('ANTECIPADO', 'PRAZO')")
+        db.execute("DELETE FROM condicao_parcelas WHERE tipo NOT IN ('ANTECIPADO', 'PRAZO', 'PEDIDO')")
         # DUIMP e boleto do ICMS circulam por e-mail, fora do sistema: não são guardados
         db.execute("DELETE FROM anexos WHERE tipo IN ('DUIMP', 'BOLETO_ICMS')")
         for antigo, novo in PERFIS_ANTIGOS.items():
@@ -997,7 +998,8 @@ def texto_parcela(c, sozinha=False):
     pct = "" if sozinha else f"{fmt_qtd(c['percentual'])}% "
     if c["tipo"] == "ANTECIPADO":
         return f"{pct}antecipado".strip().capitalize() if sozinha else f"{pct}antecipado"
-    return f"{pct}{c['dias'] if c['dias'] is not None else '?'} dias após a HAWB"
+    base = "o pedido" if c["tipo"] == "PEDIDO" else "a HAWB"
+    return f"{pct}{c['dias'] if c['dias'] is not None else '?'} dias após {base}"
 
 
 def condicao_texto(r):
@@ -1022,6 +1024,8 @@ def vencimento_parcela(inv, c):
     if c["tipo"] == "ANTECIPADO":
         base = inv["cadastro_concluido_em"]
         return somar_dias_uteis(base[:10], PRAZO_ANTECIPADO_DIAS) if base else None
+    if c["tipo"] == "PEDIDO":  # v5.06: data do pedido + dias
+        return somar_dias(inv["data_pedido"], c["dias"]) if inv["data_pedido"] and c["dias"] is not None else None
     return somar_dias(inv["data_hawb"], c["dias"]) if inv["data_hawb"] else None
 
 
@@ -1036,9 +1040,9 @@ def calcular_parcelas(r):
                          "valor": round(V * c["percentual"] / 100, 2), "vencimento": vencimento_parcela(r, c)})
     if parcelas:  # ajuste de centavos na última parcela
         parcelas[-1]["valor"] = round(V - sum(p["valor"] for p in parcelas[:-1]), 2)
-    # ordem dos pagamentos: primeiro as parcelas antecipadas, depois as após a HAWB por vencimento
+    # ordem dos pagamentos: primeiro as antecipadas e as após o pedido (v5.06), depois as após a HAWB por vencimento
     # (as após a HAWB dependem da liberação da Engenharia; o valor segurado sai delas, as últimas)
-    ordem = sorted(range(len(parcelas)), key=lambda i: (parcelas[i]["tipo"] != "ANTECIPADO",
+    ordem = sorted(range(len(parcelas)), key=lambda i: (parcelas[i]["tipo"] == "PRAZO",
                                                         parcelas[i]["vencimento"] is None,
                                                         parcelas[i]["vencimento"] or "", i))
     for p in parcelas:
@@ -1905,6 +1909,7 @@ def ler_form_invoice():
         "agente_carga": f.get("agente_carga", "").strip(),
         "despachante": f.get("despachante", "").strip(),
         "grupo_consolidacao": f.get("grupo_consolidacao", "").strip(),
+        "data_pedido": data_valida(f.get("data_pedido")),  # v5.06: base da parcela "após o pedido"
         "obs": f.get("obs", "").strip(),
     }
     erros = []
@@ -1934,7 +1939,7 @@ def ler_form_invoice():
         if percentual <= 0 or percentual > 100:
             erros.append("Condição de pagamento: cada percentual deve estar entre 0 e 100.")
         condicao.append({"percentual": percentual, "tipo": tipo if tipo in CONDICOES else "PRAZO",
-                         "dias": int(dias) if tipo == "PRAZO" and dias.strip().isdigit() else None})
+                         "dias": int(dias) if tipo in COM_DIAS and dias.strip().isdigit() else None})
     dados["condicao"] = condicao
     unica = condicao[0] if len(condicao) == 1 else None
     dados["condicao_tipo"] = (unica["tipo"] if unica else "MISTA") if condicao else ""
@@ -1962,6 +1967,10 @@ def criacao_faltando(r):
             falta.append("Condição de pagamento somando 100%")
         if any(c["tipo"] == "PRAZO" and c["dias"] is None for c in condicao):
             falta.append("Dias após a HAWB da condição")
+        if any(c["tipo"] == "PEDIDO" and c["dias"] is None for c in condicao):
+            falta.append("Dias após o pedido da condição")
+        if any(c["tipo"] == "PEDIDO" for c in condicao) and not r.get("data_pedido"):
+            falta.append("Data do pedido (condição após o pedido)")
     itens = r.get("itens") or []
     if not itens:
         falta.append("Itens")
@@ -2357,12 +2366,12 @@ def invoice_novo():
         if not erros:
             cur = db.execute(
                 "INSERT INTO invoices (fornecedor_id, numero, moeda, data_assinatura, condicao_tipo, condicao_dias,"
-                " agente_carga, despachante, grupo_consolidacao, obs, criado_por, criado_em, numero_provisorio)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " agente_carga, despachante, grupo_consolidacao, obs, criado_por, criado_em, numero_provisorio, data_pedido)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
                  dados["grupo_consolidacao"], dados["obs"], g.usuario["id"], agora(),
-                 1 if provisorio else 0))
+                 1 if provisorio else 0, dados["data_pedido"]))
             iid = cur.lastrowid
             salvar_itens(iid, itens)
             salvar_condicao(iid, dados["condicao"])
@@ -2423,16 +2432,18 @@ def invoice_editar(id):
             if round(total_itens, 2) != r["itens_total"]:
                 mudancas.append(f"valor total {fmt_moeda(r['itens_total'], r['moeda'])} → "
                                 f"{fmt_moeda(total_itens, r['moeda'])}")
+            if (dados["data_pedido"] or None) != (r["data_pedido"] or None):
+                mudancas.append(f"data do pedido: {fmt_data(r['data_pedido'])} → {fmt_data(dados['data_pedido'])}")
             novo_texto = condicao_texto({"condicao": dados["condicao"]})
             if novo_texto != condicao_texto(r):
                 mudancas.append(f"condição: {condicao_texto(r)} → {novo_texto}")
             db.execute(
                 "UPDATE invoices SET fornecedor_id=?, numero=?, moeda=?, data_assinatura=?, condicao_tipo=?,"
                 " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, obs=?,"
-                " numero_provisorio=? WHERE id=?",
+                " numero_provisorio=?, data_pedido=? WHERE id=?",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["obs"], 1 if provisorio else 0, id))
+                 dados["grupo_consolidacao"], dados["obs"], 1 if provisorio else 0, dados["data_pedido"], id))
             if r["numero_provisorio"] and not provisorio:
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)
@@ -5246,10 +5257,10 @@ def fornecedor_config(fid):
                     continue
                 if tipo not in CONDICOES or p <= 0 or p > 100:
                     erros.append("Percentual ou tipo inválido.")
-                elif tipo == "PRAZO" and not dias.strip().isdigit():
-                    erros.append(f"Informe os dias após a HAWB da parcela de {fmt_qtd(p)}%.")
+                elif tipo in COM_DIAS and not dias.strip().isdigit():
+                    erros.append(f"Informe os dias após {'o pedido' if tipo == 'PEDIDO' else 'a HAWB'} da parcela de {fmt_qtd(p)}%.")
                 else:
-                    cond.append((p, tipo, int(dias) if tipo == "PRAZO" else None))
+                    cond.append((p, tipo, int(dias) if tipo in COM_DIAS else None))
             if cond and abs(sum(c[0] for c in cond) - 100) > 0.01:
                 erros.append("A condição precisa somar 100%.")
             if erros:
@@ -7487,6 +7498,8 @@ def descrever_parcela(r, p):
     if p["tipo"] == "ANTECIPADO":
         regra = (f"cadastro concluído em {fmt_data((r['cadastro_concluido_em'] or '')[:10])} + {PRAZO_ANTECIPADO_DIAS} dias úteis"
                  if r["cadastro_concluido_em"] else "aguardando a conclusão do cadastro")
+    elif p["tipo"] == "PEDIDO":
+        regra = f"pedido {fmt_data(r['data_pedido'])} + {p['dias']} dias"
     else:
         regra = f"HAWB {fmt_data(r['data_hawb'])} + {p['dias']} dias"
     return f"Parcela {p['texto']} ({regra})"
@@ -8277,10 +8290,11 @@ def ler_carga_historico(f):
         if tipo not in CONDICOES or p <= 0 or p > 100:
             erros.append("Condição de pagamento: percentual ou tipo inválido.")
             continue
-        if tipo == "PRAZO" and not dias.strip().isdigit():
-            erros.append(f"Condição de pagamento: informe os dias após a HAWB da parcela de {fmt_qtd(p)}%.")
+        if tipo in COM_DIAS and not dias.strip().isdigit():
+            erros.append(f"Condição de pagamento: informe os dias após {'o pedido' if tipo == 'PEDIDO' else 'a HAWB'}"
+                         f" da parcela de {fmt_qtd(p)}%.")
             continue
-        cond.append({"percentual": p, "tipo": tipo, "dias": int(dias) if tipo == "PRAZO" else None})
+        cond.append({"percentual": p, "tipo": tipo, "dias": int(dias) if tipo in COM_DIAS else None})
     if not cond:
         erros.append("Informe a condição de pagamento.")
     elif abs(sum(c["percentual"] for c in cond) - 100) > 0.01:
