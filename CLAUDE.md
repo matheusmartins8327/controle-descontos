@@ -21,7 +21,7 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - `duimp.py`: leitura do extrato da DUIMP (PDF).
 - `qualidade.py`: relatórios de qualidade por item (v4.91/4.92): contagem por termo da falha do MEGA (inglês do glossário),
   leitura dos PDFs de medição "RCQ 43" (`ler_rcq`, `agregar_medicoes`), redução das fotos e PDF em inglês. Rotas `qualidade*` no app.py (perfil `cqr` só acessa essas).
-- `pedidos.py` (v5.03): leitura do Excel do pedido de compra (`ler_pedido`, campos achados pelo rótulo) e consumo do saldo
+- `pedidos.py` (v5.03/5.04): leitura do Excel do pedido de compra (`ler_pedido`, campos achados pelo rótulo; prévia editável: `ler_form`, `validar`) e consumo do saldo
   (`alocar`, do pedido de entrega mais antiga para o mais novo). No app.py: `calcular_saldos` (calculado na hora, nunca
   gravado), rotas `pedido*`; consumo só depois de ativado (`configuracoes.pedidos_consumo_desde`, invoices criados a partir
   dela e não históricos). Futuro: reprogramação de prazo usando `pedido_itens.data_entrega`.

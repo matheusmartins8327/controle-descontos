@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.03"
+VERSAO = "5.04"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -9731,6 +9731,24 @@ def sugerir_fornecedor(fornecedores, nome_planilha):
     return None
 
 
+def mudancas_previa(lido, final):
+    """v5.04: o que foi ajustado na prévia em relação à planilha (fica no histórico do pedido)."""
+    rotulos = {"numero": "número", "data_pedido": "data do pedido", "termo_pagamento": "termo de pagamento",
+               "incoterm": "incoterm", "data_entrega": "data de entrega"}
+    datas = ("data_pedido", "data_entrega")
+    mud = []
+    for k, rot in rotulos.items():
+        a, b = lido.get(k) or "", final.get(k) or ""
+        if a != b:
+            fa = fmt_data(a) if k in datas else (a or "—")
+            fb = fmt_data(b) if k in datas else (b or "—")
+            mud.append(f"{rot}: {fa if a else '—'} → {fb}")
+    chave = lambda it: (it["codigo"], it.get("codigo_fornecedor") or None, it.get("descricao") or "", it["quantidade"], it["preco"])
+    if [chave(i) for i in lido.get("itens", [])] != [chave(i) for i in final["itens"]]:
+        mud.append(f"itens ({len(lido.get('itens', []))} na planilha → {len(final['itens'])} publicados)")
+    return mud
+
+
 @app.route("/pedidos/previa/<token>", methods=["GET", "POST"])
 @login_obrigatorio
 def pedido_previa(token):
@@ -9747,10 +9765,20 @@ def pedido_previa(token):
     fornecedores = db.execute("SELECT * FROM fornecedores WHERE ativo = 1 ORDER BY nome").fetchall()
     existente = db.execute("SELECT id FROM pedidos WHERE numero = ? COLLATE NOCASE", (d["numero"],)).fetchone() \
         if d["numero"] else None
-    if request.method == "POST":
+    sugerido = sugerir_fornecedor(fornecedores, d.get("fornecedor_planilha"))
+    moeda_sug = None
+    if request.method == "POST" and not existente:
+        # v5.04: vale o que está na prévia (o usuário pode ajustar ou completar o que veio da planilha)
+        editado = ped.ler_form(request.form)
+        for k in ("aba", "fornecedor_planilha"):
+            editado[k] = d.get(k)
+        d = editado
         fid = request.form.get("fornecedor_id", type=int)
         moeda = request.form.get("moeda", "")
-        if existente:
+        sugerido, moeda_sug = fid, moeda
+        erros = ped.validar(d)
+        avisos = []
+        if d["numero"] and db.execute("SELECT 1 FROM pedidos WHERE numero = ? COLLATE NOCASE", (d["numero"],)).fetchone():
             erros.append(f"O pedido {d['numero']} já está cadastrado.")
         if not fid or not any(f["id"] == fid for f in fornecedores):
             erros.append("Escolha o fornecedor do pedido.")
@@ -9768,8 +9796,10 @@ def pedido_previa(token):
                            (pid, ordem, it["codigo"].strip(), it["codigo_fornecedor"], it["descricao"], it["quantidade"],
                             it["preco"], d["data_entrega"]))
             total = sum(i["quantidade"] * i["preco"] for i in d["itens"])
+            ajustes = mudancas_previa(prev["dados"], d)
             registrar_evento_pedido(pid, "Pedido publicado", f"{len(d['itens'])} item(ns) · {fmt_moeda(total, moeda)}"
-                                    f" · arquivo {prev['arquivo']}")
+                                    f" · arquivo {prev['arquivo']}"
+                                    + (". Ajustado na prévia: " + "; ".join(ajustes) if ajustes else ""))
             try:
                 with open(caminho_previa_pedido(token, "xlsx"), "rb") as fh:
                     salvar_arquivo_bytes("pedido", pid, prev["arquivo"], fh.read())
@@ -9783,16 +9813,11 @@ def pedido_previa(token):
                     pass
             flash(f"Pedido {d['numero']} publicado.", "ok")
             return redirect(url_for("pedido_detalhe", id=pid))
-        for e in erros:
-            flash(e, "erro")
-        return redirect(url_for("pedido_previa", token=token))
     ex = None
     if existente:
         saldos = calcular_saldos(db)
         ex = dados_pedido(db, existente["id"], saldos)
-    sugerido = sugerir_fornecedor(fornecedores, d.get("fornecedor_planilha"))
-    moeda_sug = None
-    if sugerido:
+    if sugerido and not moeda_sug:
         ult = db.execute("SELECT moeda FROM pedidos WHERE fornecedor_id = ? ORDER BY id DESC LIMIT 1", (sugerido,)).fetchone() \
             or db.execute("SELECT moeda FROM invoices WHERE fornecedor_id = ? ORDER BY id DESC LIMIT 1", (sugerido,)).fetchone()
         moeda_sug = ult["moeda"] if ult else None
@@ -9800,7 +9825,7 @@ def pedido_previa(token):
     qtd = sum(i["quantidade"] or 0 for i in d["itens"])
     return render_template("pedido_previa.html", d=d, avisos=avisos, erros=erros, arquivo=prev["arquivo"], token=token,
                            fornecedores=fornecedores, sugerido=sugerido, moeda_sug=moeda_sug or "USD", total=total,
-                           qtd=qtd, ex=ex)
+                           qtd=qtd, ex=ex, enviado=request.method == "POST")
 
 
 def dados_pedido(db, pid, saldos):

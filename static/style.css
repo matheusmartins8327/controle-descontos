@@ -991,3 +991,9 @@ tr.q-oculto td:last-child { text-decoration: none; }
 /* v5.03: pedidos de compra */
 .tabela-pedido .status-imp { white-space: nowrap; }
 .tabela-pedido td { vertical-align: middle; }
+/* v5.04: prévia do pedido editável */
+.itens-pedido input { min-width: 80px; width: 100%; }
+.itens-pedido input[name=item_desc] { min-width: 260px; }
+.itens-pedido input.num { text-align: right; max-width: 110px; }
+.itens-pedido td.n { color: var(--suave); }
+input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro); }

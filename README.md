@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.03)
+# Controle de Invoices e Descontos (v5.04)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -261,6 +261,12 @@ teste:** por enquanto nenhum invoice consome saldo (o quadro do invoice mostra s
 Administrador usa **Ativar consumo de saldo** na tela Pedidos de compra: só invoices criados a partir desse momento consomem; os
 anteriores e a carga de histórico nunca consomem. A Importação pode cancelar um pedido (com motivo) e o Administrador pode excluir
 um pedido publicado por engano (libera o número).
+
+v5.04: a **prévia do pedido de compra é editável**: número, data do pedido, data de entrega, termo de pagamento, incoterm e
+todos os itens (códigos, descrição, quantidade e preço) podem ser ajustados antes de publicar, além de incluir ou remover
+itens. O que a planilha não trouxe (ex.: sem "DELIVERY DATE") aparece destacado para digitar. Ao publicar, o sistema confere
+de novo (campos obrigatórios, quantidade e preço maiores que zero, número já cadastrado) e registra no histórico do pedido o
+que foi ajustado em relação à planilha.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

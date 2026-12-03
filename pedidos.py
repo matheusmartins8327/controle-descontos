@@ -177,11 +177,11 @@ def ler_pedido(arquivo):
         vistos.setdefault(chave, r)
         dados["itens"].append(it)
     if not dados["numero"]:
-        erros.append("Não encontrei o número do pedido (\"Purchase order\").")
+        erros.append("Não encontrei o número do pedido (\"Purchase order\") na planilha: preencha na prévia.")
     if not dados["data_pedido"]:
-        erros.append("Não encontrei a data do pedido (\"Date\").")
+        erros.append("Não encontrei a data do pedido (\"Date\") na planilha: preencha na prévia.")
     if not dados["data_entrega"]:
-        erros.append("Não encontrei a data de entrega (\"DELIVERY DATE\").")
+        erros.append("Não encontrei a data de entrega (\"DELIVERY DATE\") na planilha: preencha na prévia.")
     elif dados["data_pedido"] and dados["data_entrega"] < dados["data_pedido"]:
         avisos.append("A data de entrega é anterior à data do pedido.")
     if not dados["termo_pagamento"]:
@@ -234,3 +234,41 @@ def alocar(linhas, embarques):
             excedentes.append({"invoice_id": e["invoice_id"], "item_id": e.get("item_id"), "codigo": e["codigo"],
                                "quantidade": resta})
     return consumos, excedentes
+
+
+def ler_form(form):
+    """v5.04: dados do pedido como ficaram na prévia (o usuário pode ajustar o que veio da planilha)."""
+    dados = {"numero": (form.get("numero") or "").strip(), "data_pedido": _data(form.get("data_pedido")),
+             "termo_pagamento": " ".join((form.get("termo_pagamento") or "").split()),
+             "incoterm": " ".join((form.get("incoterm") or "").split()),
+             "data_entrega": _data(form.get("data_entrega")), "itens": []}
+    campos = [form.getlist(c) for c in ("item_codigo", "item_codforn", "item_desc", "item_qtd", "item_preco")]
+    for n, (cod, codf, desc, qtd, preco) in enumerate(zip(*campos), 1):
+        if not any((x or "").strip() for x in (cod, codf, desc, qtd, preco)):
+            continue  # linha apagada / vazia
+        dados["itens"].append({"codigo": cod.strip(), "codigo_fornecedor": codf.strip() or None,
+                               "descricao": " ".join(desc.split()), "quantidade": _num(qtd), "preco": _num(preco),
+                               "linha": n})
+    return dados
+
+
+def validar(dados):
+    """Erros que impedem publicar o pedido (depois dos ajustes da prévia)."""
+    erros = []
+    if not dados["numero"]:
+        erros.append("Informe o número do pedido.")
+    if not dados["data_pedido"]:
+        erros.append("Informe a data do pedido.")
+    if not dados["data_entrega"]:
+        erros.append("Informe a data de entrega.")
+    if not dados["itens"]:
+        erros.append("O pedido não tem itens.")
+    for n, it in enumerate(dados["itens"], 1):
+        nome = it["codigo"] or f"item {n}"
+        if not it["codigo"]:
+            erros.append(f"Item {n}: informe o código Quinelato.")
+        if it["quantidade"] is None or it["quantidade"] <= 0:
+            erros.append(f"{nome}: quantidade vazia ou zero.")
+        if it["preco"] is None or it["preco"] <= 0:
+            erros.append(f"{nome}: preço unitário vazio ou zero.")
+    return erros
