@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.04)
+# Controle de Invoices e Descontos (v5.05)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -267,6 +267,11 @@ todos os itens (códigos, descrição, quantidade e preço) podem ser ajustados 
 itens. O que a planilha não trouxe (ex.: sem "DELIVERY DATE") aparece destacado para digitar. Ao publicar, o sistema confere
 de novo (campos obrigatórios, quantidade e preço maiores que zero, número já cadastrado) e registra no histórico do pedido o
 que foi ajustado em relação à planilha.
+
+v5.05: a **Data de liberação da coleta** e a **Data programada de coleta** saíram do cadastro do invoice e foram para a
+etapa **Coleta**, que agora fica nesta ordem: Data de liberação da coleta (obrigatória), Data programada de coleta, Data real
+de coleta e Data da HAWB. O cadastro inicial não pede mais essas datas. Invoices que já tinham concluído a coleta e os da carga de histórico
+ficam dispensados da data de liberação. O preenchimento por grupo de consolidação também inclui as quatro datas da Coleta.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

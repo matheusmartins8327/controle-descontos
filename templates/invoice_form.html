@@ -60,8 +60,6 @@
       inp.addEventListener('blur', function () { setTimeout(function () { lista.classList.add('oculto'); }, 120); });
     })();
     </script>
-    <label>Data de liberação da coleta *<input type="date" name="data_liberacao_coleta" value="{{ d.data_liberacao_coleta or '' }}"></label>
-    <label>Data programada de coleta<input type="date" name="data_prog_coleta" value="{{ d.data_prog_coleta or '' }}"></label>
     <label class="largo">Observações<textarea name="obs" rows="2">{{ d.obs or '' }}</textarea></label>
   </div>
 

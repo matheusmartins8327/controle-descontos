@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.04"
+VERSAO = "5.05"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -89,8 +89,10 @@ TIPOS_PAGAMENTO = {"PRINCIPAL": "Pagamento do invoice", "LIBERACAO": "Liberaçã
 
 # Etapas logísticas (Importação): campos de cada etapa -> (campo, rótulo, tipo, obrigatório p/ concluir)
 CAMPOS_ETAPA = {
-    "COLETA": [("data_hawb", "Data da HAWB", "data", True),
-               ("data_coleta", "Data real de coleta", "data", True)],
+    "COLETA": [("data_liberacao_coleta", "Data de liberação da coleta", "data", True),  # v5.05: saiu do cadastro
+               ("data_prog_coleta", "Data programada de coleta", "data", False),       # v5.05: saiu do cadastro
+               ("data_coleta", "Data real de coleta", "data", True),
+               ("data_hawb", "Data da HAWB", "data", True)],
     "EMBARQUE": [("etd_planejado", "ETD planejado", "data", True),
                  ("etd_real", "ETD real", "data", True),
                  ("eta_planejado", "ETA planejado", "data", True),
@@ -698,6 +700,7 @@ def init_db():
         for col, tipo in (("numero_nf", "TEXT"), ("pagamento_liberado_em", "TEXT"), ("pagamento_liberado_por", "INTEGER"),
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
+                          ("liberacao_coleta_dispensada", "INTEGER"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
@@ -723,6 +726,11 @@ def init_db():
             db.execute("UPDATE invoices SET duimp_dispensada = 1 WHERE data_desembaraco IS NOT NULL AND id NOT IN"
                        " (SELECT origem_id FROM arquivos WHERE origem = 'duimp')")
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v443_duimp', '1')")
+        # v5.05: liberação da coleta obrigatória na etapa Coleta; quem já concluiu a coleta (ou é histórico) fica dispensado
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v505_liberacao_coleta'").fetchone() is None:
+            db.execute("UPDATE invoices SET liberacao_coleta_dispensada = 1 WHERE historico = 1 OR"
+                       " (coalesce(data_coleta, '') <> '' AND coalesce(data_hawb, '') <> '')")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v505_liberacao_coleta', '1')")
         # v5.01: chave da DUIMP obrigatória no Desembaraço; quem já tinha concluído o desembaraço (ou já chegou) fica dispensado
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v501_chave_duimp'").fetchone() is None:
             db.execute("UPDATE invoices SET chave_duimp_dispensada = 1 WHERE data_chegada IS NOT NULL OR nf_liberada = 1 OR ("
@@ -1897,8 +1905,6 @@ def ler_form_invoice():
         "agente_carga": f.get("agente_carga", "").strip(),
         "despachante": f.get("despachante", "").strip(),
         "grupo_consolidacao": f.get("grupo_consolidacao", "").strip(),
-        "data_liberacao_coleta": data_valida(f.get("data_liberacao_coleta")),  # v5.02
-        "data_prog_coleta": data_valida(f.get("data_prog_coleta")),
         "obs": f.get("obs", "").strip(),
     }
     erros = []
@@ -1937,8 +1943,7 @@ def ler_form_invoice():
 
 
 # Cadastro do invoice: obrigatórios para concluir a etapa de criação e opcionais que ficam pendentes no painel
-OPCIONAIS_CADASTRO = [("agente_carga", "Agente de carga"), ("despachante", "Despachante"),
-                      ("data_prog_coleta", "Data programada de coleta")]
+OPCIONAIS_CADASTRO = [("agente_carga", "Agente de carga"), ("despachante", "Despachante")]
 # campos não obrigatórios que não geram pendência (grupo de consolidação também não, por não estar na lista acima)
 SEM_PENDENCIA = {"exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo"}
 
@@ -1949,9 +1954,6 @@ def criacao_faltando(r):
     falta = ["Código do invoice (definido pelo fornecedor)"] if r.get("numero_provisorio") else []
     if not r["data_assinatura"]:
         falta.append("Data de assinatura")
-    # v5.02: data de liberação da coleta (Importação); cadastros já concluídos e o histórico ficam dispensados
-    if not r.get("data_liberacao_coleta") and not r.get("historico") and not r.get("cadastro_concluido_em"):
-        falta.append("Data de liberação da coleta")
     condicao = r.get("condicao") or []
     if not condicao:
         falta.append("Condição de pagamento")
@@ -2036,7 +2038,8 @@ def etapa_faltando(r, etapa):
     if r["historico"]:  # processo do passado (carga de histórico): a logística não é controlada
         return []
     falta = [rot for campo, rot, _t, obrig in CAMPOS_ETAPA[etapa] if obrig and not r[campo]
-             and not (campo == "chave_duimp" and r["chave_duimp_dispensada"])]
+             and not (campo == "chave_duimp" and r["chave_duimp_dispensada"])
+             and not (campo == "data_liberacao_coleta" and r["liberacao_coleta_dispensada"])]
     if etapa == "EMBARQUE" and not r["banco_debito"]:
         falta.append("Banco de débito (Financeiro)")
     if etapa == "DESEMBARACO" and not tem_duimp(r):
@@ -2354,12 +2357,12 @@ def invoice_novo():
         if not erros:
             cur = db.execute(
                 "INSERT INTO invoices (fornecedor_id, numero, moeda, data_assinatura, condicao_tipo, condicao_dias,"
-                " agente_carga, despachante, grupo_consolidacao, data_prog_coleta, obs, criado_por, criado_em, numero_provisorio,"
-                " data_liberacao_coleta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " agente_carga, despachante, grupo_consolidacao, obs, criado_por, criado_em, numero_provisorio)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], g.usuario["id"], agora(),
-                 1 if provisorio else 0, dados["data_liberacao_coleta"]))
+                 dados["grupo_consolidacao"], dados["obs"], g.usuario["id"], agora(),
+                 1 if provisorio else 0))
             iid = cur.lastrowid
             salvar_itens(iid, itens)
             salvar_condicao(iid, dados["condicao"])
@@ -2420,20 +2423,16 @@ def invoice_editar(id):
             if round(total_itens, 2) != r["itens_total"]:
                 mudancas.append(f"valor total {fmt_moeda(r['itens_total'], r['moeda'])} → "
                                 f"{fmt_moeda(total_itens, r['moeda'])}")
-            if (dados["data_liberacao_coleta"] or None) != (r["data_liberacao_coleta"] or None):
-                mudancas.append(f"liberação da coleta: {fmt_data(r['data_liberacao_coleta']) if r['data_liberacao_coleta'] else '—'} → "
-                                f"{fmt_data(dados['data_liberacao_coleta']) if dados['data_liberacao_coleta'] else '—'}")
             novo_texto = condicao_texto({"condicao": dados["condicao"]})
             if novo_texto != condicao_texto(r):
                 mudancas.append(f"condição: {condicao_texto(r)} → {novo_texto}")
             db.execute(
                 "UPDATE invoices SET fornecedor_id=?, numero=?, moeda=?, data_assinatura=?, condicao_tipo=?,"
-                " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, data_prog_coleta=?, obs=?,"
-                " numero_provisorio=?, data_liberacao_coleta=? WHERE id=?",
+                " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, obs=?,"
+                " numero_provisorio=? WHERE id=?",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], 1 if provisorio else 0,
-                 dados["data_liberacao_coleta"], id))
+                 dados["grupo_consolidacao"], dados["obs"], 1 if provisorio else 0, id))
             if r["numero_provisorio"] and not provisorio:
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)
