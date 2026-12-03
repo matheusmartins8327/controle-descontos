@@ -1,4 +1,4 @@
-{# v5.02: peças comuns das telas de pedidos de compra #}
+{# v5.03: peças comuns das telas de pedidos de compra #}
 {% set COR_SIT = {'atendido': 'st-verde', 'atendido-atraso': 'st-amarelo', 'atrasado': 'st-vermelho', 'vence': 'st-amarelo',
                   'prazo': 'st-azul', 'aberto': 'st-azul', 'parcial': 'st-azul', 'cancelado': 'st-neutro'} %}
 {% macro situacao(chave, texto) -%}<span class="status-imp {{ COR_SIT.get(chave, 'st-neutro') }}">{{ texto }}</span>{%- endmacro %}

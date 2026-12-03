@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.02)
+# Controle de Invoices e Descontos (v5.03)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -241,14 +241,18 @@ v5.01: novo campo obrigatório **Chave da DUIMP** (só números) na etapa **Dese
 Importação e na tela do invoice. Quem preenche é a Importação; sem a chave o Desembaraço não é concluído (aparece em "Para
 concluir" e nas pendências). Invoices que já tinham concluído o desembaraço antes desta versão ficam dispensados.
 
-v5.02: novo menu **Importação → Pedidos de compra**. A Importação clica em **Novo pedido**, anexa o pedido em Excel (formato
+v5.02: novo campo obrigatório **Data de liberação da coleta** no cadastro do invoice (etapa 1), à esquerda da data programada
+de coleta, preenchido pela Importação. Sem ela o cadastro não é concluído (aparece em "Falta" e nas pendências). Invoices com
+cadastro já concluído antes desta versão e os da carga de histórico ficam dispensados.
+
+v5.03: novo menu **Importação → Pedidos de compra**. A Importação clica em **Novo pedido**, anexa o pedido em Excel (formato
 padrão, aba "P.O. NUMBER") e o sistema mostra uma **prévia** com número, data do pedido, termo de pagamento, data de entrega,
 incoterm e itens (código Quinelato, código do fornecedor, descrição, quantidade e preço unitário). Na prévia escolhem-se o
 fornecedor (já sugerido pelo cabeçalho da planilha, ex.: "Orthogent Reference") e a moeda, e o pedido só é gravado ao clicar em
 **Publicar pedido**; a planilha fica anexada ao pedido. O número do pedido não se repete: se ele já existir, a prévia avisa e
 mostra as informações do pedido que está no sistema. Cada pedido mostra o que foi embarcado e o **saldo a embarcar** por item,
-com o prazo (no prazo, vence em até 30 dias, atrasado, embarcado no prazo ou com atraso, conferido pela **coleta programada**
-do invoice); a tela **Saldo a embarcar** lista todos os itens em aberto por data de entrega (Excel e PDF) e o Painel mostra os
+com o prazo (no prazo, vence em até 30 dias, atrasado, embarcado no prazo ou com atraso, conferido pela **data de liberação da
+coleta** do invoice); a tela **Saldo a embarcar** lista todos os itens em aberto por data de entrega (Excel e PDF) e o Painel mostra os
 pedidos atrasados. Os itens dos invoices consomem o saldo pelo mesmo fornecedor e código Quinelato, **sempre do pedido de entrega
 mais antiga para o mais novo** (ex.: embarque de 300 com pedidos de 200, 50 e 300 consome 200 + 50 + 50), só de pedidos com data
 igual ou anterior à do invoice; editar ou cancelar o invoice devolve o saldo. A tela do invoice ganhou o quadro "Pedidos de

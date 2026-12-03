@@ -7,7 +7,7 @@
   <a class="btn pequeno" href="{{ url_for('pedidos_saldo') }}">Saldo a embarcar</a></h1>
 <p class="sub">Cada pedido é controlado pelo número (não se repete). O saldo a embarcar de cada item é consumido pelos
   invoices do mesmo fornecedor e mesmo código Quinelato, do pedido de entrega mais antiga para o mais novo. O prazo é
-  conferido pela coleta programada do invoice.</p>
+  conferido pela data de liberação da coleta do invoice.</p>
 {{ aviso_consumo(desde, admin) }}
 {% if admin %}
 <form method="post" action="{{ url_for('pedidos_consumo') }}" class="linha-form" style="margin:-.4rem 0 1rem"

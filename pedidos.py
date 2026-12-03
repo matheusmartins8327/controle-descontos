@@ -1,4 +1,4 @@
-"""v5.02: pedidos de compra (Purchase Order) — leitura do Excel padronizado e consumo do saldo pelos invoices.
+"""v5.03: pedidos de compra (Purchase Order) — leitura do Excel padronizado e consumo do saldo pelos invoices.
 
 Regras puras, sem Flask nem banco:
 - ``ler_pedido(arquivo)`` lê a aba do pedido procurando os campos pelo rótulo (não pela posição da célula).

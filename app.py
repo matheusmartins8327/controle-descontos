@@ -43,7 +43,7 @@ import relatorio as rel  # Excel e e-mail do relatório de inspeção ao fornece
 import qualidade as qld  # v4.91: relatórios de qualidade por item (fotos do CQR, catálogo de defeitos, PDF)
 import relatorios_imp as rimp  # v4.66: relatórios e indicadores da importação (regras de status e de dias)
 import exportar_imp as exp_imp  # v4.66: Excel e PDF dos relatórios da importação
-import pedidos as ped  # v5.02: pedidos de compra (leitura do Excel e consumo do saldo)
+import pedidos as ped  # v5.03: pedidos de compra (leitura do Excel e consumo do saldo)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.02"
+VERSAO = "5.03"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -586,7 +586,7 @@ CREATE TABLE IF NOT EXISTS qualidade_relatorios (
     devolvido_por INTEGER REFERENCES usuarios(id), devolvido_em TEXT, devolvido_msg TEXT,
     PRIMARY KEY (invoice_id, produto)
 );
--- v5.02: pedidos de compra (o número nunca se repete). O saldo a embarcar é calculado na hora (ver ped.alocar).
+-- v5.03: pedidos de compra (o número nunca se repete). O saldo a embarcar é calculado na hora (ver ped.alocar).
 CREATE TABLE IF NOT EXISTS pedidos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -697,7 +697,7 @@ def init_db():
         colunas_inv = {r[1] for r in db.execute("PRAGMA table_info(invoices)")}
         for col, tipo in (("numero_nf", "TEXT"), ("pagamento_liberado_em", "TEXT"), ("pagamento_liberado_por", "INTEGER"),
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
-                          ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"),
+                          ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
@@ -1897,6 +1897,7 @@ def ler_form_invoice():
         "agente_carga": f.get("agente_carga", "").strip(),
         "despachante": f.get("despachante", "").strip(),
         "grupo_consolidacao": f.get("grupo_consolidacao", "").strip(),
+        "data_liberacao_coleta": data_valida(f.get("data_liberacao_coleta")),  # v5.02
         "data_prog_coleta": data_valida(f.get("data_prog_coleta")),
         "obs": f.get("obs", "").strip(),
     }
@@ -1948,6 +1949,9 @@ def criacao_faltando(r):
     falta = ["Código do invoice (definido pelo fornecedor)"] if r.get("numero_provisorio") else []
     if not r["data_assinatura"]:
         falta.append("Data de assinatura")
+    # v5.02: data de liberação da coleta (Importação); cadastros já concluídos e o histórico ficam dispensados
+    if not r.get("data_liberacao_coleta") and not r.get("historico") and not r.get("cadastro_concluido_em"):
+        falta.append("Data de liberação da coleta")
     condicao = r.get("condicao") or []
     if not condicao:
         falta.append("Condição de pagamento")
@@ -2350,12 +2354,12 @@ def invoice_novo():
         if not erros:
             cur = db.execute(
                 "INSERT INTO invoices (fornecedor_id, numero, moeda, data_assinatura, condicao_tipo, condicao_dias,"
-                " agente_carga, despachante, grupo_consolidacao, data_prog_coleta, obs, criado_por, criado_em, numero_provisorio)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " agente_carga, despachante, grupo_consolidacao, data_prog_coleta, obs, criado_por, criado_em, numero_provisorio,"
+                " data_liberacao_coleta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
                  dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], g.usuario["id"], agora(),
-                 1 if provisorio else 0))
+                 1 if provisorio else 0, dados["data_liberacao_coleta"]))
             iid = cur.lastrowid
             salvar_itens(iid, itens)
             salvar_condicao(iid, dados["condicao"])
@@ -2416,16 +2420,20 @@ def invoice_editar(id):
             if round(total_itens, 2) != r["itens_total"]:
                 mudancas.append(f"valor total {fmt_moeda(r['itens_total'], r['moeda'])} → "
                                 f"{fmt_moeda(total_itens, r['moeda'])}")
+            if (dados["data_liberacao_coleta"] or None) != (r["data_liberacao_coleta"] or None):
+                mudancas.append(f"liberação da coleta: {fmt_data(r['data_liberacao_coleta']) if r['data_liberacao_coleta'] else '—'} → "
+                                f"{fmt_data(dados['data_liberacao_coleta']) if dados['data_liberacao_coleta'] else '—'}")
             novo_texto = condicao_texto({"condicao": dados["condicao"]})
             if novo_texto != condicao_texto(r):
                 mudancas.append(f"condição: {condicao_texto(r)} → {novo_texto}")
             db.execute(
                 "UPDATE invoices SET fornecedor_id=?, numero=?, moeda=?, data_assinatura=?, condicao_tipo=?,"
                 " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, data_prog_coleta=?, obs=?,"
-                " numero_provisorio=? WHERE id=?",
+                " numero_provisorio=?, data_liberacao_coleta=? WHERE id=?",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], 1 if provisorio else 0, id))
+                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], 1 if provisorio else 0,
+                 dados["data_liberacao_coleta"], id))
             if r["numero_provisorio"] and not provisorio:
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)
@@ -7174,7 +7182,7 @@ def arquivo_excluir(aid):
         permitido = pode("financeiro")
     elif a["origem"] in ("duimp", "invoice"):
         permitido = pode("importacao")
-    elif a["origem"] == "pedido":  # v5.02: a planilha publicada é o registro do pedido
+    elif a["origem"] == "pedido":  # v5.03: a planilha publicada é o registro do pedido
         flash("A planilha do pedido faz parte do registro e não pode ser excluída.", "erro")
         return voltar()
     elif a["origem"] in ("relatorio", "revisao", "relatorio_versao"):  # histórico do desconto: o relatório não é excluído
@@ -9451,7 +9459,7 @@ def ip_local():
 
 
 # ---------------------------------------------------------------------------
-# v5.02: Pedidos de compra (Purchase Order) e saldo a embarcar
+# v5.03: Pedidos de compra (Purchase Order) e saldo a embarcar
 # ---------------------------------------------------------------------------
 # O consumo do saldo pelos invoices só vale depois de ativado (período de teste até lá). Ao ativar, grava-se a data e
 # hora: só invoices criados a partir dela (e que não sejam da carga de histórico) consomem saldo.
@@ -9484,7 +9492,7 @@ def embarques_para_consumo(db, desde, invoice_id=None):
     """Itens dos invoices que consomem saldo, na ordem em que os invoices foram feitos.
     Com invoice_id, só os itens daquele invoice (para a simulação no período de teste)."""
     sql = ("SELECT it.id AS item_id, it.invoice_id, it.codigo, it.quantidade, it.valor_unit, i.fornecedor_id,"
-           " i.data_assinatura, i.data_prog_coleta, i.numero, i.moeda FROM invoice_itens it"
+           " i.data_assinatura, i.data_liberacao_coleta, i.numero, i.moeda FROM invoice_itens it"
            " JOIN invoices i ON i.id = it.invoice_id WHERE i.cancelado_em IS NULL AND COALESCE(i.historico, 0) = 0"
            " AND it.codigo IS NOT NULL AND trim(it.codigo) <> '' AND it.quantidade > 0")
     params = []
@@ -9511,11 +9519,11 @@ def _para_alocar(linhas):
 
 
 def situacao_linha(l, hj):
-    """(chave, texto) da situação de um item de pedido: prazo controlado pela coleta programada do invoice."""
+    """(chave, texto) da situação de um item de pedido: prazo controlado pela data de liberação da coleta do invoice."""
     if l["saldo"] <= ped.TOLERANCIA_QTD:
         coletas = [c["data_coleta"] for c in l["consumos"]]
         if not coletas or any(not c for c in coletas):
-            return "atendido", "Embarcado (sem data de coleta em algum invoice)"
+            return "atendido", "Embarcado (invoice sem data de liberação da coleta)"
         ultima = max(coletas)
         if ultima <= l["data_entrega"]:
             return "atendido", "Embarcado no prazo"
@@ -9546,7 +9554,7 @@ def calcular_saldos(db=None):
         l, e = por_id[c["linha_id"]], por_item[c["item_id"]]
         l["embarcado"] += c["quantidade"]
         l["consumos"].append({"invoice_id": e["invoice_id"], "invoice": e["numero"], "quantidade": c["quantidade"],
-                              "data_coleta": e["data_prog_coleta"]})
+                              "data_coleta": e["data_liberacao_coleta"]})
         por_invoice.setdefault(e["invoice_id"], {"consumos": [], "excedentes": []})["consumos"].append(
             {"item_id": e["item_id"], "linha": l, "quantidade": c["quantidade"]})
     codigos = {(l["fornecedor_id"], l["codigo_norm"]) for l in linhas}
@@ -9940,7 +9948,7 @@ def consumo_do_invoice(r):
         linhas_q.append({"codigo": it["codigo"], "descricao": it["item"], "pedido_id": l["pedido_id"], "pedido": l["numero"],
                          "entrega": l["data_entrega"], "quantidade": c["quantidade"], "preco_pedido": l["preco_unit"],
                          "moeda_pedido": l["moeda"], "preco_invoice": it["valor_unit"], "preco_dif": preco_dif,
-                         "no_prazo": (r["data_prog_coleta"] <= l["data_entrega"]) if r["data_prog_coleta"] else None})
+                         "no_prazo": (r["data_liberacao_coleta"] <= l["data_entrega"]) if r["data_liberacao_coleta"] else None})
     alertas = []
     for x in dados["excedentes"]:
         it = itens.get(x["item_id"])
