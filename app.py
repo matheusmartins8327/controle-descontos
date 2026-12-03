@@ -55,7 +55,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.01"
+VERSAO = "5.02"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -659,7 +659,7 @@ def init_db():
         colunas_inv = {r[1] for r in db.execute("PRAGMA table_info(invoices)")}
         for col, tipo in (("numero_nf", "TEXT"), ("pagamento_liberado_em", "TEXT"), ("pagamento_liberado_por", "INTEGER"),
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
-                          ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"),
+                          ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
@@ -1859,6 +1859,7 @@ def ler_form_invoice():
         "agente_carga": f.get("agente_carga", "").strip(),
         "despachante": f.get("despachante", "").strip(),
         "grupo_consolidacao": f.get("grupo_consolidacao", "").strip(),
+        "data_liberacao_coleta": data_valida(f.get("data_liberacao_coleta")),  # v5.02
         "data_prog_coleta": data_valida(f.get("data_prog_coleta")),
         "obs": f.get("obs", "").strip(),
     }
@@ -1910,6 +1911,9 @@ def criacao_faltando(r):
     falta = ["Código do invoice (definido pelo fornecedor)"] if r.get("numero_provisorio") else []
     if not r["data_assinatura"]:
         falta.append("Data de assinatura")
+    # v5.02: data de liberação da coleta (Importação); cadastros já concluídos e o histórico ficam dispensados
+    if not r.get("data_liberacao_coleta") and not r.get("historico") and not r.get("cadastro_concluido_em"):
+        falta.append("Data de liberação da coleta")
     condicao = r.get("condicao") or []
     if not condicao:
         falta.append("Condição de pagamento")
@@ -2312,12 +2316,12 @@ def invoice_novo():
         if not erros:
             cur = db.execute(
                 "INSERT INTO invoices (fornecedor_id, numero, moeda, data_assinatura, condicao_tipo, condicao_dias,"
-                " agente_carga, despachante, grupo_consolidacao, data_prog_coleta, obs, criado_por, criado_em, numero_provisorio)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " agente_carga, despachante, grupo_consolidacao, data_prog_coleta, obs, criado_por, criado_em, numero_provisorio,"
+                " data_liberacao_coleta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
                  dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], g.usuario["id"], agora(),
-                 1 if provisorio else 0))
+                 1 if provisorio else 0, dados["data_liberacao_coleta"]))
             iid = cur.lastrowid
             salvar_itens(iid, itens)
             salvar_condicao(iid, dados["condicao"])
@@ -2378,16 +2382,20 @@ def invoice_editar(id):
             if round(total_itens, 2) != r["itens_total"]:
                 mudancas.append(f"valor total {fmt_moeda(r['itens_total'], r['moeda'])} → "
                                 f"{fmt_moeda(total_itens, r['moeda'])}")
+            if (dados["data_liberacao_coleta"] or None) != (r["data_liberacao_coleta"] or None):
+                mudancas.append(f"liberação da coleta: {fmt_data(r['data_liberacao_coleta']) if r['data_liberacao_coleta'] else '—'} → "
+                                f"{fmt_data(dados['data_liberacao_coleta']) if dados['data_liberacao_coleta'] else '—'}")
             novo_texto = condicao_texto({"condicao": dados["condicao"]})
             if novo_texto != condicao_texto(r):
                 mudancas.append(f"condição: {condicao_texto(r)} → {novo_texto}")
             db.execute(
                 "UPDATE invoices SET fornecedor_id=?, numero=?, moeda=?, data_assinatura=?, condicao_tipo=?,"
                 " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, data_prog_coleta=?, obs=?,"
-                " numero_provisorio=? WHERE id=?",
+                " numero_provisorio=?, data_liberacao_coleta=? WHERE id=?",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], 1 if provisorio else 0, id))
+                 dados["grupo_consolidacao"], dados["data_prog_coleta"], dados["obs"], 1 if provisorio else 0,
+                 dados["data_liberacao_coleta"], id))
             if r["numero_provisorio"] and not provisorio:
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)

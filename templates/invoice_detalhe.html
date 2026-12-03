@@ -77,6 +77,7 @@
     <dt>Agente de carga</dt><dd>{{ r.agente_carga or '—' }}</dd>
     <dt>Despachante</dt><dd>{{ r.despachante or '—' }}</dd>
     <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }}</dd>
+    <dt>Liberação da coleta</dt><dd>{{ r.data_liberacao_coleta|data if r.data_liberacao_coleta else '—' }}</dd>
     <dt>Coleta programada</dt><dd>{{ r.data_prog_coleta|data }}</dd>
     {% if r.obs %}<dt>Observações</dt><dd class="pre">{{ r.obs }}</dd>{% endif %}
   </dl>
