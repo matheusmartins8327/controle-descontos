@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.07)
+# Controle de Invoices e Descontos (v5.08)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -282,6 +282,10 @@ v5.07: na aba **Processos de importação**, os cartões do topo passam a se cha
 Fornecedor**, **Transporte Aéreo**, **Desembaraço** e **Transporte Terrestre** (sem o número da etapa; as quantidades continuam
 as mesmas). Novo filtro **Código do item**: mostra só os invoices que têm o item e, na linha de cada um, a quantidade dele no
 invoice (o mesmo item em mais de uma linha é somado; parte do código também encontra).
+
+v5.08: nos relatórios da área **Qualidade**, o indicador passa a ser o **% de peças A + B** (aprovadas) no lugar do % de
+C + D: na Evolução do fornecedor (cartão, coluna da tabela, Excel e PDF) e nos Descontos (cartão "Peças A + B", vermelho
+quando fica abaixo de 95%, e gráfico do PDF "% de peças A + B por fornecedor").
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

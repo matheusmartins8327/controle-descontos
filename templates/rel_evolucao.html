@@ -80,7 +80,7 @@
     var h = '<thead><tr>' + (porMes ? '<th>Mês</th>' : '<th>Invoice</th><th>Fornecedor</th><th>Primeiro laudo</th>') +
       '<th class="num">Peças inspecionadas</th>' + ['A', 'B', 'C', 'D'].map(function (k) {
         return '<th class="num"><span class="evol-ponto" style="background:' + CORES[k] + '"></span>' + k + '</th>'; }).join('') +
-      '<th class="num">% C + D</th></tr></thead><tbody>';
+      '<th class="num">% A + B</th></tr></thead><tbody>';
     if (!x.colunas.length) h += '<tr><td colspan="9" class="vazio">Nenhuma inspeção no período e filtros escolhidos.</td></tr>';
     x.colunas.forEach(function (c) {
       var inv = c.iid ? '<a href="' + URL_INV.replace(/0$/, c.iid) + '">' + esc(c.rotulo) + '</a>' : esc(c.rotulo);
@@ -88,7 +88,7 @@
         '<td>' + inv + '</td><td>' + esc(c.fornecedor) + '</td><td>' + esc(c.detalhe.split(' · ').pop()) + '</td>') +
         '<td class="num"><strong>' + num(c.total) + '</strong></td>' + ['A', 'B', 'C', 'D'].map(function (k) {
           return '<td class="num">' + (c.pct ? num(c.pct[k], 1) + '% <small>(' + num(c.qtd[k]) + ')</small>' : '—') + '</td>'; }).join('') +
-        '<td class="num"><strong>' + (c.pct ? num(c.pct.C + c.pct.D, 1) + '%' : '—') + '</strong></td></tr>';
+        '<td class="num"><strong>' + (c.pct ? num(c.pct.A + c.pct.B, 1) + '%' : '—') + '</strong></td></tr>';
     });
     document.getElementById('evol-tabela').innerHTML = h + '</tbody>';
   }

@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.07"
+VERSAO = "5.08"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5770,8 +5770,8 @@ def _cartoes_descontos(x):
                                                    lambda m, v: ("—" if v is None else rimp.num(v * 100, 1, "%"))
                                                    + (f" ({m})" if len(x["resumo"]) > 1 else "")),
          "neutro", "desconto ÷ valor dos invoices"),
-        ("Peças C + D", rimp.num((tq["C"] + tq["D"]) / tq["total"] * 100, 1, "%") if tq["total"] else "—",
-         "vermelho" if tq["total"] and (tq["C"] + tq["D"]) / tq["total"] > 0.05 else "neutro",
+        ("Peças A + B", rimp.num((tq["A"] + tq["B"]) / tq["total"] * 100, 1, "%") if tq["total"] else "—",
+         "vermelho" if tq["total"] and (tq["A"] + tq["B"]) / tq["total"] < 0.95 else ("verde" if tq["total"] else "neutro"),
          f"{rimp.num(tq['total'], 0)} peças inspecionadas" if tq["total"] else ""),
         ("Saldo a deduzir", por_moeda(x["saldo"], lambda m, v: fmt_moeda(v, m)), "amarelo" if x["saldo"] else "neutro",
          "em aberto, qualquer data" + (" · " + ", ".join(f"{n} aguardando aprovação" for n, _v in x["aguardando"].values())
@@ -5841,7 +5841,7 @@ def relatorio_descontos(fmt=None):
         pdf.cartoes(cartoes, 5)
         graf = [(f"Descontos por mês ({m})", s_, "n", False) for m, s_ in x["graf_mes"].items()]
         graf += [(f"% de desconto por fornecedor ({m})", s_, "pct", False) for m, s_ in x["graf_forn"].items()]
-        graf.append(("% de peças C + D por fornecedor", [(f"{q_['fornecedor']} ({rimp.num(q_['total'], 0)})", round((q_["C"] + q_["D"]) / q_["total"] * 100, 1))
+        graf.append(("% de peças A + B por fornecedor", [(f"{q_['fornecedor']} ({rimp.num(q_['total'], 0)})", round((q_["A"] + q_["B"]) / q_["total"] * 100, 1))
                                                          for q_ in x["qualidade"]], "pct", False))
         pdf.graficos_lado_a_lado(graf)
         pdf.h2("Em aberto")
@@ -6085,13 +6085,13 @@ def dados_evolucao(modo, de, ate, fornecedor="", familia="", item="", qtd="10"):
 
 def _cartoes_evolucao(x):
     p = x["pct"] or {}
-    cd = (p["C"] + p["D"]) if p else None
+    ab = (p["A"] + p["B"]) if p else None
     return [("Peças inspecionadas", rimp.num(x["total"] or None, 0), "neutro", f"{x['n_invoices']} invoice(s)"),
             ("% A", rimp.num(p.get("A"), 1, "%"), "verde" if p else "neutro", "aprovadas"),
             ("% B", rimp.num(p.get("B"), 1, "%"), "neutro", ""),
             ("% C", rimp.num(p.get("C"), 1, "%"), "neutro", ""),
             ("% D", rimp.num(p.get("D"), 1, "%"), "vermelho" if p.get("D") else "neutro", ""),
-            ("% C + D", rimp.num(cd, 1, "%"), "amarelo" if cd else "neutro", "no período e filtros escolhidos")]
+            ("% A + B", rimp.num(ab, 1, "%"), "verde" if ab is not None else "neutro", "no período e filtros escolhidos")]
 
 
 def _periodo_evolucao_txt(x):
@@ -6136,11 +6136,11 @@ def relatorio_evolucao(fmt=None):
         return jsonify(x)
     pct = lambda c, k: c["pct"][k] if c["pct"] else "—"
     cab = (["Mês"] if modo == "mes" else ["Invoice", "Fornecedor", "Primeiro laudo"]) + \
-          ["Peças inspecionadas", "A", "B", "C", "D", "% A", "% B", "% C", "% D", "% C + D"]
+          ["Peças inspecionadas", "A", "B", "C", "D", "% A", "% B", "% C", "% D", "% A + B"]
     linhas = [([c["rotulo"]] if modo == "mes" else [c["rotulo"], c["fornecedor"], rimp.dma(c["data"])])
               + [c["total"] if c["total"] is not None else "—"]
               + [c["qtd"][k] if c["qtd"] else "—" for k in "ABCD"] + [pct(c, k) for k in "ABCD"]
-              + [round(c["pct"]["C"] + c["pct"]["D"], 1) if c["pct"] else "—"] for c in x["colunas"]]
+              + [round(c["pct"]["A"] + c["pct"]["B"], 1) if c["pct"] else "—"] for c in x["colunas"]]
     titulo = f"Evolução da qualidade · {MODOS_EVOLUCAO[modo].lower()} · {periodo} · {_filtros_evolucao_txt(x)}"
     nome = (f"evolucao-qualidade-{modo}-{de}-a-{ate}" if modo == "mes" or mostrar == "periodo"
             else f"evolucao-qualidade-ultimos-{mostrar}-invoices-{hoje()}")
