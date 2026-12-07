@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titulo %}Matriz de fornecedores{% endblock %}
+{% block conteudo %}
+{% include "_rel_abas.html" %}
+<form class="barra-acoes" id="mtz-form" method="get" action="{{ url_for('relatorio_matriz') }}">
+  <label>De<input type="date" name="de" value="{{ de }}" required></label>
+  <label>Até<input type="date" name="ate" value="{{ ate }}" required></label>
+  <input type="hidden" name="familia" value="{{ familia }}">
+  <input type="hidden" name="item" value="{{ item }}">
+  <button class="btn primario">Atualizar período</button>
+  <span class="espaco"></span>
+  <a class="btn" id="mtz-xlsx" href="{{ url_for('relatorio_matriz', fmt='xlsx', **request.args) }}">Baixar Excel</a>
+</form>
+
+<section class="bloco mtz-bloco">
+  <h2>% de peças A + B por item e fornecedor <small>· inspeções de {{ periodo }}</small></h2>
+  <p class="evol-legenda">Filtre a família ou o item no cabeçalho da tabela: as colunas passam a mostrar só os fornecedores que
+    já tiveram aqueles itens inspecionados no período. Em cada célula, o % de peças A + B e, embaixo, as peças inspecionadas.
+    "—" = o fornecedor não teve o item inspecionado no período.
+    <span class="mtz-faixas"><span class="mtz-c mtz-bom">≥ 95%</span><span class="mtz-c mtz-medio">80 a 95%</span><span class="mtz-c mtz-ruim">&lt; 80%</span></span></p>
+  <p class="mtz-resumo" id="mtz-resumo"></p>
+  <div class="mtz-rolagem">
+    <table class="tabela-rel mtz-tabela">
+      <thead><tr id="mtz-cab">
+        <th class="mtz-fixa1">Família<br><select id="mtz-familia" aria-label="Filtrar família"><option value="">Todas</option>
+          {% for f in x.familias %}<option {{ 'selected' if f == familia }}>{{ f }}</option>{% endfor %}</select></th>
+        <th class="mtz-fixa2">Item<br><input type="search" id="mtz-item" value="{{ item }}" placeholder="código ou descrição" aria-label="Filtrar item"></th>
+      </tr></thead>
+      <tbody id="mtz-corpo"></tbody>
+    </table>
+  </div>
+</section>
+<script type="application/json" id="mtz-dados">{{ x.itens|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var ITENS = JSON.parse(document.getElementById('mtz-dados').textContent), LIMITE = 300;
+  var URL_BASE = {{ url_for('relatorio_matriz')|tojson }}, form = document.getElementById('mtz-form');
+  var selFam = document.getElementById('mtz-familia'), inpItem = document.getElementById('mtz-item');
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+  function norm(t) { return String(t || '').toLowerCase().split(/\s+/).filter(Boolean).join(' '); }
+  function num(v, c) { return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: c || 0, maximumFractionDigits: c || 0 }); }
+  function faixa(p) { return p >= 95 ? 'mtz-bom' : (p >= 80 ? 'mtz-medio' : 'mtz-ruim'); }
+  function desenhar() {
+    // mesma regra de filtrar_matriz() no servidor (Excel): família exata; item = texto contido no código ou na descrição
+    var fam = selFam.value, b = norm(inpItem.value);
+    var itens = ITENS.filter(function (i) { return (!fam || i.familia === fam) && (!b || norm(i.produto + ' ' + i.descricao).indexOf(b) >= 0); });
+    var fs = {};
+    itens.forEach(function (i) { Object.keys(i.forn).forEach(function (f) { fs[f] = 1; }); });
+    var forns = Object.keys(fs).sort(function (a, c) { return a.toLowerCase().localeCompare(c.toLowerCase(), 'pt-BR'); });
+    var cab = document.getElementById('mtz-cab');
+    while (cab.children.length > 2) cab.removeChild(cab.lastChild);
+    forns.forEach(function (f) { cab.insertAdjacentHTML('beforeend', '<th class="mtz-forn">' + esc(f) + '</th>'); });
+    var h = '';
+    itens.slice(0, LIMITE).forEach(function (i) {
+      h += '<tr><td class="mtz-fixa1">' + esc(i.familia || '—') + '</td><td class="mtz-fixa2"><strong>' + esc(i.produto) + '</strong>' +
+        (i.descricao ? '<small>' + esc(i.descricao) + '</small>' : '') + '</td>';
+      forns.forEach(function (f) {
+        var c = i.forn[f];
+        h += c ? '<td class="mtz-cel ' + faixa(c.pct) + '" title="' + esc(f + ' · ' + i.produto + ': ' + num(c.pct, 1) + '% A + B · ' +
+               num(c.pecas) + ' peças em ' + c.invoices + ' invoice(s)') + '">' + num(c.pct, 1) + '%<small>' + num(c.pecas) + ' pç</small></td>'
+               : '<td class="mtz-cel mtz-vazio">—</td>';
+      });
+      h += '</tr>';
+    });
+    if (!itens.length) h = '<tr><td colspan="2" class="vazio">' + (ITENS.length ? 'Nenhum item com estes filtros.' : 'Nenhuma inspeção no período.') + '</td></tr>';
+    document.getElementById('mtz-corpo').innerHTML = h;
+    document.getElementById('mtz-resumo').textContent = itens.length + ' item(ns) · ' + forns.length + ' fornecedor(es)' +
+      (itens.length > LIMITE ? ' · mostrando os ' + LIMITE + ' primeiros itens; use os filtros para ver os demais (o Excel traz todos)' : '');
+    form.familia.value = fam; form.item.value = inpItem.value.trim();
+    var p = new URLSearchParams(new FormData(form));
+    Array.from(p.keys()).forEach(function (k) { if (!p.get(k)) p.delete(k); });
+    var q = p.toString();
+    document.getElementById('mtz-xlsx').href = URL_BASE + '.xlsx' + (q ? '?' + q : '');
+    try { history.replaceState(null, '', URL_BASE + (q ? '?' + q : '')); } catch (e) {}
+  }
+  var espera;
+  selFam.addEventListener('change', desenhar);
+  inpItem.addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(desenhar, 200); });
+  form.addEventListener('change', function () {
+    var p = new URLSearchParams(new FormData(form)); var q = p.toString();
+    document.getElementById('mtz-xlsx').href = URL_BASE + '.xlsx?' + q;
+  });
+  desenhar();
+})();
+</script>
+{% endblock %}

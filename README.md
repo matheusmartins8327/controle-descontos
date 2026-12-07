@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.08)
+# Controle de Invoices e Descontos (v5.09)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -286,6 +286,15 @@ invoice (o mesmo item em mais de uma linha é somado; parte do código também e
 v5.08: nos relatórios da área **Qualidade**, o indicador passa a ser o **% de peças A + B** (aprovadas) no lugar do % de
 C + D: na Evolução do fornecedor (cartão, coluna da tabela, Excel e PDF) e nos Descontos (cartão "Peças A + B", vermelho
 quando fica abaixo de 95%, e gráfico do PDF "% de peças A + B por fornecedor").
+
+v5.09: novo relatório **Relatórios → Qualidade → Matriz de fornecedores**: uma linha por item (com a família e a descrição)
+e uma coluna por fornecedor, com o **% de peças A + B** que cada fornecedor teve naquele item (embaixo, as peças
+inspecionadas; ao passar o mouse, também o número de invoices). As células são coloridas: verde a partir de 95%, amarelo de
+80 a 95% e vermelho abaixo de 80%; "—" = o fornecedor não teve o item inspecionado no período. Os **filtros rápidos** ficam
+no cabeçalho das colunas Família (lista) e Item (busca pelo código ou pela descrição) e, ao filtrar, as colunas passam a
+mostrar só os fornecedores que já tiveram aqueles itens inspecionados. O período vem com os **últimos 365 dias** e pode ser
+mudado em De/Até. **Baixar Excel** traz a matriz com os mesmos filtros (aba "% A + B" e aba "Peças inspecionadas"). A data
+de cada evento é a REPORT DATE (ou, sem ela, a data da inspeção) e vale a categoria final.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

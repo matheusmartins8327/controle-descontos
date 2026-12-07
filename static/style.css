@@ -819,6 +819,26 @@ select.tipo-antigo { border-color: #e0a800; background: #fffbea; }
 .evol-rolagem { overflow-x: auto; }
 .grafico .evol-area { height: 380px; }
 .evol-ponto { display: inline-block; width: .65rem; height: .65rem; border-radius: 2px; margin-right: .3rem; vertical-align: middle; }
+.mtz-rolagem { overflow: auto; max-height: 72vh; border: 1px solid var(--borda); border-radius: var(--raio); }
+.mtz-tabela { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.mtz-tabela th, .mtz-tabela td { border-bottom: 1px solid var(--borda); background: #fff; }
+.mtz-tabela thead th { position: sticky; top: 0; z-index: 2; background: #f3f7ff; vertical-align: bottom; }
+.mtz-tabela .mtz-fixa1 { position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: 140px; min-width: 140px; max-width: 140px; }
+.mtz-tabela .mtz-fixa2 { position: sticky; left: 140px; z-index: 1; min-width: 210px; max-width: 260px; box-shadow: 2px 0 0 var(--borda); }
+.mtz-tabela thead .mtz-fixa1, .mtz-tabela thead .mtz-fixa2 { z-index: 3; }
+.mtz-tabela th select, .mtz-tabela th input { margin-top: .3rem; width: 100%; font-weight: 400; }
+.mtz-tabela td.mtz-fixa2 small { display: block; color: var(--suave); }
+.mtz-tabela th.mtz-forn { text-transform: none; letter-spacing: 0; min-width: 92px; max-width: 130px; white-space: normal; text-align: center; }
+.mtz-cel { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mtz-cel small { display: block; font-weight: 400; font-size: .72rem; opacity: .8; }
+.mtz-tabela td.mtz-bom, .mtz-c.mtz-bom { background: #d4f0dc; color: #0f5a2a; }
+.mtz-tabela td.mtz-medio, .mtz-c.mtz-medio { background: #fff3c4; color: #6b5200; }
+.mtz-tabela td.mtz-ruim, .mtz-c.mtz-ruim { background: #fbd5d5; color: #8a1116; }
+.mtz-tabela td.mtz-vazio { color: #b0b8c1; font-weight: 400; }
+.mtz-faixas { display: inline-flex; gap: .3rem; margin-left: .4rem; }
+.mtz-c { padding: 0 .4rem; border-radius: 4px; font-weight: 600; font-size: .78rem; }
+.mtz-resumo { font-size: .85rem; font-weight: 600; margin: .2rem 0 .5rem; }
+@media (max-width: 600px) { .mtz-tabela .mtz-fixa1 { position: static; } .mtz-tabela .mtz-fixa2 { left: 0; } }
 .subabas { display: flex; gap: .3rem; flex-wrap: wrap; border-bottom: 1px solid var(--borda); margin: 0 0 1.2rem; }
 .subabas a { padding: .5rem .9rem; text-decoration: none; color: var(--suave); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
 .subabas a:hover { color: var(--pri-escuro); }

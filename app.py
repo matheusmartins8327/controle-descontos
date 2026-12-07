@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.08"
+VERSAO = "5.09"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -6163,6 +6163,83 @@ def relatorio_evolucao(fmt=None):
         return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
     return render_template("rel_evolucao.html", x=x, cartoes=cartoes, modos=MODOS_EVOLUCAO, qtds=QTD_EVOLUCAO, cores=rel.CORES,
                            periodo=periodo, aba="evolucao")
+
+
+# ---------------------------------------------------------------------------
+# v5.09: matriz item × fornecedor com o % de A + B (quais fornecedores já tivemos para cada item e como foram)
+# ---------------------------------------------------------------------------
+def _periodo_matriz():
+    """Datas do relatório da matriz. Padrão: os últimos 365 dias até hoje."""
+    de, ate = request.args.get("de") or "", request.args.get("ate") or ""
+    try:
+        date.fromisoformat(de)
+        date.fromisoformat(ate)
+    except ValueError:
+        h = date.fromisoformat(hoje())
+        de, ate = (h - timedelta(days=365)).isoformat(), h.isoformat()
+    return (de, ate) if de <= ate else (ate, de)
+
+
+def _txt_busca(t):
+    return " ".join(str(t or "").lower().split())
+
+
+def filtrar_matriz(itens, familia="", item=""):
+    """Mesma regra da tela (JavaScript da matriz): família exata; item = texto contido no código ou na descrição."""
+    b = _txt_busca(item)
+    return [x for x in itens if (not familia or x["familia"] == familia)
+            and (not b or b in _txt_busca(x["produto"] + " " + x["descricao"]))]
+
+
+def dados_matriz(de, ate):
+    """Por item (código do MEGA) e fornecedor: peças A/B/C/D inspecionadas no período (REPORT DATE ou, sem ela, data da
+    inspeção; categoria final). Célula = % de A + B; fornecedor sem inspeção do item = sem dado (nunca zero)."""
+    data_ev = "substr(COALESCE(NULLIF(trim(e.report_date), ''), e.data_inspecao), 1, 10)"
+    forn_ev = "COALESCE(f.nome, fm.nome_sistema, trim(e.fornecedor_excel))"
+    sql = (f"SELECT upper(trim(e.produto)) AS produto, {forn_ev} AS forn, MAX(e.descricao) AS descricao,"
+           " MAX(NULLIF(trim(e.familia), '')) AS familia, COUNT(DISTINCT e.grupo) AS invoices,"
+           " SUM(CASE WHEN e.categoria IN ('A', 'B') THEN e.quantidade ELSE 0 END) AS ab, SUM(e.quantidade) AS total "
+           + SQL_BASE + f" WHERE e.categoria IN ('A', 'B', 'C', 'D') AND {data_ev} BETWEEN ? AND ?"
+           " AND trim(COALESCE(e.produto, '')) <> '' GROUP BY 1, 2")
+    itens = {}
+    for x in get_db().execute(sql, (de, ate)):
+        if not x["forn"] or not x["total"] or x["total"] <= 0:
+            continue
+        it = itens.setdefault(x["produto"], {"produto": x["produto"], "descricao": "", "familia": "", "forn": {}})
+        it["descricao"] = it["descricao"] or (x["descricao"] or "")
+        it["familia"] = it["familia"] or (x["familia"] or "")
+        it["forn"][x["forn"]] = {"pct": round(x["ab"] / x["total"] * 100, 1), "pecas": round(x["total"], 3),
+                                 "invoices": x["invoices"]}
+    lista = sorted(itens.values(), key=lambda i: ((i["familia"] or "~").lower(), i["produto"]))
+    return {"itens": lista, "familias": sorted({i["familia"] for i in lista if i["familia"]}, key=str.lower)}
+
+
+def fornecedores_da_matriz(itens):
+    return sorted({f for i in itens for f in i["forn"]}, key=str.lower)
+
+
+@app.route("/relatorios/matriz")
+@app.route("/relatorios/matriz.<fmt>")
+@login_obrigatorio
+def relatorio_matriz(fmt=None):
+    de, ate = _periodo_matriz()
+    familia, item = request.args.get("familia", ""), request.args.get("item", "")
+    x = dados_matriz(de, ate)
+    if fmt == "xlsx":
+        itens = filtrar_matriz(x["itens"], familia, item)
+        forns = fornecedores_da_matriz(itens)
+        filtros = " · ".join(t for t in (familia and f"família {familia}", item and f"item contém “{item}”") if t)
+        abas = [{"nome": "% A + B", "titulo": f"Matriz de fornecedores · % de peças A + B · {_txt_periodo(de, ate)}"
+                 + (f" · {filtros}" if filtros else ""),
+                 "cab": ["Família", "Item", "Descrição", "Fornecedores"] + forns,
+                 "linhas": [[i["familia"] or "—", i["produto"], i["descricao"], len(i["forn"])]
+                            + [i["forn"][f]["pct"] if f in i["forn"] else "—" for f in forns] for i in itens]},
+                {"nome": "Peças inspecionadas", "cab": ["Família", "Item", "Descrição"] + forns,
+                 "linhas": [[i["familia"] or "—", i["produto"], i["descricao"]]
+                            + [i["forn"][f]["pecas"] if f in i["forn"] else "—" for f in forns] for i in itens]}]
+        return _baixar(exp_imp.xlsx(abas), f"matriz-fornecedores-{de}-a-{ate}.xlsx", XLSX_MIME)
+    return render_template("rel_matriz.html", x=x, de=de, ate=ate, familia=familia, item=item,
+                           periodo=_txt_periodo(de, ate), aba="matriz")
 
 
 FILTROS_SEMANAL = {"a_entregar": "A entregar", "entregues": "Entregues", "todos": "Todos"}
