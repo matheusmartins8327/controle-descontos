@@ -27,6 +27,7 @@
         <th class="mtz-fixa2">Item<br><input type="search" id="mtz-item" value="{{ item }}" placeholder="código ou descrição" aria-label="Filtrar item"></th>
       </tr></thead>
       <tbody id="mtz-corpo"></tbody>
+      <tfoot id="mtz-total"></tfoot>
     </table>
   </div>
 </section>
@@ -66,6 +67,22 @@
     });
     if (!itens.length) h = '<tr><td colspan="2" class="vazio">' + (ITENS.length ? 'Nenhum item com estes filtros.' : 'Nenhuma inspeção no período.') + '</td></tr>';
     document.getElementById('mtz-corpo').innerHTML = h;
+    // v5.10: total do filtro (todos os itens filtrados, mesmo além do limite da tela), mesma regra de totais_matriz()
+    var t = '';
+    if (itens.length) {
+      t = '<tr><td class="mtz-fixa1"><strong>Total do filtro</strong></td><td class="mtz-fixa2"><strong>% de A + B por fornecedor</strong>' +
+          '<small>' + itens.length + ' item(ns) · ponderado pelas peças</small></td>';
+      forns.forEach(function (f) {
+        var pecas = 0, ab = 0, n = 0;
+        itens.forEach(function (i) { var c = i.forn[f]; if (c) { pecas += c.pecas; ab += c.ab; n++; } });
+        var pct = pecas ? Math.round(ab / pecas * 1000) / 10 : null;
+        t += pct === null ? '<td class="mtz-cel mtz-vazio">—</td>' :
+          '<td class="mtz-cel ' + faixa(pct) + '" title="' + esc(f + ': ' + num(pct, 1) + '% A + B em ' + num(pecas) + ' peças de ' + n + ' item(ns)') + '">' +
+          num(pct, 1) + '%<small>' + num(pecas) + ' pç · ' + n + ' item(ns)</small></td>';
+      });
+      t += '</tr>';
+    }
+    document.getElementById('mtz-total').innerHTML = t;
     document.getElementById('mtz-resumo').textContent = itens.length + ' item(ns) · ' + forns.length + ' fornecedor(es)' +
       (itens.length > LIMITE ? ' · mostrando os ' + LIMITE + ' primeiros itens; use os filtros para ver os demais (o Excel traz todos)' : '');
     form.familia.value = fam; form.item.value = inpItem.value.trim();

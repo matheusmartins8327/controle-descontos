@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.09)
+# Controle de Invoices e Descontos (v5.10)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -295,6 +295,11 @@ no cabeçalho das colunas Família (lista) e Item (busca pelo código ou pela de
 mostrar só os fornecedores que já tiveram aqueles itens inspecionados. O período vem com os **últimos 365 dias** e pode ser
 mudado em De/Até. **Baixar Excel** traz a matriz com os mesmos filtros (aba "% A + B" e aba "Peças inspecionadas"). A data
 de cada evento é a REPORT DATE (ou, sem ela, a data da inspeção) e vale a categoria final.
+
+v5.10: na **Matriz de fornecedores**, uma linha **"Total do filtro"** no rodapé da matriz (sempre visível, mesmo rolando a
+tabela) mostra o **% de A + B de cada fornecedor** considerando todos os itens do filtro atual. O cálculo soma as peças de
+todos esses itens (ponderado pelas peças, não a média dos %), e embaixo aparecem as peças e quantos itens entraram na conta.
+O total muda na hora ao filtrar família ou item, usa as mesmas cores da matriz e também aparece no Excel.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

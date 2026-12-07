@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.09"
+VERSAO = "5.10"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -6208,7 +6208,7 @@ def dados_matriz(de, ate):
         it = itens.setdefault(x["produto"], {"produto": x["produto"], "descricao": "", "familia": "", "forn": {}})
         it["descricao"] = it["descricao"] or (x["descricao"] or "")
         it["familia"] = it["familia"] or (x["familia"] or "")
-        it["forn"][x["forn"]] = {"pct": round(x["ab"] / x["total"] * 100, 1), "pecas": round(x["total"], 3),
+        it["forn"][x["forn"]] = {"pct": round(x["ab"] / x["total"] * 100, 1), "pecas": round(x["total"], 3), "ab": round(x["ab"], 3),
                                  "invoices": x["invoices"]}
     lista = sorted(itens.values(), key=lambda i: ((i["familia"] or "~").lower(), i["produto"]))
     return {"itens": lista, "familias": sorted({i["familia"] for i in lista if i["familia"]}, key=str.lower)}
@@ -6216,6 +6216,16 @@ def dados_matriz(de, ate):
 
 def fornecedores_da_matriz(itens):
     return sorted({f for i in itens for f in i["forn"]}, key=str.lower)
+
+
+def totais_matriz(itens, forns):
+    """v5.10: % de A + B de cada fornecedor somando as peças de todos os itens filtrados (ponderado pelas peças)."""
+    tot = {}
+    for f in forns:
+        cels = [i["forn"][f] for i in itens if f in i["forn"]]
+        pecas, ab = sum(c["pecas"] for c in cels), sum(c["ab"] for c in cels)
+        tot[f] = {"pct": round(ab / pecas * 100, 1) if pecas else None, "pecas": round(pecas, 3), "itens": len(cels)}
+    return tot
 
 
 @app.route("/relatorios/matriz")
@@ -6228,15 +6238,19 @@ def relatorio_matriz(fmt=None):
     if fmt == "xlsx":
         itens = filtrar_matriz(x["itens"], familia, item)
         forns = fornecedores_da_matriz(itens)
+        tot = totais_matriz(itens, forns)
         filtros = " · ".join(t for t in (familia and f"família {familia}", item and f"item contém “{item}”") if t)
         abas = [{"nome": "% A + B", "titulo": f"Matriz de fornecedores · % de peças A + B · {_txt_periodo(de, ate)}"
                  + (f" · {filtros}" if filtros else ""),
                  "cab": ["Família", "Item", "Descrição", "Fornecedores"] + forns,
                  "linhas": [[i["familia"] or "—", i["produto"], i["descricao"], len(i["forn"])]
-                            + [i["forn"][f]["pct"] if f in i["forn"] else "—" for f in forns] for i in itens]},
+                            + [i["forn"][f]["pct"] if f in i["forn"] else "—" for f in forns] for i in itens]
+                 + ([["Total do filtro", "", f"{len(itens)} item(ns) · % ponderado pelas peças", ""]
+                     + [tot[f]["pct"] if tot[f]["pct"] is not None else "—" for f in forns]] if itens else [])},
                 {"nome": "Peças inspecionadas", "cab": ["Família", "Item", "Descrição"] + forns,
                  "linhas": [[i["familia"] or "—", i["produto"], i["descricao"]]
-                            + [i["forn"][f]["pecas"] if f in i["forn"] else "—" for f in forns] for i in itens]}]
+                            + [i["forn"][f]["pecas"] if f in i["forn"] else "—" for f in forns] for i in itens]
+                 + ([["Total do filtro", "", f"{len(itens)} item(ns)"] + [tot[f]["pecas"] for f in forns]] if itens else [])}]
         return _baixar(exp_imp.xlsx(abas), f"matriz-fornecedores-{de}-a-{ate}.xlsx", XLSX_MIME)
     return render_template("rel_matriz.html", x=x, de=de, ate=ate, familia=familia, item=item,
                            periodo=_txt_periodo(de, ate), aba="matriz")

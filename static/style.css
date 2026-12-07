@@ -834,6 +834,11 @@ select.tipo-antigo { border-color: #e0a800; background: #fffbea; }
 .mtz-tabela td.mtz-bom, .mtz-c.mtz-bom { background: #d4f0dc; color: #0f5a2a; }
 .mtz-tabela td.mtz-medio, .mtz-c.mtz-medio { background: #fff3c4; color: #6b5200; }
 .mtz-tabela td.mtz-ruim, .mtz-c.mtz-ruim { background: #fbd5d5; color: #8a1116; }
+.mtz-tabela tfoot td { position: sticky; bottom: 0; z-index: 2; border-top: 2px solid var(--pri); border-bottom: 0; background: #f3f7ff; }
+.mtz-tabela tfoot td.mtz-fixa1, .mtz-tabela tfoot td.mtz-fixa2 { z-index: 3; }
+.mtz-tabela tfoot td.mtz-cel { font-size: .95rem; }
+.mtz-tabela tfoot td.mtz-bom { background: #bfe8cc; } .mtz-tabela tfoot td.mtz-medio { background: #ffeaa0; } .mtz-tabela tfoot td.mtz-ruim { background: #f7c0c0; }
+.mtz-tabela tfoot td.mtz-fixa2 small { display: block; color: var(--suave); font-weight: 400; }
 .mtz-tabela td.mtz-vazio { color: #b0b8c1; font-weight: 400; }
 .mtz-faixas { display: inline-flex; gap: .3rem; margin-left: .4rem; }
 .mtz-c { padding: 0 .4rem; border-radius: 4px; font-weight: 600; font-size: .78rem; }
