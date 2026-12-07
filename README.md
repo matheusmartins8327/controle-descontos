@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.10)
+# Controle de Invoices e Descontos (v5.11)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -300,6 +300,10 @@ v5.10: na **Matriz de fornecedores**, uma linha **"Total do filtro"** no rodapé
 tabela) mostra o **% de A + B de cada fornecedor** considerando todos os itens do filtro atual. O cálculo soma as peças de
 todos esses itens (ponderado pelas peças, não a média dos %), e embaixo aparecem as peças e quantos itens entraram na conta.
 O total muda na hora ao filtrar família ou item, usa as mesmas cores da matriz e também aparece no Excel.
+v5.11: fornecedor configurado como **"Sem desconto"** não gera mais pendência de envio de relatório: nem "Enviar o
+relatório de inspeção (desconto) ao fornecedor" nem "Relatórios de qualidade pendentes de aprovação / em preparação". Na aba
+Qualidade, os itens desses fornecedores aparecem como **"Sem relatório (fornecedor sem desconto)"** (contados na coluna
+"Sem relatório"); relatórios que já tinham sido enviados continuam no histórico. Desligando a marcação, tudo volta ao normal.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

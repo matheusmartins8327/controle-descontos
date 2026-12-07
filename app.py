@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.10"
+VERSAO = "5.11"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1570,7 +1570,9 @@ def listar_pendencias(invoices, perfil=None):
             continue
         d = r["desconto"]
         # v4.76: desconto ainda não aprovado pelo fornecedor aparece sempre (inclusive em invoices da carga de histórico)
-        if adm and d and d["status"] == "PENDENTE":
+        # v5.11: fornecedor "Sem desconto" não recebe relatório (nem de desconto nem de qualidade): sem pendência de envio
+        sem_rel = r.get("sem_desconto_fornecedor")
+        if adm and d and d["status"] == "PENDENTE" and not sem_rel:
             add(r, "Enviar o relatório de inspeção (desconto) ao fornecedor", "admin", d["data_relatorio"], d["valor_final"])
         if adm and d and d["status"] == "ENVIADO":
             # v4.79: a pendência vence 7 dias depois do envio do relatório (prazo dado ao fornecedor no e-mail)
@@ -1592,7 +1594,7 @@ def listar_pendencias(invoices, perfil=None):
             else:
                 add(r, "Aguardando inspeção: registrar a inspeção", "admin", r["data_chegada"])
         # v4.91: relatórios de qualidade por item (aprovação da Engenharia de Processos)
-        cq = qual.get(r["id"]) or {}
+        cq = {} if sem_rel else (qual.get(r["id"]) or {})
         n_aprovar = cq.get(qld.PENDENTE, 0) + cq.get(qld.DESATUALIZADO, 0)
         if adm and n_aprovar:
             add(r, f"Relatórios de qualidade pendentes de aprovação ({n_aprovar} item(ns))", "admin", atencao=True,
@@ -9045,6 +9047,11 @@ def q_item(r, produto, eventos=None, historico=False):
 
     if not evs:
         situacao = qld.AGUARDANDO if (fotos or rcq) else qld.SEM_INSPECAO
+    elif r.get("sem_desconto_fornecedor") and not (rel and rel["enviado_em"]):
+        # v5.11: fornecedor "Sem desconto" não recebe relatório de qualidade (o que já foi enviado continua no histórico)
+        situacao = qld.SEM_DESCONTO
+        if gera:
+            avisos.append("Fornecedor configurado como \"Sem desconto\": o relatório de qualidade não é enviado e não gera pendência")
     elif not gera:
         situacao = qld.SEM_RELATORIO
         if fotos:

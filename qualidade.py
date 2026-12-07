@@ -29,9 +29,10 @@ APROVADO = "Aprovado"
 ENVIADO = "Enviado"
 SEM_RELATORIO = "Sem relatório (100% A)"
 SEM_INSPECAO = "Sem inspeção"
-ORDEM_SITUACOES = [PENDENTE, DESATUALIZADO, PREPARACAO, DEVOLVIDO, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_INSPECAO]
+SEM_DESCONTO = "Sem relatório (fornecedor sem desconto)"  # v5.11
+ORDEM_SITUACOES = [PENDENTE, DESATUALIZADO, PREPARACAO, DEVOLVIDO, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_DESCONTO, SEM_INSPECAO]
 CLASSE_SITUACAO = {PENDENTE: "q-pendente", DESATUALIZADO: "q-pendente", PREPARACAO: "q-preparo", DEVOLVIDO: "q-preparo",
-                   AGUARDANDO: "q-espera", APROVADO: "q-ok", ENVIADO: "q-enviado", SEM_RELATORIO: "q-nada", SEM_INSPECAO: "q-nada"}
+                   AGUARDANDO: "q-espera", APROVADO: "q-ok", ENVIADO: "q-enviado", SEM_RELATORIO: "q-nada", SEM_DESCONTO: "q-nada", SEM_INSPECAO: "q-nada"}
 
 
 def norm_produto(p):

@@ -41,7 +41,7 @@
         <td class="num">{{ c.get(qld.AGUARDANDO) or '' }}</td>
         <td class="num">{{ c.get(qld.APROVADO) or '' }}</td>
         <td class="num">{{ c.get(qld.ENVIADO) or '' }}</td>
-        <td class="num">{{ c.get(qld.SEM_RELATORIO) or '' }}</td>
+        <td class="num">{{ (c.get(qld.SEM_RELATORIO, 0) + c.get(qld.SEM_DESCONTO, 0)) or '' }}</td>
         {% endif %}
       </tr>
     {% endfor %}
