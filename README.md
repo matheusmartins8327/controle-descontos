@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.11)
+# Controle de Invoices e Descontos (v5.12)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -304,6 +304,10 @@ v5.11: fornecedor configurado como **"Sem desconto"** não gera mais pendência 
 relatório de inspeção (desconto) ao fornecedor" nem "Relatórios de qualidade pendentes de aprovação / em preparação". Na aba
 Qualidade, os itens desses fornecedores aparecem como **"Sem relatório (fornecedor sem desconto)"** (contados na coluna
 "Sem relatório"); relatórios que já tinham sido enviados continuam no histórico. Desligando a marcação, tudo volta ao normal.
+v5.12: os **Relatórios de qualidade** por item ficam **desativados** até a mudança de processo acontecer: a aba some do
+menu, não aparecem pendências de relatórios de qualidade e o perfil CQR vê só um aviso. O restante do sistema funciona como
+antes. Para ligar ou desligar: Administração → Sistema → "Relatórios de qualidade por item". Fotos, medições e aprovações já
+cadastradas ficam guardadas.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

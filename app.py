@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.11"
+VERSAO = "5.12"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -945,13 +945,28 @@ def pode(perfil_necessario):
 ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login"}
 
 
+def qualidade_ativa():
+    """v5.12: os Relatórios de qualidade ficam desativados até o administrador ligá-los em Sistema (padrão: desligado).
+    Desligado, a aba some do menu, não gera pendências e as telas não abrem; os dados já cadastrados são mantidos."""
+    if "qualidade_ativa" not in g:
+        g.qualidade_ativa = config("qualidade_ativo", "0") == "1"
+    return g.qualidade_ativa
+
+
 @app.before_request
 def restringir_cqr():
-    """v4.91: o perfil CQR só usa a aba Relatórios de Qualidade (sem valores, descontos ou pagamentos)."""
-    if g.usuario is None or g.usuario["perfil"] != "cqr":
+    """v4.91: o perfil CQR só usa a aba Relatórios de Qualidade (sem valores, descontos ou pagamentos).
+    v5.12: com os relatórios de qualidade desativados, ninguém abre as telas qualidade*."""
+    if g.usuario is None:
         return None
     ep = request.endpoint or ""
-    if ep in ENDPOINTS_CQR or ep.startswith("qualidade"):
+    cqr = g.usuario["perfil"] == "cqr"
+    if ep.startswith("qualidade") and not qualidade_ativa():
+        if cqr:
+            return render_template("qualidade_inativa.html")
+        flash("Os Relatórios de qualidade estão desativados no momento (Administração → Sistema).", "erro")
+        return redirect(url_for("painel"))
+    if not cqr or ep in ENDPOINTS_CQR or ep.startswith("qualidade"):
         return None
     return redirect(url_for("qualidade"))
 
@@ -1376,7 +1391,7 @@ app.jinja_env.globals.update(
     csrf_token=lambda: csrf_token(), PERFIS=PERFIS, SETORES=SETORES, MOEDAS=MOEDAS, CONDICOES=CONDICOES, SITUACOES=SITUACOES,
     CAMPOS_ETAPA=CAMPOS_ETAPA, TITULO_ETAPA=TITULO_ETAPA, SITUACOES_EXIGENCIA=SITUACOES_EXIGENCIA, ORDEM_LOGISTICA=ORDEM_LOGISTICA, CORES_CANAL=CORES_CANAL,
     STATUS_DESCONTO=STATUS_DESCONTO, TIPOS_PAGAMENTO=TIPOS_PAGAMENTO,
-    pode=lambda perfil: pode(perfil), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
+    pode=lambda perfil: pode(perfil), qualidade_ativa=lambda: qualidade_ativa(), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
     etapa_concluida=etapa_concluida, PRAZO_ANTECIPADO_DIAS=PRAZO_ANTECIPADO_DIAS, PRAZO_LIBERACAO_DIAS_UTEIS=PRAZO_LIBERACAO_DIAS_UTEIS, etapa_faltando=lambda r, e: etapa_faltando(r, e),
     criacao_faltando=lambda r: criacao_faltando(r), opcionais_faltando=lambda r: opcionais_faltando(r),
 )
@@ -6431,6 +6446,17 @@ def sistema():
                                "SELECT status, COUNT(*) FROM documentos GROUP BY status")})
 
 
+@app.route("/sistema/qualidade", methods=["POST"])
+@somente_admin
+def sistema_qualidade():
+    """v5.12: liga ou desliga os Relatórios de qualidade por item."""
+    ligar = request.form.get("ativo") == "1"
+    salvar_config("qualidade_ativo", "1" if ligar else "0")
+    get_db().commit()
+    flash("Relatórios de qualidade ativados." if ligar else "Relatórios de qualidade desativados.", "ok")
+    return redirect(url_for("sistema") + "#qualidade")
+
+
 # Tabelas com dados de invoices (na ordem de exclusão). Usuários, fornecedores, configurações (e-mails,
 # destinatários, agendador) e a conta de envio são mantidos.
 TABELAS_INVOICES = ["relatorios_versoes", "desconto_ajustes", "inspecao_reclass", "inspecao_eventos", "duimp_dados", "revisoes_desconto", "deducoes", "deducoes_avulsas", "descontos", "pagamentos", "invoice_itens", "condicao_parcelas",
@@ -9152,6 +9178,8 @@ def q_resumo_invoice(r):
 
 def q_pendencias():
     """{invoice_id: {situação: quantidade de itens}} dos invoices ativos (para a aba Pendências)."""
+    if not qualidade_ativa():  # v5.12: desativados não geram pendências
+        return {}
     if "q_pendencias" not in g:
         out = {}
         try:

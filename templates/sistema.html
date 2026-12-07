@@ -33,6 +33,20 @@
   <ul class="historico">{% for b in backups %}<li>{{ b }}</li>{% endfor %}</ul>
   {% else %}<p class="vazio">Nenhum backup ainda. Eles são criados a cada atualização e diariamente no servidor.</p>{% endif %}
 </section>
+<section class="bloco" id="qualidade">
+  <h2>Relatórios de qualidade por item</h2>
+  {% if qualidade_ativa() %}
+  <p>Situação: <strong>ativados</strong>. A aba Relatórios de qualidade aparece no menu e os itens pendentes de aprovação aparecem em Pendências.</p>
+  {% else %}
+  <p>Situação: <strong>desativados</strong>. A aba não aparece no menu, não há pendências de relatórios de qualidade e o perfil CQR
+    só vê um aviso. Fotos, medições e aprovações já cadastradas ficam guardadas e voltam a aparecer ao ativar.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('sistema_qualidade') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="ativo" value="{{ '0' if qualidade_ativa() else '1' }}">
+    <button class="btn">{{ 'Desativar' if qualidade_ativa() else 'Ativar' }} relatórios de qualidade</button>
+  </form>
+</section>
 <section class="bloco" id="tratar-historico">
   <h2>Tratar invoices como histórico</h2>
   <p class="sub">Os invoices informados passam a ser tratados como os da carga de histórico: <strong>não geram pendências</strong>, as etapas
