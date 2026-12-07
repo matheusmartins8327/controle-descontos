@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.12)
+# Controle de Invoices e Descontos (v5.13)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -308,6 +308,14 @@ v5.12: os **Relatórios de qualidade** por item ficam **desativados** até a mud
 menu, não aparecem pendências de relatórios de qualidade e o perfil CQR vê só um aviso. O restante do sistema funciona como
 antes. Para ligar ou desligar: Administração → Sistema → "Relatórios de qualidade por item". Fotos, medições e aprovações já
 cadastradas ficam guardadas.
+
+v5.13: no relatório **Relatórios → Qualidade → Descontos**, o período (De/Até) passa a valer pela **data do relatório
+enviado ao fornecedor** (envio ou registro pela plataforma ou, sem isso, quando o desconto foi marcado como enviado), e não
+mais pela data de fim da inspeção. Invoices inspecionados sem desconto (não há relatório a enviar) continuam entrando pela
+data de fim da inspeção; desconto cujo relatório ainda não foi enviado fica fora do período e aparece em "Em aberto". O
+gráfico "Descontos por mês" também usa a data do envio. A tabela **Em aberto** ganhou a coluna **Relatório enviado** ("não
+enviado" quando ainda falta enviar), e o Excel/PDF trazem a mesma coluna (a aba "Descontos" mostra o envio e o fim da
+inspeção).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

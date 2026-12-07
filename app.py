@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.12"
+VERSAO = "5.13"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5694,13 +5694,27 @@ def _dif(previsto, real):
 SITUACAO_DESCONTO_CURTA = {"PENDENTE": "Aguardando envio", "ENVIADO": "Aguardando aprovação", "APROVADO": "Aprovado"}
 
 
+def data_relatorio_enviado(r):
+    """v5.13: data em que o relatório de desconto foi enviado ao fornecedor (só quando já foi enviado ou aprovado)."""
+    d = r["desconto"]
+    return data_envio_desconto(r, d) if d and d["status"] in ("ENVIADO", "APROVADO") else None
+
+
 def dados_descontos(de, ate, fornecedor_id=None):
-    """Invoices inspecionados no período (fim da inspeção entre de e ate), descontos, qualidade A/B/C/D por fornecedor
-    (eventos com REPORT DATE no período) e o que ainda está em aberto (saldo a deduzir, a qualquer data)."""
+    """Invoices do período, descontos, qualidade A/B/C/D por fornecedor (eventos com REPORT DATE no período) e o que ainda
+    está em aberto (saldo a deduzir, a qualquer data). v5.13: o período vale pela data do relatório enviado ao fornecedor;
+    invoice sem desconto (não há relatório a enviar) entra pela data de fim da inspeção; desconto ainda não enviado não
+    entra no período (aparece em "Em aberto")."""
     db = get_db()
     todos = [r for r in todos_invoices() if fornecedor_id is None or r["fornecedor_id"] == fornecedor_id]
-    insp_ = [r for r in todos if r["tem_desconto"] is not None and r["data_fim_inspecao"]
-             and de <= r["data_fim_inspecao"][:10] <= ate]
+    insp_ = []
+    for r in todos:
+        if r["tem_desconto"] is None or not r["data_fim_inspecao"]:
+            continue
+        r["data_rel_enviado"] = data_relatorio_enviado(r)
+        r["data_ref"] = r["data_rel_enviado"] or (None if r["desconto"] else r["data_fim_inspecao"][:10])
+        if r["data_ref"] and de <= r["data_ref"] <= ate:
+            insp_.append(r)
     moedas = sorted({r["moeda"] for r in insp_}, key=lambda m: (m != "USD", m))
     resumo = {}
     for m in moedas:
@@ -5713,8 +5727,8 @@ def dados_descontos(de, ate, fornecedor_id=None):
     por_mes, por_forn = {}, {}
     for r in insp_:
         v = r["desconto"]["valor_final"] if r["desconto"] else 0
-        mes = rimp.mes_ano(r["data_fim_inspecao"])
-        chave_mes = r["data_fim_inspecao"][:7]
+        mes = rimp.mes_ano(r["data_ref"])
+        chave_mes = r["data_ref"][:7]
         por_mes.setdefault(r["moeda"], {}).setdefault(chave_mes, [mes, 0])[1] += v
         f = por_forn.setdefault((r["moeda"], r["fornecedor"]), {"valor": 0, "desconto": 0, "n": 0})
         f["valor"] += r["valor_invoice"]
@@ -5753,11 +5767,11 @@ def dados_descontos(de, ate, fornecedor_id=None):
             abertos.append({"id": r["id"], "fornecedor": r["fornecedor"], "invoice": r["numero"], "moeda": r["moeda"],
                             "valor": d["valor_final"], "deduzido": r["deduzido"], "saldo": r["saldo_a_deduzir"],
                             "situacao": SITUACAO_DESCONTO_CURTA.get(d["status"], d["status"]), "status": d["status"],
-                            "data": d["data_relatorio"]})
+                            "data": d["data_relatorio"], "enviado": data_relatorio_enviado(r)})
     for a in avulsos_de(fornecedor_id):
         if a["saldo"] > TOLERANCIA:
             abertos.append({"id": None, "fornecedor": a["fornecedor"], "invoice": "Desconto avulso", "moeda": a["moeda"],
-                            "valor": a["valor"], "deduzido": a["deduzido"], "saldo": a["saldo"], "situacao": "Aprovado",
+                            "valor": a["valor"], "deduzido": a["deduzido"], "saldo": a["saldo"], "situacao": "Aprovado", "enviado": None,
                             "status": "APROVADO", "data": a["criado_em"][:10]})
     abertos.sort(key=lambda x: ({"PENDENTE": 0, "ENVIADO": 1}.get(x["status"], 2), x["fornecedor"].lower(), x["data"] or ""))
     saldo = {}
@@ -5780,9 +5794,9 @@ def _cartoes_descontos(x):
     n_desc = sum(v["com_desconto"] for v in x["resumo"].values())
     tq = x["tot_q"]
     return [
-        ("Invoices inspecionados", str(n_insp), "neutro", f"{n_desc} com desconto" if n_insp else ""),
+        ("Invoices no período", str(n_insp), "neutro", f"{n_desc} com relatório de desconto enviado" if n_insp else ""),
         ("Total de descontos", por_moeda({m: v["desconto"] for m, v in x["resumo"].items()}, lambda m, v: fmt_moeda(v, m)),
-         "neutro", "no período"),
+         "neutro", "relatórios enviados no período"),
         ("% sobre o valor inspecionado", por_moeda({m: v["pct"] for m, v in x["resumo"].items()},
                                                    lambda m, v: ("—" if v is None else rimp.num(v * 100, 1, "%"))
                                                    + (f" ({m})" if len(x["resumo"]) > 1 else "")),
@@ -5831,18 +5845,22 @@ def relatorio_descontos(fmt=None):
     cartoes = _cartoes_descontos(x)
     periodo = _txt_periodo(de, ate)
     nome = f"descontos-{de}-a-{ate}"
-    linhas_abertos = [[a["fornecedor"], a["invoice"], a["moeda"], a["valor"], a["deduzido"], a["saldo"], a["situacao"]]
-                      for a in x["abertos"]]
-    cab_abertos = ["Fornecedor", "Invoice", "Moeda", "Desconto", "Deduzido", "Saldo a deduzir", "Situação"]
+    linhas_abertos = [[a["fornecedor"], a["invoice"],
+                       rimp.dma(a["enviado"]) if a["enviado"] else ("não enviado" if a["status"] == "PENDENTE" else "—"), a["moeda"], a["valor"],
+                       a["deduzido"], a["saldo"], a["situacao"]] for a in x["abertos"]]
+    cab_abertos = ["Fornecedor", "Invoice", "Relatório enviado", "Moeda", "Desconto", "Deduzido", "Saldo a deduzir", "Situação"]
     if fmt == "xlsx":
         abas = [{"nome": "Descontos", "titulo": f"Descontos · inspeções de {periodo}",
-                 "cab": ["Fornecedor", "Invoice", "Moeda", "Fim da inspeção", "Valor do invoice", "Desconto", "% do invoice", "Situação"],
-                 "linhas": [[r["fornecedor"], r["numero"], r["moeda"], rimp.dma(r["data_fim_inspecao"]), r["valor_invoice"],
+                 "cab": ["Fornecedor", "Invoice", "Moeda", "Relatório enviado", "Fim da inspeção", "Valor do invoice", "Desconto",
+                         "% do invoice", "Situação"],
+                 "linhas": [[r["fornecedor"], r["numero"], r["moeda"],
+                             rimp.dma(r["data_rel_enviado"]) if r["data_rel_enviado"] else "Sem relatório (sem desconto)",
+                             rimp.dma(r["data_fim_inspecao"]), r["valor_invoice"],
                              r["desconto"]["valor_final"] if r["desconto"] else 0,
                              round((r["desconto"]["valor_final"] if r["desconto"] else 0) / r["valor_invoice"] * 100, 1)
                              if r["valor_invoice"] else "—",
                              SITUACAO_DESCONTO_CURTA.get(r["desconto"]["status"]) if r["desconto"] else "Sem desconto"]
-                            for r in sorted(x["insp"], key=lambda r: r["data_fim_inspecao"])]},
+                            for r in sorted(x["insp"], key=lambda r: r["data_ref"])]},
                 {"nome": "Por fornecedor", "cab": ["Fornecedor", "Moeda", "Invoices", "Valor inspecionado", "Desconto", "% desconto"],
                  "linhas": [[t["fornecedor"], t["moeda"], t["invoices"], t["valor"], t["desconto"],
                              round(t["pct"] * 100, 1) if t["pct"] is not None else "—"] for t in x["tabela_forn"]]},
@@ -5862,7 +5880,7 @@ def relatorio_descontos(fmt=None):
                                                          for q_ in x["qualidade"]], "pct", False))
         pdf.graficos_lado_a_lado(graf)
         pdf.h2("Em aberto")
-        pdf.tabela(cab_abertos, linhas_abertos, [16, 12, 6, 10, 10, 10, 14], vazio="Nenhum desconto em aberto.")
+        pdf.tabela(cab_abertos, linhas_abertos, [15, 12, 9, 5, 10, 10, 10, 13], vazio="Nenhum desconto em aberto.")
         return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
     fornecedores = get_db().execute("SELECT id, nome FROM fornecedores ORDER BY nome").fetchall()
     qual_js = {"rotulos": [f"{q_['fornecedor']} ({rimp.num(q_['total'], 0)})" for q_ in x["qualidade"]],
