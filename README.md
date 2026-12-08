@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.15)
+# Controle de Invoices e Descontos (v5.16)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -325,6 +325,10 @@ cada coluna, como na aba Descontos e inspeções.
 
 v5.15: o **Banco de débito** não trava mais o processo: a etapa de Embarque é concluída sem ele e o invoice segue para as
 próximas etapas. O campo continua como **pendência do Financeiro** (aba Pendências e e-mail ao cadastrar o ETA real) até ser preenchido.
+
+v5.16: a **Data da HAWB** também não trava mais o processo: a Coleta é concluída com a data de liberação e a data real de
+coleta, e o invoice segue. Depois da coleta, a HAWB vazia fica como **pendência da Importação** ("Informar a data da HAWB")
+até ser preenchida. Enquanto isso, as parcelas após a HAWB ficam sem vencimento (a definir), como antes.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.15"
+VERSAO = "5.16"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -93,7 +93,7 @@ CAMPOS_ETAPA = {
     "COLETA": [("data_liberacao_coleta", "Data de liberação da coleta", "data", True),  # v5.05: saiu do cadastro
                ("data_prog_coleta", "Data programada de coleta", "data", False),       # v5.05: saiu do cadastro
                ("data_coleta", "Data real de coleta", "data", True),
-               ("data_hawb", "Data da HAWB", "data", True)],
+               ("data_hawb", "Data da HAWB", "data", False)],  # v5.16: não trava; pendência da Importação
     "EMBARQUE": [("etd_planejado", "ETD planejado", "data", True),
                  ("etd_real", "ETD real", "data", True),
                  ("eta_planejado", "ETA planejado", "data", True),
@@ -1627,6 +1627,10 @@ def listar_pendencias(invoices, perfil=None):
             if falta:
                 add(r, f"{TITULO_ETAPA[sit]}: falta " + ", ".join(falta), "importacao",
                     r["data_prog_chegada"] if sit == "CHEGADA" else None)
+        # v5.16: a HAWB não trava a Coleta, mas fica pendente para a Importação depois da coleta (base do vencimento a prazo)
+        if imp and r["data_coleta"] and not r["data_hawb"]:
+            add(r, "Informar a data da HAWB (base do vencimento das parcelas após a HAWB)", "importacao",
+                r["data_coleta"], atencao=True)
         opcionais = [] if r["historico"] else opcionais_faltando(r)
         if imp and opcionais:
             add(r, "Informações não obrigatórias a preencher: " + ", ".join(opcionais), "importacao")
@@ -1967,7 +1971,8 @@ def ler_form_invoice():
 # Cadastro do invoice: obrigatórios para concluir a etapa de criação e opcionais que ficam pendentes no painel
 OPCIONAIS_CADASTRO = [("agente_carga", "Agente de carga"), ("despachante", "Despachante")]
 # campos não obrigatórios que não geram pendência (grupo de consolidação também não, por não estar na lista acima)
-SEM_PENDENCIA = {"exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo"}
+SEM_PENDENCIA = {"exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo",
+                 "data_hawb"}  # v5.16: a HAWB tem pendência própria (listar_pendencias)
 
 
 
