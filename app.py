@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.14"
+VERSAO = "5.15"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2066,8 +2066,7 @@ def etapa_faltando(r, etapa):
     falta = [rot for campo, rot, _t, obrig in CAMPOS_ETAPA[etapa] if obrig and not r[campo]
              and not (campo == "chave_duimp" and r["chave_duimp_dispensada"])
              and not (campo == "data_liberacao_coleta" and r["liberacao_coleta_dispensada"])]
-    if etapa == "EMBARQUE" and not r["banco_debito"]:
-        falta.append("Banco de débito (Financeiro)")
+    # v5.15: o banco de débito não trava mais o Embarque; fica só como pendência do Financeiro até ser preenchido
     if etapa == "DESEMBARACO" and not tem_duimp(r):
         falta.insert(1, "DUIMP (arquivo anexado)")
     return falta
@@ -7738,7 +7737,7 @@ def gerar_emails(r, antigo, novo):
                          [f"ETA real cadastrado em {fmt_data(novo['eta_real'])}.",
                           "Pendência do Financeiro no sistema Controle de Invoices: preencher o campo "
                           "\"Banco de débito\" na etapa de Embarque (seção Logística do invoice)."],
-                         "A etapa de Embarque é concluída quando esse campo estiver preenchido no sistema.")
+                         "O processo segue normalmente; o campo fica pendente para o Financeiro até ser preenchido.")
 
     # pagamento após a HAWB liberado pela Engenharia de Processos
     # (fotografias antigas, sem "liberado", contam como sem mudança)

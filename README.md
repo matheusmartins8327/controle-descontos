@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.14)
+# Controle de Invoices e Descontos (v5.15)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -322,6 +322,9 @@ recente ao mais antigo**. Os descontos com relatório ainda não enviado ficam n
 descontos avulsos (sem relatório) no fim. O Excel e o PDF seguem a mesma ordem. A tabela também ganhou **filtros por coluna** (lista de
 fornecedores e de situações; busca por invoice e pela data do envio, ex.: "11/2026") e ordenação ao clicar no título de
 cada coluna, como na aba Descontos e inspeções.
+
+v5.15: o **Banco de débito** não trava mais o processo: a etapa de Embarque é concluída sem ele e o invoice segue para as
+próximas etapas. O campo continua como **pendência do Financeiro** (aba Pendências e e-mail ao cadastrar o ETA real) até ser preenchido.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

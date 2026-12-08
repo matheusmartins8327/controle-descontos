@@ -239,10 +239,10 @@
         {% if fin %}
         <form method="post" action="{{ url_for('invoice_banco', id=r.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <label>Banco de débito * <small>(Financeiro)</small><input name="banco_debito" value="{{ r.banco_debito or '' }}" required></label>
+          <label>Banco de débito <small>(Financeiro · não trava o processo)</small><input name="banco_debito" value="{{ r.banco_debito or '' }}"></label>
           <button class="btn pequeno">Salvar banco</button>
         </form>
-        {% else %}<dl><dt>Banco de débito * <small>(Financeiro)</small></dt><dd>{{ r.banco_debito or 'Pendente' }}</dd></dl>{% endif %}
+        {% else %}<dl><dt>Banco de débito <small>(Financeiro · não trava o processo)</small></dt><dd>{{ r.banco_debito or 'Pendente' }}</dd></dl>{% endif %}
         </div>
       {% endif %}
     </div>
