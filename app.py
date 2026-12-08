@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.13"
+VERSAO = "5.14"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5773,7 +5773,11 @@ def dados_descontos(de, ate, fornecedor_id=None):
             abertos.append({"id": None, "fornecedor": a["fornecedor"], "invoice": "Desconto avulso", "moeda": a["moeda"],
                             "valor": a["valor"], "deduzido": a["deduzido"], "saldo": a["saldo"], "situacao": "Aprovado", "enviado": None,
                             "status": "APROVADO", "data": a["criado_em"][:10]})
-    abertos.sort(key=lambda x: ({"PENDENTE": 0, "ENVIADO": 1}.get(x["status"], 2), x["fornecedor"].lower(), x["data"] or ""))
+    # v5.14: pela data do relatório enviado, do mais recente ao mais antigo; antes, os ainda não enviados (a enviar);
+    # no fim, os sem relatório (descontos avulsos). Mesma data: pelo fornecedor.
+    abertos.sort(key=lambda x: (x["fornecedor"].lower(), x["invoice"]))
+    abertos.sort(key=lambda x: x["enviado"] or "", reverse=True)
+    abertos.sort(key=lambda x: 0 if x["status"] == "PENDENTE" else (1 if x["enviado"] else 2))
     saldo = {}
     aguardando = {}
     for x in abertos:

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.13)
+# Controle de Invoices e Descontos (v5.14)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -316,6 +316,12 @@ data de fim da inspeção; desconto cujo relatório ainda não foi enviado fica 
 gráfico "Descontos por mês" também usa a data do envio. A tabela **Em aberto** ganhou a coluna **Relatório enviado** ("não
 enviado" quando ainda falta enviar), e o Excel/PDF trazem a mesma coluna (a aba "Descontos" mostra o envio e o fim da
 inspeção).
+
+v5.14: no relatório **Descontos**, a tabela **Em aberto** passa a vir em ordem de **data do relatório enviado, do mais
+recente ao mais antigo**. Os descontos com relatório ainda não enviado ficam no topo (são os que faltam enviar) e os
+descontos avulsos (sem relatório) no fim. O Excel e o PDF seguem a mesma ordem. A tabela também ganhou **filtros por coluna** (lista de
+fornecedores e de situações; busca por invoice e pela data do envio, ex.: "11/2026") e ordenação ao clicar no título de
+cada coluna, como na aba Descontos e inspeções.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
