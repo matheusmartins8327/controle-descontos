@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.18)
+# Controle de Invoices e Descontos (v5.19)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -350,6 +350,10 @@ de Processos). Na aba Processos de importação (ao abrir o invoice) e na seçã
 o nome cadastrado: "Agente de carga: …" e "Despachante: …". Enquanto não marcadas, geram a pendência da Importação "Enviar o
 processo ao agente de carga/despachante (nome)", sem travar o processo. Só aparecem depois do cadastro concluído e quando o nome
 está informado; invoices que já chegaram à fábrica e os da carga de histórico não viram pendência.
+
+v5.19: na aba Processos de importação, as marcações de envio ao **agente de carga** e ao **despachante** passaram para a
+linha de cada invoice (sem precisar abrir), ao lado do anexo da DUIMP; aparecem também em invoices com cadastro incompleto.
+Na tela do invoice continuam no topo da seção Logística.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -1038,3 +1038,11 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .envio-parceiros form.pendente { border-color: #f0c36d; background: #fffaf0; }
 .envio-parceiros form.ok { border-color: #b7dfc3; background: #f1f9f3; }
 .envio-parceiros form.sem-nome { opacity: .7; }
+/* v5.19: envio ao agente/despachante na linha do invoice (aba Importação) */
+.envio-chips { flex: 0 0 auto; display: inline-flex; gap: .35rem; margin-right: .5rem; }
+.envio-chip { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; border: 1px solid var(--borda);
+  border-radius: 99px; padding: .12rem .55rem .12rem .4rem; background: #fff; cursor: pointer; white-space: nowrap; }
+.envio-chip input { width: 14px; height: 14px; margin: 0; accent-color: var(--ok); }
+.envio-chip.pendente { border-color: #f0c36d; background: #fffaf0; }
+.envio-chip.ok { border-color: #b7dfc3; background: #f1f9f3; }
+.envio-chip.sem-nome { opacity: .6; cursor: default; }

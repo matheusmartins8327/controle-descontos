@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_documentos.html" import arquivos, botao_anexar %}
-{% from "_envio.html" import envio_parceiros with context %}
+{% from "_envio.html" import envio_chips, envio_forms with context %}
 {% block titulo %}Importação{% endblock %}
 {% block conteudo %}
 {% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
@@ -9,6 +9,7 @@
     <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span></span>
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
+    {{ envio_chips(r) }}
     {% if r.situacao != 'CRIACAO' %}{% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
     <span class="duimp-chip">{% if r.duimp_arquivos %}<a class="tem" href="{{ url_for('arquivo_ver', aid=r.duimp_arquivos[-1].id) }}" target="_blank" rel="noopener" title="Abrir a DUIMP anexada ({{ r.duimp_arquivos[-1].nome }})">✔ DUIMP</a>
       {% elif editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP') }}{% else %}<span class="falta" title="DUIMP ainda não anexada">sem DUIMP</span>{% endif %}</span>{% endif %}
@@ -19,7 +20,7 @@
     <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
       · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
       {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
-    {{ envio_parceiros(r, url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id) }}
+    {{ envio_forms(r, url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None) ~ '#inv-' ~ r.id) }}
     {% if r.situacao == 'CRIACAO' %}
       <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
         {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>

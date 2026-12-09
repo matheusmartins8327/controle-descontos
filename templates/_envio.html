@@ -14,3 +14,25 @@
 </div>
 {% endif %}
 {% endmacro %}
+
+{# v5.19: versão compacta para a linha do invoice na aba Importação (caixas ligadas a formulários ocultos) #}
+{% macro envio_chips(r) %}
+{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+<span class="envio-chips">
+  {% for quem, nome, rotulo in [('agente', r.agente_carga, 'Agente'), ('despachante', r.despachante, 'Despachante')] %}
+  {% set em = r[quem ~ '_enviado_em'] %}
+  <label class="envio-chip {{ 'ok' if em else ('pendente' if nome else 'sem-nome') }}"
+         title="{{ ('Processo enviado' ~ ((' em ' ~ (em|data)) if em[:4].isdigit() else '')) if em else ('Marque quando enviar o processo ao ' ~ ('agente de carga' if quem == 'agente' else 'despachante') if nome else 'Informe o ' ~ ('agente de carga' if quem == 'agente' else 'despachante') ~ ' no cadastro do invoice') }}">
+    <input type="checkbox" name="enviado" value="1" form="f-envio-{{ quem }}-{{ r.id }}" {{ 'checked' if em }} {{ 'disabled' if not nome and not em }} onchange="this.form.submit()">
+    {{ rotulo }}: <b>{{ nome or '—' }}</b></label>
+  {% endfor %}
+</span>
+{% endif %}
+{% endmacro %}
+
+{% macro envio_forms(r, voltar) %}
+{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+{% for quem in ['agente', 'despachante'] %}<form id="f-envio-{{ quem }}-{{ r.id }}" method="post" action="{{ url_for('envio_parceiro', id=r.id, quem=quem) }}" class="oculto">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ voltar }}"></form>{% endfor %}
+{% endif %}
+{% endmacro %}
