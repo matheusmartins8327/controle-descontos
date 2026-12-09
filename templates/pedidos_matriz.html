@@ -21,6 +21,7 @@
     </select></label>
   <label class="flag-etapa"><input type="checkbox" name="transito" value="1" {{ 'checked' if transito }} onchange="this.form.submit()"> Incluir o que está em trânsito</label>
   {% if m %}<a class="btn" href="{{ url_for('pedidos_matriz', fmt='xlsx', **request.args) }}">Baixar Excel</a>{% endif %}
+  <a class="btn" href="{{ url_for('fornecedores_mega', filtro='pedidos') }}">Relacionar nomes de fornecedores</a>
 </form>
 {% if escolhido %}
 <p class="sub" style="margin:.2rem 0 .8rem">
