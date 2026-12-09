@@ -20,7 +20,7 @@
     <thead><tr><th>Fornecedor (MEGA)</th><th>Fornecedor no sistema</th><th class="num">Pedidos</th><th class="num">Itens</th>
       <th class="num">Ainda não embarcado</th><th class="num">Em trânsito</th><th></th></tr></thead>
     <tbody>{% for x in resumo %}<tr class="{{ 'linha-atencao' if x.sem_relacao and not x.oculto }}">
-      <td>{{ x.mega }}</td><td>{{ x.nome }}{% if x.sem_relacao and not x.oculto %} <small class="erro-texto" title="Confira a relação em Descontos e inspeções → Fornecedores MEGA e o cadastro de Fornecedores. A matriz funciona assim mesmo; só a ativação do controle no sistema depende disso.">não encontrado no cadastro de fornecedores</small>{% endif %}</td>
+      <td>{{ x.mega }}</td><td>{{ x.nome }}{% if x.sem_relacao and not x.oculto %} <a class="erro-texto" href="{{ url_for('fornecedores_mega', filtro='pendentes') }}" title="Relacione o nome do MEGA ao fornecedor do sistema (ou cadastre-o em Fornecedores). A matriz funciona assim mesmo; só a ativação do controle no sistema depende disso.">não encontrado no cadastro de fornecedores — relacionar</a>{% endif %}</td>
       <td class="num">{{ x.pedidos }}</td><td class="num">{{ x.itens }}</td><td class="num">{{ x.aberto|qtd }}</td><td class="num">{{ x.transito|qtd }}</td>
       <td>{% if x.oculto %}<small>oculto na matriz</small>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>

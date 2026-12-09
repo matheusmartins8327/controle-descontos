@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.20"
+VERSAO = "5.21"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2705,7 +2705,7 @@ def envio_parceiro(id, quem):
 @app.route("/invoices/<int:id>/parceiro/<quem>", methods=["POST"])
 @login_obrigatorio
 def parceiro_nome(id, quem):
-    """v5.20: a Importação informa o agente de carga / despachante direto ao lado da marcação de envio (aba Importação
+    """v5.21: a Importação informa o agente de carga / despachante direto ao lado da marcação de envio (aba Importação
     e tela do invoice). Grava no cadastro do invoice, como se fosse corrigido no formulário."""
     if quem not in PARCEIROS_ENVIO:
         abort(404)
@@ -2721,7 +2721,7 @@ def parceiro_nome(id, quem):
     elif nome != (r[campo] or ""):
         db = get_db()
         db.execute(f"UPDATE invoices SET {campo} = ? WHERE id = ?", (nome, id))
-        registrar_evento(id, "Dados do invoice corrigidos", f"{rotulo}: {r[campo] or '—'} → {nome}")
+        registrar_evento(id, "Dados do invoice corrigidos", f"{rotulo[0].upper() + rotulo[1:]}: {r[campo] or '—'} → {nome}")
         db.commit()
         flash(f"{rotulo[0].upper() + rotulo[1:]} salvo: {nome}.", "ok")
     return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#logistica"))
@@ -3998,18 +3998,35 @@ def fornecedores_mega():
         ligados = religar_grupos()
         db.commit()
         flash(f"Relação salva.{f' {ligados} invoice(s) de inspeção passaram a estar ligados ao sistema.' if ligados else ''}", "ok")
-        return redirect(url_for("fornecedores_mega"))
+        return redirect(url_for("fornecedores_mega", filtro=request.args.get("filtro") or None))
     rel = {" ".join(r["nome_mega"].split()).lower(): r for r in db.execute("SELECT * FROM fornecedor_mega")}
     nomes_mega = {}
     for r in db.execute("SELECT fornecedor_excel AS n, COUNT(*) AS q FROM inspecao_eventos WHERE fornecedor_excel IS NOT NULL"
                         " GROUP BY fornecedor_excel"):
         nomes_mega[" ".join(r["n"].split()).lower()] = (r["n"], r["q"])
+    # v5.20: também os fornecedores do extrato de pedidos do MEGA (matriz de pedidos em aberto)
+    pedidos_mega, ocultos = {}, mega_ocultos()
+    for r in db.execute("SELECT fornecedor AS n, COUNT(DISTINCT pedido) AS q FROM mega_pedidos_linhas WHERE saldo > 0"
+                        " GROUP BY fornecedor"):
+        k = " ".join(r["n"].split()).lower()
+        if k not in ocultos:
+            pedidos_mega[k] = (r["n"], r["q"])
+    cadastro = {f["nome"].lower(): f["nome"] for f in db.execute("SELECT nome FROM fornecedores")}
     linhas = []
-    for k in sorted(set(rel) | set(nomes_mega)):
-        nome = nomes_mega.get(k, (rel[k]["nome_mega"] if k in rel else k, 0))
-        linhas.append({"mega": nome[0], "eventos": nome[1], "sistema": rel[k]["nome_sistema"] if k in rel else ""})
-    sistema = [f["nome"] for f in db.execute("SELECT nome FROM fornecedores ORDER BY nome")]
-    return render_template("fornecedores_mega.html", linhas=linhas, sistema=sistema, admin=admin)
+    for k in sorted(set(rel) | set(nomes_mega) | set(pedidos_mega)):
+        nome = nomes_mega.get(k) or pedidos_mega.get(k) or ((rel[k]["nome_mega"], 0) if k in rel else (k, 0))
+        sist = rel[k]["nome_sistema"] if k in rel else ""
+        # sem relação, vale o próprio nome do MEGA se ele existir no cadastro de fornecedores
+        efetivo = sist or nome[0]
+        linhas.append({"mega": nome[0], "eventos": nomes_mega.get(k, (0, 0))[1], "pedidos": pedidos_mega.get(k, (0, 0))[1],
+                       "sistema": sist, "no_cadastro": " ".join(efetivo.split()).lower() in cadastro})
+    filtro = request.args.get("filtro", "")
+    if filtro == "pendentes":
+        linhas = [l for l in linhas if not l["no_cadastro"]]
+    elif filtro == "pedidos":
+        linhas = [l for l in linhas if l["pedidos"]]
+    sistema = sorted(cadastro.values(), key=str.lower)
+    return render_template("fornecedores_mega.html", linhas=linhas, sistema=sistema, admin=admin, filtro=filtro)
 
 
 def janela_laudos(eventos):

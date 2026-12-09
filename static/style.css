@@ -1046,7 +1046,7 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .envio-chip.pendente { border-color: #f0c36d; background: #fffaf0; }
 .envio-chip.ok { border-color: #b7dfc3; background: #f1f9f3; }
 .envio-chip.sem-nome { opacity: .6; cursor: default; }
-/* v5.20: nome do agente/despachante digitado ao lado da marcação */
+/* v5.21: nome do agente/despachante digitado ao lado da marcação */
 .envio-chip.sem-nome { opacity: 1; cursor: default; border-style: dashed; }
 .envio-chip .envio-nome { width: 120px; font-size: .78rem; padding: .05rem .35rem; border: 1px solid var(--borda); border-radius: 6px; }
 .envio-chip .envio-salvar { font-size: .74rem; padding: .05rem .45rem; border: 1px solid var(--pri); color: var(--pri-escuro);

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.20)
+# Controle de Invoices e Descontos (v5.21)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -355,7 +355,12 @@ v5.19: na aba Processos de importação, as marcações de envio ao **agente de 
 linha de cada invoice (sem precisar abrir), ao lado do anexo da DUIMP; aparecem também em invoices com cadastro incompleto.
 Na tela do invoice continuam no topo da seção Logística.
 
-v5.20: quando o invoice ainda não tem **agente de carga** ou **despachante** cadastrado, ao lado da marcação de envio aparece
+v5.20: a tela **Fornecedores MEGA × sistema** (Descontos e inspeções → Inspeções) passou a listar também os fornecedores do
+extrato de pedidos do MEGA, com a quantidade de pedidos em aberto, e mostra se o nome do sistema existe no cadastro de
+Fornecedores. Filtros "Sem fornecedor no cadastro" e "Com pedidos em aberto no MEGA". Na matriz de pedidos há o botão
+"Relacionar nomes de fornecedores", e na prévia do extrato o aviso "não encontrado" leva direto para a relação.
+
+v5.21: quando o invoice ainda não tem **agente de carga** ou **despachante** cadastrado, ao lado da marcação de envio aparece
 um campo para escrever o nome e **Salvar** (ou Enter): o nome fica gravado no cadastro do invoice (com registro no histórico) e a
 marcação de envio passa a valer. Funciona na linha do invoice da aba Processos de importação e na seção Logística do invoice.
 

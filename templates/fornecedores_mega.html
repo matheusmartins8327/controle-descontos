@@ -6,18 +6,26 @@
 <p class="sub">O MEGA usa outro nome para o fornecedor. Esta relação mostra o nome do sistema nas telas de inspeção e ajuda a ligar a
   inspeção ao invoice quando não há NF cadastrada (procura o número do invoice dentro do fornecedor). Ao salvar, os invoices de
   inspeção que estavam sem vínculo e agora encontram o invoice passam a ficar ligados.</p>
+<p class="sub">Também vale para os pedidos de compra: a matriz de pedidos em aberto mostra o nome do sistema, e a ativação do
+  controle de saldo do fornecedor só é possível quando o nome do sistema existe no cadastro de
+  <a href="{{ url_for('fornecedores') }}">Fornecedores</a> (se não existir, cadastre-o lá primeiro).</p>
+<p class="linha-form">Mostrar:
+  <a class="btn pequeno {{ 'primario' if not filtro }}" href="{{ url_for('fornecedores_mega') }}">Todos</a>
+  <a class="btn pequeno {{ 'primario' if filtro == 'pendentes' }}" href="{{ url_for('fornecedores_mega', filtro='pendentes') }}">Sem fornecedor no cadastro</a>
+  <a class="btn pequeno {{ 'primario' if filtro == 'pedidos' }}" href="{{ url_for('fornecedores_mega', filtro='pedidos') }}">Com pedidos em aberto no MEGA</a></p>
 <section class="bloco">
-  <form method="post">
+  <form method="post" action="{{ url_for('fornecedores_mega', filtro=filtro or None) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <datalist id="nomes-sistema">{% for n in sistema %}<option value="{{ n }}">{% endfor %}</datalist>
     <table>
-      <thead><tr><th>Fornecedor no MEGA</th><th class="num">Eventos importados</th><th>Fornecedor no sistema</th></tr></thead>
+      <thead><tr><th>Fornecedor no MEGA</th><th class="num">Eventos de inspeção</th><th class="num">Pedidos em aberto (MEGA)</th><th>Fornecedor no sistema</th><th>Cadastro</th></tr></thead>
       <tbody>
       {% for l in linhas %}
-        <tr class="{{ 'linha-atencao' if not l.sistema }}"><td>{{ l.mega }}<input type="hidden" name="nome_mega" value="{{ l.mega }}"></td><td class="num">{{ l.eventos or '' }}</td>
-          <td><input name="nome_sistema" value="{{ l.sistema }}" list="nomes-sistema" {{ 'disabled' if not admin }} placeholder="sem relação"></td></tr>
+        <tr class="{{ 'linha-atencao' if not l.no_cadastro }}"><td>{{ l.mega }}<input type="hidden" name="nome_mega" value="{{ l.mega }}"></td><td class="num">{{ l.eventos or '' }}</td><td class="num">{{ l.pedidos or '' }}</td>
+          <td><input name="nome_sistema" value="{{ l.sistema }}" list="nomes-sistema" {{ 'disabled' if not admin }} placeholder="sem relação (usa o nome do MEGA)"></td>
+          <td>{% if l.no_cadastro %}encontrado{% else %}<small class="erro-texto">não encontrado</small>{% endif %}</td></tr>
       {% endfor %}
-      {% if admin %}<tr><td><input name="nome_mega" placeholder="Novo nome no MEGA"></td><td></td><td><input name="nome_sistema" list="nomes-sistema" placeholder="Nome no sistema"></td></tr>{% endif %}
+      {% if admin %}<tr><td><input name="nome_mega" placeholder="Novo nome no MEGA"></td><td></td><td></td><td><input name="nome_sistema" list="nomes-sistema" placeholder="Nome no sistema"></td><td></td></tr>{% endif %}
       </tbody>
     </table>
     {% if admin %}<button class="btn primario">Salvar relação</button> <small>Deixe o nome do sistema vazio para remover a relação.</small>{% endif %}
