@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.17)
+# Controle de Invoices e Descontos (v5.18)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -344,6 +344,12 @@ pedidos em aberto do fornecedor no extrato que ainda não estão no sistema são
 com a data inicial como prazo; todos precisam ter a data inicial); a partir daí os invoices novos dele consomem o saldo e a
 matriz dele passa a vir do sistema. Fornecedores ainda não ativados seguem sem essa exigência (a tela do invoice não cobra pedido
 deles).
+
+v5.18: controle de **envio do processo ao agente de carga e ao despachante**, visível só para a Importação (e a Engenharia
+de Processos). Na aba Processos de importação (ao abrir o invoice) e na seção Logística do invoice há duas caixas de marcar com
+o nome cadastrado: "Agente de carga: …" e "Despachante: …". Enquanto não marcadas, geram a pendência da Importação "Enviar o
+processo ao agente de carga/despachante (nome)", sem travar o processo. Só aparecem depois do cadastro concluído e quando o nome
+está informado; invoices que já chegaram à fábrica e os da carga de histórico não viram pendência.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

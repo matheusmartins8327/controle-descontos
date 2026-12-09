@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_documentos.html" import arquivos, botao_anexar, docs_antigos, arquivos_forms %}
+{% from "_envio.html" import envio_parceiros with context %}
 {% block titulo %}{{ r.numero }} · {{ r.fornecedor }}{% endblock %}
 {% block conteudo %}
 {% set m = r.moeda %}
@@ -185,6 +186,7 @@
 {# ---------- logística (Importação) ---------- #}
 <section class="bloco">
   <h2 id="logistica">Logística <small>· Importação</small></h2>
+  {{ envio_parceiros(r, url_for('invoice_detalhe', id=r.id) ~ '#logistica') }}
   {% set cadastro_ok = not falta_cadastro %}
   {% if not cadastro_ok and ativo %}<div class="flash aviso-box">A logística só pode começar com o cadastro completo. Falta: {{ falta_cadastro|join(', ') }}.
     {% if imp %}<a href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>{% endif %}</div>{% endif %}

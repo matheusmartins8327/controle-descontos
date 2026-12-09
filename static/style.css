@@ -1032,3 +1032,9 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .mtz-pedidos input.prazo-inicial.salvo { border-color: var(--ok); background: var(--ok-claro); }
 .mtz-pedidos td.mtz-tot { background: #f3f7ff; }
 .mtz-pedidos td.mtz-cel { font-weight: 600; }
+/* v5.18: envio do processo ao agente de carga e ao despachante (Importação) */
+.envio-parceiros { display: flex; flex-wrap: wrap; gap: .5rem; margin: .2rem 0 .7rem; }
+.envio-parceiros form { margin: 0; border: 1px solid var(--borda); border-radius: 8px; padding: .1rem .7rem; background: #fff; }
+.envio-parceiros form.pendente { border-color: #f0c36d; background: #fffaf0; }
+.envio-parceiros form.ok { border-color: #b7dfc3; background: #f1f9f3; }
+.envio-parceiros form.sem-nome { opacity: .7; }

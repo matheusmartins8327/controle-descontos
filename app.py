@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.17"
+VERSAO = "5.18"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -738,7 +738,9 @@ def init_db():
         for col, tipo in (("numero_nf", "TEXT"), ("pagamento_liberado_em", "TEXT"), ("pagamento_liberado_por", "INTEGER"),
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
-                          ("liberacao_coleta_dispensada", "INTEGER"), ("data_pedido", "TEXT"),
+                          ("liberacao_coleta_dispensada", "INTEGER"),
+                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"),
+                          ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
             if col not in colunas_inv:
@@ -764,6 +766,13 @@ def init_db():
             db.execute("UPDATE invoices SET duimp_dispensada = 1 WHERE data_desembaraco IS NOT NULL AND id NOT IN"
                        " (SELECT origem_id FROM arquivos WHERE origem = 'duimp')")
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v443_duimp', '1')")
+        # v5.18: envio do processo ao agente de carga / despachante (controle da Importação). Quem já chegou à
+        # fábrica, foi liberado ou é histórico não vira pendência.
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v518_envio_parceiros'").fetchone() is None:
+            for col in ("agente_enviado_em", "despachante_enviado_em"):
+                db.execute(f"UPDATE invoices SET {col} = 'antes da v5.18' WHERE {col} IS NULL AND (historico = 1"
+                           " OR data_chegada IS NOT NULL OR nf_liberada = 1)")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v518_envio_parceiros', '1')")
         # v5.05: liberação da coleta obrigatória na etapa Coleta; quem já concluiu a coleta (ou é histórico) fica dispensado
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v505_liberacao_coleta'").fetchone() is None:
             db.execute("UPDATE invoices SET liberacao_coleta_dispensada = 1 WHERE historico = 1 OR"
@@ -1635,6 +1644,7 @@ def listar_pendencias(invoices, perfil=None):
     Ver não dá permissão de preencher: cada tela continua restrita ao seu setor."""
     perfil = perfil or g.usuario["perfil"]
     adm = imp = fin = True
+    ver_envio = perfil in ("importacao", "admin")  # v5.18: pendências de envio ao agente/despachante
     pend = []
 
     def add(r, acao, quem, data=None, valor=None, alerta=False, atencao=False, link=None):
@@ -1697,6 +1707,11 @@ def listar_pendencias(invoices, perfil=None):
         if imp and r["data_coleta"] and not r["data_hawb"]:
             add(r, "Informar a data da HAWB (base do vencimento das parcelas após a HAWB)", "importacao",
                 r["data_coleta"], atencao=True)
+        # v5.18: envio do processo ao agente de carga e ao despachante (só a Importação e a Engenharia veem)
+        if ver_envio and sit not in ("CRIACAO",):
+            for campo, nome, quem_e in (("agente", r["agente_carga"], "agente de carga"), ("despachante", r["despachante"], "despachante")):
+                if nome and not r[f"{campo}_enviado_em"]:
+                    add(r, f"Enviar o processo ao {quem_e} ({nome}) e marcar o envio", "importacao")
         opcionais = [] if r["historico"] else opcionais_faltando(r)
         if imp and opcionais:
             add(r, "Informações não obrigatórias a preencher: " + ", ".join(opcionais), "importacao")
@@ -2654,6 +2669,37 @@ def invoice_etapa(id, etapa):
     else:
         flash(f"Etapa {TITULO_ETAPA[etapa]} salva e concluída.", "ok")
     return redirect(url_for("invoice_detalhe", id=id) + f"#etapa-{etapa}")
+
+
+PARCEIROS_ENVIO = {"agente": ("agente_carga", "agente de carga"), "despachante": ("despachante", "despachante")}
+
+
+@app.route("/invoices/<int:id>/envio/<quem>", methods=["POST"])
+@login_obrigatorio
+def envio_parceiro(id, quem):
+    """v5.18: a Importação marca (ou desmarca) que enviou o processo ao agente de carga / despachante.
+    Não trava o processo; sem a marcação fica pendência da Importação."""
+    if quem not in PARCEIROS_ENVIO:
+        abort(404)
+    if g.usuario["perfil"] not in ("importacao", "admin"):
+        abort(403)
+    r = carregar_invoice(id)
+    campo_nome, rotulo = PARCEIROS_ENVIO[quem]
+    db = get_db()
+    marcar = bool(request.form.get("enviado"))
+    if marcar and not r[f"{quem}_enviado_em"]:
+        if not r[campo_nome]:
+            flash(f"Informe o {rotulo} no cadastro do invoice antes de marcar o envio.", "erro")
+        else:
+            db.execute(f"UPDATE invoices SET {quem}_enviado_em = ?, {quem}_enviado_por = ? WHERE id = ?", (agora(), g.usuario["id"], id))
+            registrar_evento(id, f"Processo enviado ao {rotulo}", r[campo_nome])
+            flash(f"Marcado: processo enviado ao {rotulo} ({r[campo_nome]}).", "ok")
+    elif not marcar and r[f"{quem}_enviado_em"]:
+        db.execute(f"UPDATE invoices SET {quem}_enviado_em = NULL, {quem}_enviado_por = NULL WHERE id = ?", (id,))
+        registrar_evento(id, f"Marcação de envio ao {rotulo} desfeita")
+        flash(f"Marcação desfeita: processo não enviado ao {rotulo}.", "ok")
+    db.commit()
+    return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#logistica"))
 
 
 @app.route("/invoices/<int:id>/duimp-banco", methods=["POST"])

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_documentos.html" import arquivos, botao_anexar %}
+{% from "_envio.html" import envio_parceiros with context %}
 {% block titulo %}Importação{% endblock %}
 {% block conteudo %}
 {% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
@@ -18,6 +19,7 @@
     <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
       · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
       {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
+    {{ envio_parceiros(r, url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id) }}
     {% if r.situacao == 'CRIACAO' %}
       <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
         {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>

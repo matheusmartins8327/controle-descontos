@@ -1,0 +1,16 @@
+{# v5.18: envio do processo ao agente de carga e ao despachante — só a Importação (e a Engenharia de Processos) vê #}
+{% macro envio_parceiros(r, voltar) %}
+{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+<div class="envio-parceiros">
+  {% for quem, nome, rotulo in [('agente', r.agente_carga, 'Agente de carga'), ('despachante', r.despachante, 'Despachante')] %}
+  {% set em = r[quem ~ '_enviado_em'] %}
+  <form method="post" action="{{ url_for('envio_parceiro', id=r.id, quem=quem) }}" class="{{ 'ok' if em else ('pendente' if nome else 'sem-nome') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ voltar }}">
+    <label class="flag-etapa" title="{{ ('Enviado em ' ~ (em|data)) if em and em[:4].isdigit() else ('Marque quando enviar o processo' if nome else 'Informe o ' ~ rotulo|lower ~ ' no cadastro do invoice') }}">
+      <input type="checkbox" name="enviado" value="1" {{ 'checked' if em }} {{ 'disabled' if not nome and not em }} onchange="this.form.submit()">
+      {{ rotulo }}: <b>{{ nome or 'não informado' }}</b></label>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
