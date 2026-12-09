@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.21)
+# Controle de Invoices e Descontos (v5.22)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -363,6 +363,9 @@ Fornecedores. Filtros "Sem fornecedor no cadastro" e "Com pedidos em aberto no M
 v5.21: quando o invoice ainda não tem **agente de carga** ou **despachante** cadastrado, ao lado da marcação de envio aparece
 um campo para escrever o nome e **Salvar** (ou Enter): o nome fica gravado no cadastro do invoice (com registro no histórico) e a
 marcação de envio passa a valer. Funciona na linha do invoice da aba Processos de importação e na seção Logística do invoice.
+
+v5.22: a aba **Processos de importação** passou a usar a largura toda da tela (antes ficava limitada ao centro), e a linha de
+cada invoice mostra o **valor do invoice** ao lado do fornecedor.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

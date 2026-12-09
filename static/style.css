@@ -1053,3 +1053,8 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
   background: #fff; border-radius: 6px; cursor: pointer; }
 .envio-parceiros form.sem-nome { display: flex; align-items: center; gap: .4rem; opacity: 1; border-style: dashed; padding: .25rem .6rem; }
 .envio-parceiros form.sem-nome input[name=nome] { width: 170px; }
+/* v5.22: aba Importação usa a largura toda da tela; valor do invoice ao lado do fornecedor */
+.app-corpo main.larga, main.larga { max-width: none; }
+.painel-imp > summary .pl-titulo { min-width: 300px; }
+.pl-valor { color: var(--suave); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.painel-imp .resumo-imp { min-width: 0; }

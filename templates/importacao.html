@@ -2,11 +2,13 @@
 {% from "_documentos.html" import arquivos, botao_anexar %}
 {% from "_envio.html" import envio_chips, envio_forms with context %}
 {% block titulo %}Importação{% endblock %}
+{% block classe_main %}larga{% endblock %}
 {% block conteudo %}
 {% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
 <details class="painel-lanc painel-imp" id="inv-{{ r.id }}" {{ 'open' if aberto == r.id }}>
   <summary>
-    <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span></span>
+    <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span>
+      <span class="pl-valor" title="Valor do invoice">{{ r.valor_invoice|moeda(r.moeda) if r.valor_invoice else '—' }}</span></span>
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
     {{ envio_chips(r) }}
@@ -82,8 +84,8 @@
 
 <form class="filtros" method="get">
   {% if etapa %}<input type="hidden" name="etapa" value="{{ etapa }}">{% endif %}
-  <input name="q" value="{{ busca }}" placeholder="Buscar invoice, fornecedor ou grupo" style="min-width: 270px">
-  <input name="item" value="{{ item_busca }}" placeholder="Código do item" style="min-width: 160px" autocomplete="off">
+  <input name="q" value="{{ busca }}" placeholder="Buscar invoice, fornecedor ou grupo" style="flex: 0 0 320px; min-width: 270px">
+  <input name="item" value="{{ item_busca }}" placeholder="Código do item" style="flex: 0 0 180px; min-width: 160px" autocomplete="off">
   <button class="btn">Buscar</button>
   {% if busca or etapa or item_busca %}<a class="btn link" href="{{ url_for('importacao') }}">Limpar ({{ total }} em andamento)</a>{% endif %}
   <span class="espaco"></span>
