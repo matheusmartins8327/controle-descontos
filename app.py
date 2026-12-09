@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.19"
+VERSAO = "5.20"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2699,6 +2699,31 @@ def envio_parceiro(id, quem):
         registrar_evento(id, f"Marcação de envio ao {rotulo} desfeita")
         flash(f"Marcação desfeita: processo não enviado ao {rotulo}.", "ok")
     db.commit()
+    return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#logistica"))
+
+
+@app.route("/invoices/<int:id>/parceiro/<quem>", methods=["POST"])
+@login_obrigatorio
+def parceiro_nome(id, quem):
+    """v5.20: a Importação informa o agente de carga / despachante direto ao lado da marcação de envio (aba Importação
+    e tela do invoice). Grava no cadastro do invoice, como se fosse corrigido no formulário."""
+    if quem not in PARCEIROS_ENVIO:
+        abort(404)
+    if g.usuario["perfil"] not in ("importacao", "admin"):
+        abort(403)
+    r = carregar_invoice(id)
+    if r["cancelado_em"]:
+        abort(403)
+    campo, rotulo = PARCEIROS_ENVIO[quem]
+    nome = " ".join((request.form.get("nome") or "").split())[:120]
+    if not nome:
+        flash(f"Escreva o nome do {rotulo}.", "erro")
+    elif nome != (r[campo] or ""):
+        db = get_db()
+        db.execute(f"UPDATE invoices SET {campo} = ? WHERE id = ?", (nome, id))
+        registrar_evento(id, "Dados do invoice corrigidos", f"{rotulo}: {r[campo] or '—'} → {nome}")
+        db.commit()
+        flash(f"{rotulo[0].upper() + rotulo[1:]} salvo: {nome}.", "ok")
     return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#logistica"))
 
 
