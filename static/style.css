@@ -1025,3 +1025,10 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 /* v5.07: quantidade do item filtrado na aba Importação */
 .item-filtro { flex: 0 0 auto; display: inline-flex; gap: .3rem; flex-wrap: wrap; margin-right: .5rem; font-size: .8rem; }
 .item-filtro span { background: #fff3c4; color: #6b5200; border-radius: 99px; padding: .12rem .55rem; }
+/* v5.17: matriz de pedidos em aberto */
+.mtz-pedidos th.mtz-ped { min-width: 118px; }
+.mtz-pedidos th.mtz-ped input.prazo-inicial { font-size: .78rem; padding: .15rem .2rem; text-transform: none; }
+.mtz-pedidos th .mtz-data { display: block; font-weight: 400; font-size: .78rem; margin-top: .3rem; color: var(--txt); }
+.mtz-pedidos input.prazo-inicial.salvo { border-color: var(--ok); background: var(--ok-claro); }
+.mtz-pedidos td.mtz-tot { background: #f3f7ff; }
+.mtz-pedidos td.mtz-cel { font-weight: 600; }

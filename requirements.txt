@@ -4,3 +4,4 @@ openpyxl>=3.1
 pypdf>=4
 reportlab>=3.6
 Pillow>=9
+xlrd>=2.0

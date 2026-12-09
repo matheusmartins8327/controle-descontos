@@ -24,7 +24,9 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - `pedidos.py` (v5.03/5.04): leitura do Excel do pedido de compra (`ler_pedido`, campos achados pelo rótulo; prévia editável: `ler_form`, `validar`) e consumo do saldo
   (`alocar`, do pedido de entrega mais antiga para o mais novo). No app.py: `calcular_saldos` (calculado na hora, nunca
   gravado), rotas `pedido*`; consumo só depois de ativado (`configuracoes.pedidos_consumo_desde`, invoices criados a partir
-  dela e não históricos). Futuro: reprogramação de prazo usando `pedido_itens.data_entrega`.
+  dela e não históricos). v5.17: consumo ativado por fornecedor (`fornecedores_pedidos`, `consumo_ativos`); extrato do MEGA
+  (`ler_extrato_mega`, tabelas `mega_*`, só o último extrato fica) e matriz pedido × item (`montar_matriz`, rota
+  `pedidos_matriz`; fonte MEGA ou, com o fornecedor ativado, o sistema); data inicial digitada em `pedido_prazo_inicial`.
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.16)
+# Controle de Invoices e Descontos (v5.17)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -330,6 +330,21 @@ v5.16: a **Data da HAWB** também não trava mais o processo: a Coleta é conclu
 coleta, e o invoice segue. Depois da coleta, a HAWB vazia fica como **pendência da Importação** ("Informar a data da HAWB")
 até ser preenchida. Enquanto isso, as parcelas após a HAWB ficam sem vencimento (a definir), como antes.
 
+v5.17: nova **Matriz de pedidos em aberto** (Pedidos de compra → "Matriz de pedidos em aberto (MEGA)"). A Importação importa o
+**extrato de pedidos do MEGA** (o .xls do relatório, como sai do sistema); a prévia mostra o saldo por fornecedor, os pedidos
+novos e encerrados e as datas programadas que mudaram desde o último extrato (essas mudanças ficam guardadas como histórico de
+reprogramação). Escolhendo o fornecedor, a matriz mostra os **pedidos nas colunas**, do mais atrasado à esquerda para o mais
+recente à direita, com a **data inicial de entrega** logo abaixo do número (digitada ali mesmo, salva na hora e mantida entre
+extratos; pedidos sem data ficam depois, pelo número), os **códigos nas linhas** e a quantidade ainda não cumprida de cada item
+em cada pedido, com o total por pedido, por item e do fornecedor. O que já tem processo de importação (embarcado, ainda não
+recebido) fica fora por padrão; a opção "Incluir o que está em trânsito" soma essa quantidade. Passando o mouse numa quantidade
+aparecem as datas programadas atuais; há filtro de código e Excel no mesmo layout. Fornecedores que não são de importação podem
+ser ocultados (Administrador). O **controle de saldo pelos invoices passa a ser ativado fornecedor a fornecedor**: na ativação, os
+pedidos em aberto do fornecedor no extrato que ainda não estão no sistema são trazidos (saldo ainda não embarcado, sem preço,
+com a data inicial como prazo; todos precisam ter a data inicial); a partir daí os invoices novos dele consomem o saldo e a
+matriz dele passa a vir do sistema. Fornecedores ainda não ativados seguem sem essa exigência (a tela do invoice não cobra pedido
+deles).
+
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
 "—" = sem dados suficientes; invoices da carga de histórico ficam de fora). Regras em `relatorios_imp.py`, arquivos em `exportar_imp.py`
@@ -606,8 +621,8 @@ Os dados ficam em `instance\descontos.db`. **Copie a pasta `instance` periodicam
 ## Próximas versões (planejado)
 - Relatórios e indicadores (tempo por etapa, pontualidade ETD/ETA, ranking de qualidade, custo real × estimado).
 - Notificações de pendências.
-- Pedidos de compra: reprogramação da data de entrega (do pedido inteiro ou de um item), com histórico. A data de entrega
-  já é gravada por item para isso.
+- Pedidos de compra: programação de embarques por mês (ASAP + meses) com reprogramação e histórico, e o controle de
+  acuracidade de entrega pelos prazos iniciais (a data inicial de entrega e o histórico de datas do MEGA já são guardados).
 
 ## Histórico
 A versão 3.0 recomeçou os registros do zero. Usuários e fornecedores foram mantidos; os dados da versão 2 (controle só de descontos) ficam preservados no banco com o prefixo `legacy_v2_`.

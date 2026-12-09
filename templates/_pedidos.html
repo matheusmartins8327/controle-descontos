@@ -1,15 +1,17 @@
-{# v5.03: peças comuns das telas de pedidos de compra #}
+{# v5.03/5.17: peças comuns das telas de pedidos de compra #}
 {% set COR_SIT = {'atendido': 'st-verde', 'atendido-atraso': 'st-amarelo', 'atrasado': 'st-vermelho', 'vence': 'st-amarelo',
                   'prazo': 'st-azul', 'aberto': 'st-azul', 'parcial': 'st-azul', 'cancelado': 'st-neutro'} %}
 {% macro situacao(chave, texto) -%}<span class="status-imp {{ COR_SIT.get(chave, 'st-neutro') }}">{{ texto }}</span>{%- endmacro %}
-{% macro aviso_consumo(desde, admin) -%}
-{% if desde %}
-<div class="flash ok">Consumo de saldo <strong>ativo</strong> desde {{ desde|data }}: os invoices criados a partir dessa data
-  consomem o saldo dos pedidos, sempre do pedido de entrega mais antiga para o mais novo. Invoices anteriores e da carga de
-  histórico não consomem.</div>
+{% macro aviso_consumo(ativos, admin) -%}
+{# v5.17: o consumo de saldo é ativado fornecedor a fornecedor #}
+{% if ativos %}
+<div class="flash ok">Consumo de saldo <strong>ativo</strong> para: {% for n, d in ativos %}<strong>{{ n }}</strong> desde {{ d|data }}{{ ', ' if not loop.last }}{% endfor %}.
+  Os invoices desses fornecedores criados a partir da ativação consomem o saldo dos pedidos, sempre do pedido de entrega
+  mais antiga para o mais novo (invoices anteriores e da carga de histórico não consomem). Os demais fornecedores seguem em
+  período de teste.</div>
 {% else %}
 <div class="flash aviso-box"><strong>Período de teste:</strong> nenhum invoice consome saldo dos pedidos ainda. Na tela do
-  invoice aparece só uma simulação de quais pedidos seriam usados.{% if admin %} Quando o teste terminar, use
-  "Ativar consumo de saldo" (só os invoices criados depois da ativação consomem).{% endif %}</div>
+  invoice aparece só uma simulação de quais pedidos seriam usados.{% if admin %} A ativação é feita fornecedor a fornecedor,
+  na Matriz de pedidos em aberto.{% endif %}</div>
 {% endif %}
 {%- endmacro %}

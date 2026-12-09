@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block titulo %}Matriz de pedidos em aberto{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedidos') }}">← Pedidos de compra</a></p>
+<h1>Matriz de pedidos em aberto</h1>
+<p class="sub">Quantidade ainda não cumprida de cada item (linhas) em cada pedido (colunas), do pedido mais atrasado à
+  esquerda para o mais recente à direita, pela data inicial de entrega (pedidos sem data: depois, pelo número).
+  {% if ult %}Extrato do MEGA importado em {{ ult.criado_em|data }} por {{ ult.usuario or '—' }} ({{ ult.arquivo }}).{% else %}Nenhum extrato do MEGA importado ainda.{% endif %}</p>
+{% if pode_editar %}
+<form method="post" action="{{ url_for('pedidos_mega_importar') }}" enctype="multipart/form-data" class="linha-form" style="margin:-.4rem 0 1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="cresce">Extrato de pedidos do MEGA (.xls)<input type="file" name="arquivo" accept=".xls,.xlsx" required></label>
+  <button class="btn">Importar extrato</button>
+</form>
+{% endif %}
+<form method="get" class="barra-acoes linha-form" style="margin-top:0">
+  <label class="cresce">Fornecedor
+    <select name="fornecedor" onchange="this.form.submit()">
+      <option value="">Escolha o fornecedor…</option>
+      {% for o in opcoes %}<option value="{{ o.nome }}" {{ 'selected' if o.nome == nome }}>{{ o.nome }}{% if o.ativo %} (controle no sistema){% endif %}</option>{% endfor %}
+    </select></label>
+  <label class="flag-etapa"><input type="checkbox" name="transito" value="1" {{ 'checked' if transito }} onchange="this.form.submit()"> Incluir o que está em trânsito</label>
+  {% if m %}<a class="btn" href="{{ url_for('pedidos_matriz', fmt='xlsx', **request.args) }}">Baixar Excel</a>{% endif %}
+</form>
+{% if escolhido %}
+<p class="sub" style="margin:.2rem 0 .8rem">
+  {% if fonte == 'sistema' %}<span class="status-imp st-verde">Controle no sistema</span> Saldo dos pedidos cadastrados no sistema, consumido pelos invoices.
+  {% else %}<span class="status-imp st-neutro">Extrato do MEGA</span> Saldo a receber do último extrato.{% endif %}
+  {% if transito %}Inclui o que já está em trânsito (atribuído a um processo/invoice, ainda não recebido).{% else %}Sem o que já está em trânsito (atribuído a um processo/invoice, ainda não recebido).{% endif %}
+  {% if admin and not escolhido.ativo and escolhido.fornecedor_id %}<a class="btn pequeno" href="{{ url_for('pedidos_ativar', fid=escolhido.fornecedor_id) }}">Ativar o controle no sistema…</a>{% endif %}
+</p>
+{% endif %}
+{% if m %}
+<section class="bloco mtz-bloco">
+  <p class="mtz-resumo">{{ m.pedidos|length }} pedido(s) · {{ m.linhas|length }} item(ns) · total do fornecedor: <strong>{{ m.total|qtd }}</strong> un.
+    {% set sem = m.pedidos|selectattr('data_inicial', 'none')|list %}{% if sem %} · <span class="erro-texto">{{ sem|length }} pedido(s) sem data inicial</span>{% endif %}</p>
+  <div class="mtz-rolagem">
+    <table class="tabela-rel mtz-tabela mtz-pedidos">
+      <thead><tr>
+        <th class="mtz-fixa1">Código<br><input type="search" id="filtro-item" placeholder="filtrar código ou descrição" aria-label="Filtrar item"></th>
+        <th class="mtz-fixa2">Descrição</th>
+        {% for p in m.pedidos %}
+        <th class="mtz-forn mtz-ped">{{ p.numero }}
+          {% if pode_editar and p.editavel %}
+          <input type="date" class="prazo-inicial {{ 'campo-falta' if not p.data_inicial }}" data-numero="{{ p.numero }}" value="{{ p.data_inicial or '' }}" title="Data inicial de entrega">
+          {% else %}<span class="mtz-data">{{ p.data_inicial|data if p.data_inicial else '—' }}</span>{% endif %}
+        </th>
+        {% endfor %}
+        <th class="mtz-forn">Total do item</th>
+      </tr></thead>
+      <tbody id="mtz-corpo">
+      {% for l in m.linhas %}
+        <tr data-busca="{{ (l.codigo ~ ' ' ~ l.descricao)|lower }}">
+          <td class="mtz-fixa1"><strong>{{ l.codigo }}</strong></td><td class="mtz-fixa2"><small>{{ l.descricao }}</small></td>
+          {% for v in l.celulas %}<td class="mtz-cel {{ '' if v else 'mtz-vazio' }}" data-v="{{ v or 0 }}"{% if l.detalhes[loop.index0] %} title="{{ l.detalhes[loop.index0]|join('\n') }}"{% endif %}>{{ v|qtd if v else '' }}</td>{% endfor %}
+          <td class="mtz-cel mtz-tot" data-v="{{ l.total }}">{{ l.total|qtd }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <td class="mtz-fixa1"><strong>Total do pedido</strong></td><td class="mtz-fixa2"><small id="mtz-filtrado"></small></td>
+        {% for p in m.pedidos %}<td class="mtz-cel mtz-col-tot">{{ p.total|qtd }}</td>{% endfor %}
+        <td class="mtz-cel mtz-col-tot" title="Total do fornecedor">{{ m.total|qtd }}</td>
+      </tr></tfoot>
+    </table>
+  </div>
+  <p class="sub" style="margin-top:.5rem"><small>Passe o mouse sobre uma quantidade para ver as datas programadas atuais{{ ' do MEGA' if fonte == 'mega' }}.
+    {% if pode_editar %} A data inicial de entrega digitada abaixo do número do pedido é salva na hora (a ordem das colunas se atualiza ao recarregar).{% endif %}</small></p>
+</section>
+{% elif escolhido %}
+<section class="bloco"><p>Nenhuma quantidade em aberto para {{ nome }}{{ ' (sem contar o que está em trânsito)' if not transito }}.</p></section>
+{% endif %}
+{% if admin %}
+<details class="bloco">
+  <summary><strong>Fornecedores ocultos na matriz</strong> <small>({{ ocultos|length }})</small></summary>
+  <p class="sub">Fornecedores do extrato do MEGA que não são de importação e não aparecem na lista.</p>
+  {% for n in ocultos %}<form method="post" action="{{ url_for('pedidos_mega_ocultar') }}" class="linha-form" style="margin:.3rem 0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="nome" value="{{ n }}"><input type="hidden" name="acao" value="mostrar">
+    <span>{{ n }}</span> <button class="btn pequeno">Mostrar de novo</button></form>{% endfor %}
+  {% if escolhido and fonte == 'mega' %}<form method="post" action="{{ url_for('pedidos_mega_ocultar') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="nome" value="{{ nome }}">
+    <button class="btn pequeno">Ocultar {{ nome }}</button></form>{% endif %}
+</details>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const fmt = v => v.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+  const corpo = document.getElementById('mtz-corpo');
+  const filtro = document.getElementById('filtro-item');
+  if (corpo && filtro) filtro.addEventListener('input', () => {
+    const t = filtro.value.trim().toLowerCase();
+    const linhas = [...corpo.rows];
+    const tot = [];
+    let vis = 0;
+    linhas.forEach(tr => {
+      const mostra = !t || tr.dataset.busca.includes(t);
+      tr.hidden = !mostra;
+      if (!mostra) return;
+      vis++;
+      [...tr.querySelectorAll('td[data-v]')].forEach((td, i) => tot[i] = (tot[i] || 0) + parseFloat(td.dataset.v));
+    });
+    document.querySelectorAll('.mtz-col-tot').forEach((td, i) => td.textContent = fmt(tot[i] || 0));
+    document.getElementById('mtz-filtrado').textContent = t ? vis + ' item(ns) filtrado(s)' : '';
+  });
+  document.querySelectorAll('input.prazo-inicial').forEach(inp => inp.addEventListener('change', async () => {
+    const dados = new FormData();
+    dados.append('csrf_token', {{ csrf_token()|tojson }});
+    dados.append('numero', inp.dataset.numero);
+    dados.append('data', inp.value);
+    inp.classList.remove('salvo', 'campo-falta');
+    try {
+      const r = await fetch({{ url_for('pedido_prazo_inicial')|tojson }}, { method: 'POST', body: dados });
+      const j = await r.json();
+      if (!j.ok) { alert(j.erro || 'Não foi possível salvar.'); return; }
+      inp.classList.add('salvo');
+      if (!inp.value) inp.classList.add('campo-falta');
+    } catch (e) { alert('Não foi possível salvar a data. Confira a conexão e tente de novo.'); }
+  }));
+})();
+</script>
+{% endblock %}

@@ -4,7 +4,7 @@
 {% block conteudo %}
 <p class="voltar"><a href="{{ url_for('pedidos') }}">← Pedidos de compra</a></p>
 <h1>Pedido {{ p.numero }} <small>· {{ p.fornecedor }}</small> {{ situacao(p.situacao, p.situacao_texto) }}</h1>
-{{ aviso_consumo(desde, admin) }}
+{{ aviso_consumo(ativos, admin) }}
 {% if p.cancelado_em %}<div class="flash erro">Cancelado em {{ p.cancelado_em|data }} por {{ p.cancelado_por_nome or '—' }}: {{ p.motivo_cancelamento }}</div>{% endif %}
 <section class="fluxo cards-imp">
   <div class="fluxo-etapa"><span class="n">{{ p.valor|moeda(p.moeda) }}</span><span class="rot">Valor do pedido</span><small>{{ p.linhas|length }} item(ns) · {{ p.qtd|qtd }} un.</small></div>
@@ -38,7 +38,7 @@
     <tbody>
     {% for l in p.linhas %}
       <tr><td>{{ l.codigo }}</td><td>{{ l.codigo_fornecedor or '—' }}</td><td>{{ l.descricao or '—' }}</td>
-        <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(p.moeda) }}</td>
+        <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(p.moeda) if l.preco_unit is not none else '—' }}</td>
         <td class="num">{{ l.embarcado|qtd }}</td><td class="num"><strong>{{ l.saldo|qtd }}</strong></td>
         <td data-filtro="{{ l.situacao_texto }}">{{ situacao(l.situacao, l.situacao_texto) }}{% if l.data_entrega != p.data_entrega %}<br><small>entrega {{ l.data_entrega|data }}</small>{% endif %}</td>
         <td><small>{% for c in l.consumos %}<a href="{{ url_for('invoice_detalhe', id=c.invoice_id) }}">{{ c.invoice }}</a> ({{ c.quantidade|qtd }} un.{% if c.data_coleta %}, coleta liberada {{ c.data_coleta|data }}{% else %}, sem liberação da coleta{% endif %}){% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</small></td></tr>

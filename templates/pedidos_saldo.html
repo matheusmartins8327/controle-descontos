@@ -7,7 +7,7 @@
   <a class="btn pequeno" href="{{ url_for('pedidos_saldo', fmt='xlsx') }}">Excel</a>
   <a class="btn pequeno" href="{{ url_for('pedidos_saldo', fmt='pdf') }}">PDF</a></h1>
 <p class="sub">Um item por pedido, ordenado pela data de entrega. É nessa ordem que os invoices consomem o saldo.</p>
-{{ aviso_consumo(desde, g.usuario.perfil == 'admin') }}
+{{ aviso_consumo(ativos, g.usuario.perfil == 'admin') }}
 <section class="bloco">
   {% if linhas %}
   <div class="rolagem">
@@ -21,7 +21,7 @@
         <td data-filtro="{{ l.data_entrega|data }}">{{ l.data_entrega|data }}</td><td data-filtro="{{ l.situacao_texto }}">{{ situacao(l.situacao, l.situacao_texto) }}</td>
         <td>{{ l.codigo }}</td><td>{{ l.descricao or '—' }}</td><td class="num">{{ l.quantidade|qtd }}</td>
         <td class="num">{{ l.embarcado|qtd }}</td><td class="num"><strong>{{ l.saldo|qtd }}</strong></td>
-        <td class="num">{{ (l.saldo * l.preco_unit)|moeda(l.moeda) }}</td></tr>
+        <td class="num">{{ (l.saldo * l.preco_unit)|moeda(l.moeda) if l.preco_unit is not none else '—' }}</td></tr>
     {% endfor %}
     </tbody>
   </table>

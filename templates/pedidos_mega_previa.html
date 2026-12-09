@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Prévia do extrato do MEGA{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedidos_matriz') }}">← Matriz de pedidos em aberto</a></p>
+<h1>Prévia do extrato de pedidos do MEGA</h1>
+<p class="sub">{{ arquivo }} · {{ total }} linha(s). Ao confirmar, este extrato substitui o anterior (a data inicial de
+  entrega digitada nos pedidos é mantida).</p>
+{% for e in erros[:20] %}<div class="duimp-aviso">{{ e }}</div>{% endfor %}
+{% if comp.tinha_anterior %}
+<section class="fluxo cards-imp">
+  <div class="fluxo-etapa"><span class="n">{{ comp.novos|length }}</span><span class="rot">Pedidos novos em aberto</span><small>{{ comp.novos[:12]|join(', ') }}{{ '…' if comp.novos|length > 12 }}</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ comp.encerrados|length }}</span><span class="rot">Pedidos sem saldo agora</span><small>{{ comp.encerrados[:12]|join(', ') }}{{ '…' if comp.encerrados|length > 12 }}</small></div>
+  <div class="fluxo-etapa"><span class="n">{{ comp.reprogramacoes|length }}</span><span class="rot">Reprogramações de data</span><small>parcelas com a data programada alterada</small></div>
+</section>
+{% endif %}
+<form method="post" class="bloco">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2>Saldo em aberto por fornecedor</h2>
+  <div class="rolagem"><table>
+    <thead><tr><th>Fornecedor (MEGA)</th><th>Fornecedor no sistema</th><th class="num">Pedidos</th><th class="num">Itens</th>
+      <th class="num">Ainda não embarcado</th><th class="num">Em trânsito</th><th></th></tr></thead>
+    <tbody>{% for x in resumo %}<tr class="{{ 'linha-atencao' if x.sem_relacao and not x.oculto }}">
+      <td>{{ x.mega }}</td><td>{{ x.nome }}{% if x.sem_relacao and not x.oculto %} <small class="erro-texto" title="Confira a relação em Descontos e inspeções → Fornecedores MEGA e o cadastro de Fornecedores. A matriz funciona assim mesmo; só a ativação do controle no sistema depende disso.">não encontrado no cadastro de fornecedores</small>{% endif %}</td>
+      <td class="num">{{ x.pedidos }}</td><td class="num">{{ x.itens }}</td><td class="num">{{ x.aberto|qtd }}</td><td class="num">{{ x.transito|qtd }}</td>
+      <td>{% if x.oculto %}<small>oculto na matriz</small>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if comp.reprogramacoes %}
+  <details style="margin-top:1rem"><summary><strong>Reprogramações de data</strong> ({{ comp.reprogramacoes|length }})</summary>
+    <div class="rolagem"><table>
+      <thead><tr><th>Fornecedor</th><th>Pedido</th><th>Código</th><th>Antes</th><th>Agora</th></tr></thead>
+      <tbody>{% for r in comp.reprogramacoes[:300] %}<tr><td>{{ fornecedor_sistema(r.fornecedor) }}</td><td>{{ r.pedido }}</td><td>{{ r.codigo }}</td>
+        <td><small>{% for d, q in r.antes|dictsort %}{{ q|qtd }} em {{ d|data }}{{ '; ' if not loop.last }}{% endfor %}</small></td>
+        <td><small>{% for d, q in r.depois|dictsort %}{{ q|qtd }} em {{ d|data }}{{ '; ' if not loop.last }}{% endfor %}</small></td></tr>{% endfor %}</tbody>
+    </table></div></details>
+  {% endif %}
+  <div class="linha-form"><button class="btn primario">Confirmar importação</button><a class="btn link" href="{{ url_for('pedidos_matriz') }}">Cancelar</a></div>
+</form>
+{% endblock %}

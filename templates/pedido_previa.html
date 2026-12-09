@@ -24,7 +24,7 @@
     <thead><tr><th>Código Quinelato</th><th>Código do fornecedor</th><th>Descrição</th><th class="num">Quantidade</th>
       <th class="num">Preço unitário</th><th class="num">Embarcado</th><th class="num">Saldo</th></tr></thead>
     <tbody>{% for l in ex.linhas %}<tr><td>{{ l.codigo }}</td><td>{{ l.codigo_fornecedor or '—' }}</td><td>{{ l.descricao or '—' }}</td>
-      <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(ex.moeda) }}</td>
+      <td class="num">{{ l.quantidade|qtd }}</td><td class="num">{{ l.preco_unit|moeda(ex.moeda) if l.preco_unit is not none else '—' }}</td>
       <td class="num">{{ l.embarcado|qtd }}</td><td class="num">{{ l.saldo|qtd }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>

@@ -10,7 +10,7 @@ item (``pedido_itens.data_entrega``): a alocação já usa a data do item, entã
 será só mudar essa data (com histórico).
 """
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import openpyxl
 
@@ -272,3 +272,186 @@ def validar(dados):
         if it["preco"] is None or it["preco"] <= 0:
             erros.append(f"{nome}: preço unitário vazio ou zero.")
     return erros
+
+
+# ---------------------------------------------------------------------------
+# v5.17: extrato de pedidos do MEGA (Gd_Relatorio.xls) e matriz pedido × item
+# ---------------------------------------------------------------------------
+COLUNAS_MEGA = {
+    "pedido": "pedido", "emissao": "emissao", "cod for": "cod_for", "fornecedor": "fornecedor", "seq": "seq",
+    "cod item": "cod_item", "alternativo": "codigo", "descricao": "descricao", "qtde": "qtde", "recebido": "recebido",
+    "saldo receber": "saldo", "dt programada": "dt_programada", "processo import.": "processo",
+    "processo import": "processo",
+}
+OBRIGATORIAS_MEGA = ("pedido", "fornecedor", "codigo", "saldo", "dt_programada")
+
+
+def _norm_cab(t):
+    return _norm(str(t or "").replace("_", " "))
+
+
+def _planilha_linhas(conteudo):
+    """Linhas (listas de valores) da primeira aba: .xls antigo (xlrd) ou .xlsx (openpyxl). Datas viram date."""
+    if conteudo[:4] == b"\xd0\xcf\x11\xe0":  # .xls (formato binário antigo do Excel, como o MEGA exporta)
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=conteudo)
+        ws = wb.sheet_by_index(0)
+        linhas = []
+        for r in range(ws.nrows):
+            lin = []
+            for c in range(ws.ncols):
+                cel = ws.cell(r, c)
+                if cel.ctype == xlrd.XL_CELL_DATE:
+                    lin.append(xlrd.xldate_as_datetime(cel.value, wb.datemode).date())
+                else:
+                    lin.append(cel.value)
+            linhas.append(lin)
+        return linhas
+    import io
+    wb = openpyxl.load_workbook(io.BytesIO(conteudo), data_only=True, read_only=True)
+    return [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
+
+
+def _data_mega(v, coluna_data):
+    """Data do MEGA: no .xls a coluna pode vir como número de série do Excel (ex.: 45880)."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and coluna_data and 20000 < v < 80000:
+        return (date(1899, 12, 30) + timedelta(days=int(v))).isoformat()
+    return _data(v)
+
+
+def ler_extrato_mega(conteudo):
+    """Lê o extrato de pedidos do MEGA. Retorna (linhas, erros). Cada linha é uma parcela (pedido + SEQ + data
+    programada) com quantidade, recebido, saldo a receber e o processo de importação (se já embarcou)."""
+    tabela = _planilha_linhas(conteudo)
+    cab_i, cols = None, {}
+    for i, lin in enumerate(tabela[:15]):
+        mapa = {}
+        for j, v in enumerate(lin):
+            n = _norm_cab(v)
+            if n in COLUNAS_MEGA and COLUNAS_MEGA[n] not in mapa:
+                mapa[COLUNAS_MEGA[n]] = j
+        if all(k in mapa for k in OBRIGATORIAS_MEGA):
+            cab_i, cols = i, mapa
+            break
+    if cab_i is None:
+        return [], ["Não encontrei o cabeçalho do extrato do MEGA (colunas PEDIDO, FORNECEDOR, ALTERNATIVO, "
+                    "SALDO_RECEBER e DT_PROGRAMADA)."]
+    linhas, erros = [], []
+    for n, lin in enumerate(tabela[cab_i + 1:], start=cab_i + 2):
+        val = {k: (lin[j] if j < len(lin) else None) for k, j in cols.items()}
+        pedido = _texto(val.get("pedido"))
+        if not pedido:
+            continue
+        saldo = _num(val.get("saldo"))
+        qtde, receb = _num(val.get("qtde")), _num(val.get("recebido"))
+        if saldo is None:
+            erros.append(f"Linha {n} (pedido {pedido}): saldo a receber vazio.")
+            continue
+        linhas.append({
+            "pedido": pedido, "emissao": _data_mega(val.get("emissao"), True),
+            "cod_for": _texto(val.get("cod_for")) or None, "fornecedor": " ".join(_texto(val.get("fornecedor")).split()),
+            "seq": int(_num(val.get("seq")) or 0), "cod_item": _texto(val.get("cod_item")) or None,
+            "codigo": _texto(val.get("codigo")), "descricao": " ".join(_texto(val.get("descricao")).split()),
+            "qtde": qtde, "recebido": receb, "saldo": saldo,
+            "dt_programada": _data_mega(val.get("dt_programada"), True),
+            "processo": _texto(val.get("processo")) or None,
+        })
+    if not linhas:
+        erros.append("O extrato não tem linhas de pedido.")
+    return linhas, erros
+
+
+def _num_pedido(numero):
+    try:
+        return (0, float(str(numero).replace(",", ".")), str(numero))
+    except ValueError:
+        return (1, 0.0, str(numero))
+
+
+def ordenar_pedidos(numeros, data_inicial):
+    """Do mais atrasado (data inicial mais antiga) à esquerda para o mais recente; sem data cadastrada, depois,
+    pelo número do pedido em ordem crescente."""
+    com = sorted((n for n in numeros if data_inicial.get(n)), key=lambda n: (data_inicial[n], _num_pedido(n)))
+    sem = sorted((n for n in numeros if not data_inicial.get(n)), key=_num_pedido)
+    return com + sem
+
+
+def montar_matriz(celulas, data_inicial, transito=False):
+    """Matriz pedido (colunas) × código (linhas) da quantidade em aberto.
+
+    celulas: dicts {pedido, codigo, descricao, aberto, transito, detalhe} — 'aberto' = saldo ainda não embarcado,
+             'transito' = saldo já atribuído a um processo de importação (embarcado, ainda não recebido).
+    transito=True soma também o que está em trânsito.
+    """
+    valor = {}
+    desc, det = {}, {}
+    for c in celulas:
+        q = (c["aberto"] or 0) + ((c["transito"] or 0) if transito else 0)
+        if q <= TOLERANCIA_QTD:
+            continue
+        k = (c["pedido"], c["codigo"])
+        valor[k] = valor.get(k, 0) + q
+        desc.setdefault(c["codigo"], c.get("descricao") or "")
+        if c.get("detalhe"):
+            det.setdefault(k, []).extend(c["detalhe"])
+    pedidos = ordenar_pedidos({p for p, _c in valor}, data_inicial)
+    codigos = sorted({c for _p, c in valor})
+    tot_ped = {p: 0 for p in pedidos}
+    linhas = []
+    for cod in codigos:
+        cel = [valor.get((p, cod)) for p in pedidos]
+        for p, v in zip(pedidos, cel):
+            tot_ped[p] += v or 0
+        linhas.append({"codigo": cod, "descricao": desc[cod], "celulas": cel,
+                       "detalhes": [det.get((p, cod), []) for p in pedidos], "total": sum(v or 0 for v in cel)})
+    return {"pedidos": [{"numero": p, "data_inicial": data_inicial.get(p), "total": tot_ped[p]} for p in pedidos],
+            "linhas": linhas, "total": sum(tot_ped.values())}
+
+
+def matriz_xlsx(m, titulo):
+    """Excel da matriz no mesmo layout da tela (pedido e data inicial no topo, totais por pedido, item e geral)."""
+    import io
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Matriz de pedidos"
+    azul, cinza = PatternFill("solid", fgColor="327FEF"), PatternFill("solid", fgColor="EEF1F6")
+    branco, negrito = Font(bold=True, color="FFFFFF"), Font(bold=True)
+    ws.cell(1, 1, titulo).font = Font(bold=True, size=13)
+    ws.cell(3, 1, "Código").font = branco
+    ws.cell(3, 2, "Descrição").font = branco
+    ws.cell(4, 1, "Data inicial de entrega").font = negrito
+    n = len(m["pedidos"])
+    for j, p in enumerate(m["pedidos"], start=3):
+        ws.cell(3, j, p["numero"]).font = branco
+        c = ws.cell(4, j, date.fromisoformat(p["data_inicial"]) if p["data_inicial"] else "—")
+        c.number_format = "DD/MM/YYYY"
+        c.font = negrito
+        c.alignment = Alignment(horizontal="center")
+    ws.cell(3, n + 3, "Total do item").font = branco
+    for j in range(1, n + 4):
+        ws.cell(3, j).fill = azul
+        ws.cell(4, j).fill = cinza
+    for i, l in enumerate(m["linhas"], start=5):
+        ws.cell(i, 1, l["codigo"])
+        ws.cell(i, 2, l["descricao"])
+        for j, v in enumerate(l["celulas"], start=3):
+            if v:
+                ws.cell(i, j, v)
+        ws.cell(i, n + 3, l["total"]).font = negrito
+    fim = 5 + len(m["linhas"])
+    ws.cell(fim, 1, "Total do pedido").font = negrito
+    for j, p in enumerate(m["pedidos"], start=3):
+        ws.cell(fim, j, p["total"]).font = negrito
+    ws.cell(fim, n + 3, m["total"]).font = negrito
+    for j in range(1, n + 4):
+        ws.cell(fim, j).fill = cinza
+    ws.column_dimensions["A"].width = 14
+    ws.column_dimensions["B"].width = 40
+    for j in range(3, n + 4):
+        ws.column_dimensions[get_column_letter(j)].width = 11
+    ws.freeze_panes = "C5"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

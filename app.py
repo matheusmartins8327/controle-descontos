@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.16"
+VERSAO = "5.17"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -614,10 +614,47 @@ CREATE TABLE IF NOT EXISTS pedido_itens (
     codigo_fornecedor TEXT,
     descricao TEXT,
     quantidade REAL NOT NULL,
-    preco_unit REAL NOT NULL,
+    preco_unit REAL,                      -- v5.17: vazio nos pedidos trazidos do MEGA (sem preço)
     data_entrega TEXT NOT NULL            -- por item: pronto para a reprogramação de prazos (futuro)
 );
 CREATE INDEX IF NOT EXISTS idx_pedido_itens ON pedido_itens(pedido_id);
+-- v5.17: consumo do saldo ativado fornecedor a fornecedor (antes era uma chave geral)
+CREATE TABLE IF NOT EXISTS fornecedores_pedidos (
+    fornecedor_id INTEGER PRIMARY KEY REFERENCES fornecedores(id),
+    consumo_desde TEXT NOT NULL,
+    ativado_por INTEGER REFERENCES usuarios(id)
+);
+-- v5.17: extrato de pedidos do MEGA (o último importado substitui o anterior) e data inicial de entrega digitada
+CREATE TABLE IF NOT EXISTS mega_importacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    arquivo TEXT, linhas INTEGER, resumo TEXT,
+    criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mega_pedidos_linhas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    importacao_id INTEGER NOT NULL,
+    pedido TEXT NOT NULL, emissao TEXT, cod_for TEXT, fornecedor TEXT NOT NULL, seq INTEGER,
+    cod_item TEXT, codigo TEXT NOT NULL, descricao TEXT,
+    qtde REAL, recebido REAL, saldo REAL NOT NULL, dt_programada TEXT, processo TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mega_ped_forn ON mega_pedidos_linhas(fornecedor);
+-- mudanças da data programada (DT_PROGRAMADA) do saldo em aberto entre um extrato e outro: histórico de reprogramação
+CREATE TABLE IF NOT EXISTS mega_reprogramacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    importacao_id INTEGER NOT NULL,
+    pedido TEXT NOT NULL, seq INTEGER, codigo TEXT, fornecedor TEXT,
+    antes TEXT, depois TEXT
+);
+CREATE TABLE IF NOT EXISTS pedido_prazo_inicial (
+    numero TEXT PRIMARY KEY COLLATE NOCASE,
+    data TEXT,
+    atualizado_por INTEGER REFERENCES usuarios(id), atualizado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS pedido_prazo_historico (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL, antes TEXT, depois TEXT,
+    usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS pedido_eventos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
@@ -829,7 +866,36 @@ def init_db():
         db.execute("DELETE FROM anexos WHERE tipo IN ('DUIMP', 'BOLETO_ICMS')")
         for antigo, novo in PERFIS_ANTIGOS.items():
             db.execute("UPDATE usuarios SET perfil = ? WHERE perfil = ?", (novo, antigo))
+        migrar_pedidos_v517(db)
         corrigir_horarios_utc(db)
+
+
+def migrar_pedidos_v517(db):
+    """v5.17: preço do item de pedido pode ficar vazio (pedidos trazidos do MEGA não têm preço); o consumo de saldo
+    passa a ser ativado por fornecedor; fornecedores ocultos na matriz do MEGA."""
+    if any(c[1] == "preco_unit" and c[3] for c in db.execute("PRAGMA table_info(pedido_itens)")):
+        db.executescript("""
+            ALTER TABLE pedido_itens RENAME TO pedido_itens_v516;
+            CREATE TABLE pedido_itens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+                ordem INTEGER NOT NULL, codigo TEXT NOT NULL, codigo_fornecedor TEXT, descricao TEXT,
+                quantidade REAL NOT NULL, preco_unit REAL, data_entrega TEXT NOT NULL
+            );
+            INSERT INTO pedido_itens SELECT * FROM pedido_itens_v516;
+            DROP TABLE pedido_itens_v516;
+            CREATE INDEX IF NOT EXISTS idx_pedido_itens ON pedido_itens(pedido_id);
+        """)
+    if "origem" not in {r[1] for r in db.execute("PRAGMA table_info(pedidos)")}:
+        db.execute("ALTER TABLE pedidos ADD COLUMN origem TEXT")  # NULL = Excel do P.O.; 'mega' = trazido do extrato
+    if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v517_pedidos'").fetchone() is None:
+        geral = db.execute("SELECT valor FROM configuracoes WHERE chave = 'pedidos_consumo_desde'").fetchone()
+        if geral and geral[0]:  # consumo que estava ativo para todos continua ativo para os fornecedores com pedidos
+            db.execute("INSERT OR IGNORE INTO fornecedores_pedidos (fornecedor_id, consumo_desde)"
+                       " SELECT DISTINCT fornecedor_id, ? FROM pedidos", (geral[0],))
+        db.execute("INSERT OR IGNORE INTO configuracoes (chave, valor) VALUES (?, ?)",
+                   ("pedidos_mega_ocultos", json.dumps(["ADOBE SYSTEMS SOFTWARE IRELAND LTD"])))
+        db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v517_pedidos', '1')")
 
 
 def corrigir_horarios_utc(db):
@@ -9641,14 +9707,22 @@ def ip_local():
 # ---------------------------------------------------------------------------
 # v5.03: Pedidos de compra (Purchase Order) e saldo a embarcar
 # ---------------------------------------------------------------------------
-# O consumo do saldo pelos invoices só vale depois de ativado (período de teste até lá). Ao ativar, grava-se a data e
-# hora: só invoices criados a partir dela (e que não sejam da carga de histórico) consomem saldo.
-CHAVE_CONSUMO_PEDIDOS = "pedidos_consumo_desde"
+# O consumo do saldo pelos invoices só vale depois de ativado (período de teste até lá). v5.17: a ativação é por
+# fornecedor (fornecedores_pedidos): só invoices do fornecedor criados a partir dela (e fora da carga de histórico)
+# consomem saldo. Fornecedores não ativados seguem sem essa exigência.
 PEDIDO_AVISO_DIAS = 30  # saldo com entrega nos próximos 30 dias aparece como "vence em X dias"
 
 
-def consumo_pedidos_desde():
-    return config(CHAVE_CONSUMO_PEDIDOS) or None
+def consumo_ativos(db=None):
+    """{fornecedor_id: data/hora a partir da qual os invoices do fornecedor consomem saldo}."""
+    return {r["fornecedor_id"]: r["consumo_desde"]
+            for r in (db or get_db()).execute("SELECT fornecedor_id, consumo_desde FROM fornecedores_pedidos")}
+
+
+def ativos_com_nome(db, ativos, fornecedor_id=None):
+    nomes = {r["id"]: r["nome"] for r in db.execute("SELECT id, nome FROM fornecedores")}
+    return sorted(([nomes.get(f, "—"), d] for f, d in ativos.items() if fornecedor_id in (None, f)),
+                  key=lambda x: x[0].lower())
 
 
 def _dias_entre(d1, d2):
@@ -9668,24 +9742,23 @@ def linhas_de_pedido(db, pedido_id=None):
     return linhas
 
 
-def embarques_para_consumo(db, desde, invoice_id=None):
+def embarques_para_consumo(db, ativos, invoice_id=None):
     """Itens dos invoices que consomem saldo, na ordem em que os invoices foram feitos.
     Com invoice_id, só os itens daquele invoice (para a simulação no período de teste)."""
     sql = ("SELECT it.id AS item_id, it.invoice_id, it.codigo, it.quantidade, it.valor_unit, i.fornecedor_id,"
-           " i.data_assinatura, i.data_liberacao_coleta, i.numero, i.moeda FROM invoice_itens it"
+           " i.data_assinatura, i.data_liberacao_coleta, i.data_chegada, i.criado_em, i.numero, i.moeda FROM invoice_itens it"
            " JOIN invoices i ON i.id = it.invoice_id WHERE i.cancelado_em IS NULL AND COALESCE(i.historico, 0) = 0"
            " AND it.codigo IS NOT NULL AND trim(it.codigo) <> '' AND it.quantidade > 0")
     params = []
     if invoice_id is not None:
         sql += " AND i.id = ?"
         params.append(invoice_id)
-    else:
-        if not desde:
-            return []
-        sql += " AND i.criado_em >= ?"
-        params.append(desde)
+    elif not ativos:
+        return []
     emb = []
     for x in db.execute(sql + " ORDER BY i.criado_em, i.id, it.id", params):
+        if invoice_id is None and not (x["fornecedor_id"] in ativos and x["criado_em"] >= ativos[x["fornecedor_id"]]):
+            continue
         e = dict(x)
         e["codigo_norm"] = e["codigo"] = ped.normalizar_codigo(e["codigo"])
         e["data_invoice"] = e["data_assinatura"]
@@ -9720,9 +9793,9 @@ def calcular_saldos(db=None):
     """Saldo a embarcar de todos os pedidos, calculado na hora (o consumo segue os invoices atuais: editar ou cancelar
     um invoice devolve o saldo automaticamente). Retorna dict com linhas (por id), consumos/excedentes por invoice."""
     db = db or get_db()
-    desde = consumo_pedidos_desde()
+    ativos = consumo_ativos(db)
     linhas = linhas_de_pedido(db)
-    emb = embarques_para_consumo(db, desde)
+    emb = embarques_para_consumo(db, ativos)
     consumos, excedentes = ped.alocar(_para_alocar(linhas), emb)
     por_item = {e["item_id"]: e for e in emb}
     por_id = {}
@@ -9734,7 +9807,7 @@ def calcular_saldos(db=None):
         l, e = por_id[c["linha_id"]], por_item[c["item_id"]]
         l["embarcado"] += c["quantidade"]
         l["consumos"].append({"invoice_id": e["invoice_id"], "invoice": e["numero"], "quantidade": c["quantidade"],
-                              "data_coleta": e["data_liberacao_coleta"]})
+                              "data_coleta": e["data_liberacao_coleta"], "chegou": bool(e["data_chegada"])})
         por_invoice.setdefault(e["invoice_id"], {"consumos": [], "excedentes": []})["consumos"].append(
             {"item_id": e["item_id"], "linha": l, "quantidade": c["quantidade"]})
     codigos = {(l["fornecedor_id"], l["codigo_norm"]) for l in linhas}
@@ -9747,15 +9820,16 @@ def calcular_saldos(db=None):
     for l in linhas:
         l["saldo"] = max(0.0, l["quantidade"] - l["embarcado"])
         l["situacao"], l["situacao_texto"] = situacao_linha(l, hj)
-    return {"desde": desde, "linhas": por_id, "por_invoice": por_invoice}
+    return {"ativos": ativos, "linhas": por_id, "por_invoice": por_invoice}
 
 
 def resumo_pedido(p, linhas):
     """Totais e situação de um pedido a partir dos seus itens (já calculados)."""
     qtd = sum(l["quantidade"] for l in linhas)
     emb = sum(l["embarcado"] for l in linhas)
-    valor = sum(l["quantidade"] * l["preco_unit"] for l in linhas)
-    saldo_valor = sum(l["saldo"] * l["preco_unit"] for l in linhas)
+    sem_preco = any(l["preco_unit"] is None for l in linhas)  # v5.17: sem preço -> valor "—", nunca um valor parcial
+    valor = None if sem_preco else sum(l["quantidade"] * l["preco_unit"] for l in linhas)
+    saldo_valor = None if sem_preco else sum(l["saldo"] * l["preco_unit"] for l in linhas)
     if p["cancelado_em"]:
         sit = ("cancelado", "Cancelado")
     elif linhas and all(l["saldo"] <= ped.TOLERANCIA_QTD for l in linhas):
@@ -9816,7 +9890,8 @@ CAB_SALDO = ["Fornecedor", "Pedido", "Data do pedido", "Entrega", "Situação", 
 def _linha_saldo_planilha(l):
     return [l["fornecedor"], l["numero"], fmt_data(l["data_pedido"]), fmt_data(l["data_entrega"]), l["situacao_texto"],
             l["codigo"], l["codigo_fornecedor"] or "", l["descricao"] or "", l["quantidade"], round(l["embarcado"], 4),
-            round(l["saldo"], 4), l["moeda"], l["preco_unit"], round(l["saldo"] * l["preco_unit"], 2)]
+            round(l["saldo"], 4), l["moeda"], l["preco_unit"],
+            round(l["saldo"] * l["preco_unit"], 2) if l["preco_unit"] is not None else None]
 
 
 @app.route("/pedidos")
@@ -9830,23 +9905,28 @@ def pedidos():
             "vencendo": len({l["pedido_id"] for l in saldos["linhas"].values() if l["situacao"] == "vence"})}
     saldo_moeda = {}
     for p in abertos:
-        saldo_moeda[p["moeda"]] = saldo_moeda.get(p["moeda"], 0) + p["saldo_valor"]
-    return render_template("pedidos.html", lista=lista, cont=cont, saldo_moeda=saldo_moeda, desde=saldos["desde"],
-                           pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
+        if p["saldo_valor"] is not None:
+            saldo_moeda[p["moeda"]] = saldo_moeda.get(p["moeda"], 0) + p["saldo_valor"]
+    ativos = ativos_com_nome(db, saldos["ativos"])
+    controle = db.execute("SELECT f.id, f.nome, fp.consumo_desde FROM fornecedores f"
+                          " LEFT JOIN fornecedores_pedidos fp ON fp.fornecedor_id = f.id"
+                          " WHERE fp.fornecedor_id IS NOT NULL OR f.id IN (SELECT fornecedor_id FROM pedidos)"
+                          " ORDER BY f.nome").fetchall()
+    return render_template("pedidos.html", lista=lista, cont=cont, saldo_moeda=saldo_moeda, ativos=ativos,
+                           controle=controle, pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
 
 
-@app.route("/pedidos/consumo", methods=["POST"])
+@app.route("/pedidos/fornecedor/<int:fid>/desativar", methods=["POST"])
 @somente_admin
-def pedidos_consumo():
-    if request.form.get("acao") == "ativar":
-        salvar_config(CHAVE_CONSUMO_PEDIDOS, agora())
-        get_db().commit()
-        flash("Consumo de saldo ativado: a partir de agora, os invoices novos (criados a partir deste momento) consomem o "
-              "saldo dos pedidos. Invoices anteriores e da carga de histórico não consomem.", "ok")
-    else:
-        salvar_config(CHAVE_CONSUMO_PEDIDOS, "")
-        get_db().commit()
-        flash("Consumo de saldo desativado (período de teste): nenhum invoice consome saldo dos pedidos.", "aviso-box")
+def pedidos_desativar(fid):
+    db = get_db()
+    f = db.execute("SELECT nome FROM fornecedores WHERE id = ?", (fid,)).fetchone()
+    if f is None:
+        abort(404)
+    db.execute("DELETE FROM fornecedores_pedidos WHERE fornecedor_id = ?", (fid,))
+    db.commit()
+    flash(f"Controle de saldo desativado para {f['nome']}: os invoices dele não consomem mais saldo (período de teste). "
+          "Se for ativado de novo, só invoices criados a partir da nova ativação consomem.", "aviso-box")
     return redirect(url_for("pedidos"))
 
 
@@ -10034,7 +10114,8 @@ def pedido_detalhe(id):
     p = dados_pedido(db, id, saldos)
     eventos = db.execute("SELECT e.*, u.nome AS usuario FROM pedido_eventos e LEFT JOIN usuarios u ON u.id = e.usuario_id"
                          " WHERE e.pedido_id = ? ORDER BY e.id", (id,)).fetchall()
-    return render_template("pedido_detalhe.html", p=p, eventos=eventos, desde=saldos["desde"],
+    return render_template("pedido_detalhe.html", p=p, eventos=eventos,
+                           ativos=ativos_com_nome(db, saldos["ativos"], p["fornecedor_id"]),
                            pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
 
 
@@ -10097,29 +10178,31 @@ def pedidos_saldo(fmt=None):
     if fmt == "pdf":
         if not _pdf_disponivel():
             return redirect(url_for("pedidos_saldo"))
-        sub = ("consumo ativo desde " + fmt_data(saldos["desde"])) if saldos["desde"] else \
-            "período de teste: nenhum invoice consome saldo"
+        sub = ("consumo ativo para: " + ", ".join(f"{n} desde {fmt_data(d)}" for n, d in ativos_com_nome(db, saldos["ativos"]))) \
+            if saldos["ativos"] else "período de teste: nenhum invoice consome saldo"
         pdf = exp_imp.Pdf("Saldo de pedidos a embarcar", sub, paisagem=True)
         pdf.tabela(["Fornecedor", "Pedido", "Entrega", "Situação", "Código", "Descrição", "Pedido", "Embarcado", "Saldo",
                     "Valor do saldo"],
                    [[l["fornecedor"], l["numero"], fmt_data(l["data_entrega"]), l["situacao_texto"], l["codigo"],
                      l["descricao"] or "", fmt_qtd(l["quantidade"]), fmt_qtd(round(l["embarcado"], 4)),
-                     fmt_qtd(round(l["saldo"], 4)), fmt_moeda(l["saldo"] * l["preco_unit"], l["moeda"])] for l in linhas],
+                     fmt_qtd(round(l["saldo"], 4)), fmt_moeda(l["saldo"] * l["preco_unit"] if l["preco_unit"] is not None else None, l["moeda"])] for l in linhas],
                    [11, 7, 8, 13, 9, 26, 6, 7, 6, 10], vazio="Nenhum saldo a embarcar.")
         return _baixar(pdf.bytes(_gerado_em()), f"saldo-pedidos-{hj}.pdf", "application/pdf")
     if fmt is not None:
         abort(404)
-    return render_template("pedidos_saldo.html", linhas=linhas, desde=saldos["desde"])
+    return render_template("pedidos_saldo.html", linhas=linhas, ativos=ativos_com_nome(db, saldos["ativos"]))
 
 
 def consumo_do_invoice(r):
     """Quadro "Pedidos de compra" da tela do invoice: de quais pedidos sai cada item.
     Consumo ativo -> o consumo real; período de teste -> simulação contra o saldo atual (que não é consumido)."""
     db = get_db()
-    if not db.execute("SELECT 1 FROM pedidos LIMIT 1").fetchone():
+    ativos = consumo_ativos(db)
+    desde = ativos.get(r["fornecedor_id"])
+    # v5.17: fornecedor fora do controle (não ativado e sem pedidos no sistema) segue sem essa exigência
+    if not desde and not db.execute("SELECT 1 FROM pedidos WHERE fornecedor_id = ? LIMIT 1", (r["fornecedor_id"],)).fetchone():
         return None
     saldos = calcular_saldos(db)
-    desde = saldos["desde"]
     if r["historico"]:
         return {"modo": "historico"}
     if desde and r["criado_em"] < desde:
@@ -10148,7 +10231,7 @@ def consumo_do_invoice(r):
         it, l = itens.get(c["item_id"]), c["linha"]
         if it is None:
             continue
-        preco_dif = (it["valor_unit"] is not None and l["moeda"] == r["moeda"]
+        preco_dif = (it["valor_unit"] is not None and l["preco_unit"] is not None and l["moeda"] == r["moeda"]
                      and abs((it["valor_unit"] or 0) - l["preco_unit"]) > 0.00005)
         linhas_q.append({"codigo": it["codigo"], "descricao": it["item"], "pedido_id": l["pedido_id"], "pedido": l["numero"],
                          "entrega": l["data_entrega"], "quantidade": c["quantidade"], "preco_pedido": l["preco_unit"],
@@ -10184,6 +10267,349 @@ def alertas_pedidos_painel():
             x["saldo"] += l["saldo"]
             x["entrega"] = min(x["entrega"], l["data_entrega"])
     return sorted(por_pedido.values(), key=lambda x: x["entrega"])
+
+
+# ---------------------------------------------------------------------------
+# v5.17: extrato de pedidos do MEGA, matriz pedido × item e ativação do controle por fornecedor
+# ---------------------------------------------------------------------------
+def mega_ocultos():
+    try:
+        return {" ".join(n.split()).lower() for n in json.loads(config("pedidos_mega_ocultos") or "[]")}
+    except ValueError:
+        return set()
+
+
+def mega_ultima_importacao(db):
+    return db.execute("SELECT m.*, u.nome AS usuario FROM mega_importacoes m LEFT JOIN usuarios u ON u.id = m.criado_por"
+                      " ORDER BY m.id DESC LIMIT 1").fetchone()
+
+
+def prazos_iniciais(db):
+    """Data inicial de entrega por número de pedido: a digitada (matriz) ou, sem ela, a do pedido publicado no sistema."""
+    datas = {}
+    for r in db.execute("SELECT numero, MIN(pi.data_entrega) AS d FROM pedidos p JOIN pedido_itens pi ON pi.pedido_id = p.id"
+                        " WHERE p.cancelado_em IS NULL GROUP BY p.id"):
+        datas[str(r["numero"])] = r["d"]
+    for r in db.execute("SELECT numero, data FROM pedido_prazo_inicial WHERE data IS NOT NULL"):
+        datas[str(r["numero"])] = r["data"]
+    return datas
+
+
+def fornecedor_por_nome(db, nome):
+    return db.execute("SELECT * FROM fornecedores WHERE lower(nome) = lower(?)", (nome,)).fetchone()
+
+
+def linhas_mega_abertas(db):
+    """Linhas do último extrato com saldo a receber, com o nome do fornecedor como cadastrado no sistema."""
+    mapa, ocultos = mapa_fornecedor_mega(), mega_ocultos()
+    linhas = []
+    for x in db.execute("SELECT * FROM mega_pedidos_linhas WHERE saldo > 0 ORDER BY pedido, seq, dt_programada"):
+        if " ".join(x["fornecedor"].split()).lower() in ocultos:
+            continue
+        l = dict(x)
+        l["nome"] = fornecedor_sistema(l["fornecedor"], mapa)
+        linhas.append(l)
+    return linhas
+
+
+def opcoes_matriz(db, linhas_mega, ativos):
+    """Fornecedores da matriz: os do extrato do MEGA com saldo e os já ativados no sistema."""
+    nomes_ativos = {r["nome"]: r["id"] for r in db.execute("SELECT id, nome FROM fornecedores")
+                    if r["id"] in ativos}
+    opc = {}
+    for l in linhas_mega:
+        opc.setdefault(l["nome"], {"nome": l["nome"], "saldo": 0.0})["saldo"] += l["saldo"]
+    for nome in nomes_ativos:
+        opc.setdefault(nome, {"nome": nome, "saldo": None})
+    lista = sorted(opc.values(), key=lambda o: o["nome"].lower())
+    for o in lista:
+        f = fornecedor_por_nome(db, o["nome"])
+        o["fornecedor_id"] = f["id"] if f else None
+        o["ativo"] = bool(f and f["id"] in ativos)
+    return lista
+
+
+def celulas_mega(linhas_mega, nome):
+    cel = []
+    for l in linhas_mega:
+        if l["nome"] != nome:
+            continue
+        transito = bool(l["processo"])
+        det = f"{fmt_qtd(l['saldo'])} programado(s) para {fmt_data(l['dt_programada'])}" + \
+            (f" · em trânsito (processo {l['processo']})" if transito else "")
+        cel.append({"pedido": l["pedido"], "codigo": l["codigo"], "descricao": l["descricao"],
+                    "aberto": 0 if transito else l["saldo"], "transito": l["saldo"] if transito else 0, "detalhe": [det]})
+    return cel
+
+
+def celulas_sistema(db, fid):
+    """Fornecedor ativado: saldo dos pedidos do sistema (consumido pelos invoices); em trânsito = consumido por invoice
+    que ainda não chegou na fábrica."""
+    cel = []
+    for l in calcular_saldos(db)["linhas"].values():
+        if l["fornecedor_id"] != fid:
+            continue
+        transito = sum(c["quantidade"] for c in l["consumos"] if not c["chegou"])
+        det = [f"{fmt_qtd(round(c['quantidade'], 4))} no invoice {c['invoice']} (em trânsito)" for c in l["consumos"]
+               if not c["chegou"]]
+        cel.append({"pedido": str(l["numero"]), "codigo": l["codigo"], "descricao": l["descricao"], "aberto": l["saldo"],
+                    "transito": transito, "detalhe": det})
+    return cel
+
+
+@app.route("/pedidos/matriz")
+@app.route("/pedidos/matriz.<fmt>")
+@login_obrigatorio
+def pedidos_matriz(fmt=None):
+    db = get_db()
+    ativos = consumo_ativos(db)
+    linhas_mega = linhas_mega_abertas(db)
+    opcoes = opcoes_matriz(db, linhas_mega, ativos)
+    nome = request.args.get("fornecedor") or ""
+    transito = request.args.get("transito") == "1"
+    escolhido = next((o for o in opcoes if o["nome"] == nome), None)
+    m, fonte = None, None
+    if escolhido:
+        if escolhido["ativo"]:
+            fonte = "sistema"
+            cel = celulas_sistema(db, escolhido["fornecedor_id"])
+        else:
+            fonte = "mega"
+            cel = celulas_mega(linhas_mega, nome)
+        m = ped.montar_matriz(cel, prazos_iniciais(db), transito)
+        if fonte == "sistema":
+            pedidos_sis = {str(r["numero"]) for r in db.execute("SELECT numero FROM pedidos")}
+            for p in m["pedidos"]:
+                p["editavel"] = p["numero"] not in pedidos_sis
+        else:
+            for p in m["pedidos"]:
+                p["editavel"] = True
+    if fmt == "xlsx":
+        if not m:
+            abort(404)
+        titulo = f"Pedidos em aberto · {nome} · {fmt_data(hoje())}" + (" · inclui em trânsito" if transito else "")
+        return _baixar(ped.matriz_xlsx(m, titulo), f"matriz-pedidos-{hoje()}.xlsx", XLSX_MIME)
+    if fmt is not None:
+        abort(404)
+    return render_template("pedidos_matriz.html", opcoes=opcoes, nome=nome, m=m, fonte=fonte, transito=transito,
+                           escolhido=escolhido, ult=mega_ultima_importacao(db), pode_editar=pode("importacao"),
+                           admin=g.usuario["perfil"] == "admin",
+                           ocultos=sorted(json.loads(config("pedidos_mega_ocultos") or "[]")))
+
+
+@app.route("/pedidos/prazo-inicial", methods=["POST"])
+@login_obrigatorio
+def pedido_prazo_inicial():
+    """Grava a data inicial de entrega de um pedido (digitada na matriz). Responde JSON."""
+    if not pode("importacao"):
+        return jsonify(ok=False, erro="Sem permissão."), 403
+    numero = (request.form.get("numero") or "").strip()
+    data = data_valida(request.form.get("data")) if request.form.get("data") else None
+    if not numero or (request.form.get("data") and not data):
+        return jsonify(ok=False, erro="Data inválida."), 400
+    db = get_db()
+    if db.execute("SELECT 1 FROM pedidos p JOIN fornecedores_pedidos fp ON fp.fornecedor_id = p.fornecedor_id"
+                  " WHERE p.numero = ? COLLATE NOCASE", (numero,)).fetchone():
+        return jsonify(ok=False, erro="Pedido já controlado no sistema: a data inicial é a do pedido."), 400
+    antes = db.execute("SELECT data FROM pedido_prazo_inicial WHERE numero = ? COLLATE NOCASE", (numero,)).fetchone()
+    antes = antes["data"] if antes else None
+    if antes != data:
+        db.execute("INSERT INTO pedido_prazo_inicial (numero, data, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?)"
+                   " ON CONFLICT(numero) DO UPDATE SET data = excluded.data, atualizado_por = excluded.atualizado_por,"
+                   " atualizado_em = excluded.atualizado_em", (numero, data, g.usuario["id"], agora()))
+        db.execute("INSERT INTO pedido_prazo_historico (numero, antes, depois, usuario_id, criado_em) VALUES (?, ?, ?, ?, ?)",
+                   (numero, antes, data, g.usuario["id"], agora()))
+        db.commit()
+    return jsonify(ok=True, data=data, texto=fmt_data(data) if data else "—")
+
+
+@app.route("/pedidos/mega/ocultar", methods=["POST"])
+@somente_admin
+def pedidos_mega_ocultar():
+    nome = " ".join((request.form.get("nome") or "").split())
+    lista = json.loads(config("pedidos_mega_ocultos") or "[]")
+    if request.form.get("acao") == "mostrar":
+        lista = [n for n in lista if n.lower() != nome.lower()]
+    elif nome and nome.lower() not in {n.lower() for n in lista}:
+        lista.append(nome)
+    salvar_config("pedidos_mega_ocultos", json.dumps(sorted(lista)))
+    get_db().commit()
+    flash(f"{nome}: {'volta a aparecer' if request.form.get('acao') == 'mostrar' else 'não aparece mais'} na matriz.", "ok")
+    return redirect(url_for("pedidos_matriz"))
+
+
+def _chave_mega(l):
+    return (str(l["pedido"]), int(l["seq"] or 0))
+
+
+def comparar_extratos(antigas, novas):
+    """Pedidos novos/encerrados e reprogramações (mudança da data programada do saldo em aberto) entre dois extratos."""
+    def abertos(linhas):
+        d = {}
+        for l in linhas:
+            if (l["saldo"] or 0) > 0:
+                d.setdefault(_chave_mega(l), {})[l["dt_programada"]] = d.get(_chave_mega(l), {}).get(l["dt_programada"], 0) + l["saldo"]
+        return d
+    a, n = abertos(antigas), abertos(novas)
+    ped_a, ped_n = {k[0] for k in a}, {k[0] for k in n}
+    info = {_chave_mega(l): l for l in novas}
+    reprog = []
+    for k in set(a) & set(n):
+        da, dn = set(a[k]), set(n[k])
+        if dn != da and not dn <= da:  # só recebimento de uma parcela não é reprogramação
+            l = info[k]
+            reprog.append({"pedido": k[0], "seq": k[1], "codigo": l["codigo"], "fornecedor": l["fornecedor"],
+                           "antes": a[k], "depois": n[k]})
+    return {"novos": sorted(ped_n - ped_a, key=ped._num_pedido), "encerrados": sorted(ped_a - ped_n, key=ped._num_pedido),
+            "reprogramacoes": reprog, "tinha_anterior": bool(antigas)}
+
+
+@app.route("/pedidos/mega/importar", methods=["POST"])
+@login_obrigatorio
+def pedidos_mega_importar():
+    if not pode("importacao"):
+        abort(403)
+    arq = request.files.get("arquivo")
+    if not arq or not arq.filename or arq.filename.rsplit(".", 1)[-1].lower() not in ("xls", "xlsx"):
+        flash("Escolha o extrato de pedidos do MEGA (.xls).", "erro")
+        return redirect(url_for("pedidos_matriz"))
+    conteudo = arq.read(ANEXO_MAX_MB * 1024 * 1024 + 1)
+    try:
+        linhas, erros = ped.ler_extrato_mega(conteudo)
+    except Exception as e:
+        app.logger.warning("Falha ao ler o extrato do MEGA: %s", e)
+        flash("Não foi possível ler o arquivo. Confira se é o extrato de pedidos do MEGA (.xls).", "erro")
+        return redirect(url_for("pedidos_matriz"))
+    if not linhas:
+        for e in erros:
+            flash(e, "erro")
+        return redirect(url_for("pedidos_matriz"))
+    os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
+    token = secrets.token_hex(8)
+    with open(os.path.join(PASTA_IMPORTACOES, f"mega-{token}.json"), "w", encoding="utf-8") as fh:
+        json.dump({"arquivo": os.path.basename(arq.filename.replace("\\", "/"))[:150], "linhas": linhas, "erros": erros}, fh)
+    return redirect(url_for("pedidos_mega_previa", token=token))
+
+
+@app.route("/pedidos/mega/previa/<token>", methods=["GET", "POST"])
+@login_obrigatorio
+def pedidos_mega_previa(token):
+    if not pode("importacao"):
+        abort(403)
+    if not re.fullmatch(r"[0-9a-f]{16}", token or ""):
+        abort(404)
+    caminho = os.path.join(PASTA_IMPORTACOES, f"mega-{token}.json")
+    if not os.path.exists(caminho):
+        flash("A prévia expirou: envie o extrato de novo.", "erro")
+        return redirect(url_for("pedidos_matriz"))
+    with open(caminho, encoding="utf-8") as fh:
+        prev = json.load(fh)
+    linhas = prev["linhas"]
+    db = get_db()
+    antigas = [dict(r) for r in db.execute("SELECT * FROM mega_pedidos_linhas")]
+    comp = comparar_extratos(antigas, linhas)
+    if request.method == "POST":
+        resumo = {"linhas": len(linhas), "novos": len(comp["novos"]), "encerrados": len(comp["encerrados"]),
+                  "reprogramacoes": len(comp["reprogramacoes"])}
+        mid = db.execute("INSERT INTO mega_importacoes (arquivo, linhas, resumo, criado_por, criado_em) VALUES (?, ?, ?, ?, ?)",
+                         (prev["arquivo"], len(linhas), json.dumps(resumo), g.usuario["id"], agora())).lastrowid
+        db.execute("DELETE FROM mega_pedidos_linhas")
+        db.executemany("INSERT INTO mega_pedidos_linhas (importacao_id, pedido, emissao, cod_for, fornecedor, seq, cod_item,"
+                       " codigo, descricao, qtde, recebido, saldo, dt_programada, processo)"
+                       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       [(mid, l["pedido"], l["emissao"], l["cod_for"], l["fornecedor"], l["seq"], l["cod_item"], l["codigo"],
+                         l["descricao"], l["qtde"], l["recebido"], l["saldo"], l["dt_programada"], l["processo"])
+                        for l in linhas])
+        db.executemany("INSERT INTO mega_reprogramacoes (importacao_id, pedido, seq, codigo, fornecedor, antes, depois)"
+                       " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       [(mid, r["pedido"], r["seq"], r["codigo"], r["fornecedor"], json.dumps(r["antes"]),
+                         json.dumps(r["depois"])) for r in comp["reprogramacoes"]])
+        db.commit()
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+        flash(f"Extrato do MEGA importado: {len(linhas)} linha(s)." + (
+            f" {resumo['novos']} pedido(s) novo(s), {resumo['encerrados']} encerrado(s), "
+            f"{resumo['reprogramacoes']} reprogramação(ões) de data registrada(s)." if comp["tinha_anterior"] else ""), "ok")
+        return redirect(url_for("pedidos_matriz"))
+    mapa, ocultos = mapa_fornecedor_mega(), mega_ocultos()
+    cadastrados = {r["nome"].lower() for r in db.execute("SELECT nome FROM fornecedores")}
+    por_forn = {}
+    for l in linhas:
+        if (l["saldo"] or 0) <= 0:
+            continue
+        x = por_forn.setdefault(l["fornecedor"], {"mega": l["fornecedor"], "nome": fornecedor_sistema(l["fornecedor"], mapa),
+                                                  "pedidos": set(), "itens": set(), "aberto": 0.0, "transito": 0.0})
+        x["pedidos"].add(l["pedido"])
+        x["itens"].add(l["codigo"])
+        x["transito" if l["processo"] else "aberto"] += l["saldo"]
+    resumo = []
+    for x in sorted(por_forn.values(), key=lambda x: -(x["aberto"] + x["transito"])):
+        x["pedidos"], x["itens"] = len(x["pedidos"]), len(x["itens"])
+        x["oculto"] = " ".join(x["mega"].split()).lower() in ocultos
+        x["sem_relacao"] = x["nome"].lower() not in cadastrados
+        resumo.append(x)
+    return render_template("pedidos_mega_previa.html", arquivo=prev["arquivo"], total=len(linhas), erros=prev["erros"],
+                           resumo=resumo, comp=comp, token=token)
+
+
+@app.route("/pedidos/fornecedor/<int:fid>/ativar", methods=["GET", "POST"])
+@somente_admin
+def pedidos_ativar(fid):
+    """Ativa o controle de saldo de um fornecedor. Os pedidos em aberto dele no extrato do MEGA que ainda não estão no
+    sistema são trazidos (saldo ainda não embarcado, sem preço), com a data inicial de entrega como prazo."""
+    db = get_db()
+    f = db.execute("SELECT * FROM fornecedores WHERE id = ?", (fid,)).fetchone()
+    if f is None:
+        abort(404)
+    if fid in consumo_ativos(db):
+        flash(f"O controle de saldo de {f['nome']} já está ativo.", "aviso-box")
+        return redirect(url_for("pedidos"))
+    prazos = prazos_iniciais(db)
+    no_sistema = {str(r["numero"]) for r in db.execute("SELECT numero FROM pedidos")}
+    trazer = {}
+    for l in linhas_mega_abertas(db):
+        if l["nome"].lower() != f["nome"].lower() or l["processo"]:
+            continue  # em trânsito já embarcou (o invoice é anterior à ativação e não consome)
+        p = trazer.setdefault(l["pedido"], {"numero": l["pedido"], "emissao": l["emissao"], "itens": {}, "saldo": 0.0,
+                                            "no_sistema": l["pedido"] in no_sistema, "data": prazos.get(l["pedido"])})
+        it = p["itens"].setdefault(l["codigo"], {"codigo": l["codigo"], "descricao": l["descricao"], "quantidade": 0.0})
+        it["quantidade"] += l["saldo"]
+        p["saldo"] += l["saldo"]
+    lista = sorted(trazer.values(), key=lambda p: ped._num_pedido(p["numero"]))
+    sem_data = [p["numero"] for p in lista if not p["no_sistema"] and not p["data"]]
+    ult = db.execute("SELECT moeda FROM invoices WHERE fornecedor_id = ? ORDER BY id DESC LIMIT 1", (fid,)).fetchone()
+    if request.method == "POST":
+        moeda = request.form.get("moeda", "")
+        if sem_data:
+            flash("Informe a data inicial de entrega de todos os pedidos antes de ativar.", "erro")
+        elif moeda not in MOEDAS:
+            flash("Escolha a moeda dos pedidos trazidos do MEGA.", "erro")
+        else:
+            n = 0
+            for p in lista:
+                if p["no_sistema"]:
+                    continue
+                pid = db.execute("INSERT INTO pedidos (numero, fornecedor_id, moeda, data_pedido, data_entrega, criado_por,"
+                                 " criado_em, origem) VALUES (?, ?, ?, ?, ?, ?, ?, 'mega')",
+                                 (p["numero"], fid, moeda, p["emissao"] or hoje(), p["data"], g.usuario["id"],
+                                  agora())).lastrowid
+                for ordem, it in enumerate(sorted(p["itens"].values(), key=lambda i: i["codigo"]), 1):
+                    db.execute("INSERT INTO pedido_itens (pedido_id, ordem, codigo, descricao, quantidade, preco_unit,"
+                               " data_entrega) VALUES (?, ?, ?, ?, ?, NULL, ?)",
+                               (pid, ordem, it["codigo"], it["descricao"], it["quantidade"], p["data"]))
+                registrar_evento_pedido(pid, "Pedido trazido do extrato do MEGA na ativação do controle",
+                                        f"{len(p['itens'])} item(ns) · saldo ainda não embarcado: {fmt_qtd(p['saldo'])} un.")
+                n += 1
+            db.execute("INSERT INTO fornecedores_pedidos (fornecedor_id, consumo_desde, ativado_por) VALUES (?, ?, ?)",
+                       (fid, agora(), g.usuario["id"]))
+            db.commit()
+            flash(f"Controle de saldo ativado para {f['nome']}: {n} pedido(s) trazido(s) do MEGA. A partir de agora, os "
+                  "invoices novos dele consomem o saldo dos pedidos.", "ok")
+            return redirect(url_for("pedidos_matriz", fornecedor=f["nome"]))
+    return render_template("pedidos_ativar.html", f=f, lista=lista, sem_data=sem_data,
+                           moeda_sug=ult["moeda"] if ult else "USD", ult=mega_ultima_importacao(db))
 
 
 init_db()

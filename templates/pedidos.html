@@ -1,22 +1,28 @@
 {% extends "base.html" %}
 {% from "_pedidos.html" import situacao, aviso_consumo %}
-{% block titulo %}Pedidos de compra{% endblock %}
+{% block titulo %}Pedidos de compra{% if controle %}
+<section class="bloco">
+  <h2>Controle de saldo por fornecedor <small>· a adequação é feita fornecedor a fornecedor</small></h2>
+  <div class="rolagem"><table>
+    <thead><tr><th>Fornecedor</th><th>Situação</th><th></th></tr></thead>
+    <tbody>{% for f in controle %}<tr><td>{{ f.nome }}</td>
+      <td>{% if f.consumo_desde %}<span class="status-imp st-verde">Ativo desde {{ f.consumo_desde|data }}</span>{% else %}<span class="status-imp st-neutro">Período de teste</span>{% endif %}</td>
+      <td>{% if admin %}{% if f.consumo_desde %}<form method="post" action="{{ url_for('pedidos_desativar', fid=f.id) }}" onsubmit="return confirm('Desativar o controle de saldo de {{ f.nome }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn pequeno">Desativar</button></form>
+        {% else %}<a class="btn pequeno" href="{{ url_for('pedidos_ativar', fid=f.id) }}">Ativar…</a>{% endif %}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}
 {% block conteudo %}
 <h1>Pedidos de compra
   {% if pode_editar %}<a class="btn pequeno primario" href="{{ url_for('pedido_novo') }}">Novo pedido</a>{% endif %}
-  <a class="btn pequeno" href="{{ url_for('pedidos_saldo') }}">Saldo a embarcar</a></h1>
+  <a class="btn pequeno" href="{{ url_for('pedidos_saldo') }}">Saldo a embarcar</a>
+  <a class="btn pequeno" href="{{ url_for('pedidos_matriz') }}">Matriz de pedidos em aberto (MEGA)</a></h1>
 <p class="sub">Cada pedido é controlado pelo número (não se repete). O saldo a embarcar de cada item é consumido pelos
   invoices do mesmo fornecedor e mesmo código Quinelato, do pedido de entrega mais antiga para o mais novo. O prazo é
   conferido pela data de liberação da coleta do invoice.</p>
-{{ aviso_consumo(desde, admin) }}
-{% if admin %}
-<form method="post" action="{{ url_for('pedidos_consumo') }}" class="linha-form" style="margin:-.4rem 0 1rem"
-      onsubmit="return confirm({{ ('Desativar o consumo de saldo? Os pedidos voltam a mostrar o saldo cheio (período de teste).' if desde else 'Ativar o consumo de saldo agora? Só os invoices criados a partir deste momento vão consumir o saldo dos pedidos.')|tojson }})">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="acao" value="{{ 'desativar' if desde else 'ativar' }}">
-  <button class="btn pequeno {{ '' if desde else 'primario' }}">{{ 'Desativar consumo (voltar ao teste)' if desde else 'Ativar consumo de saldo' }}</button>
-</form>
-{% endif %}
+{{ aviso_consumo(ativos, admin) }}
 <section class="fluxo cards-imp">
   <div class="fluxo-etapa"><span class="n">{{ cont.abertos }}</span><span class="rot">Pedidos com saldo a embarcar</span></div>
   <div class="fluxo-etapa {{ 'alerta-card' if cont.atrasados }}"><span class="n">{{ cont.atrasados }}</span><span class="rot">Pedidos atrasados</span><small>entrega vencida com saldo</small></div>
@@ -50,4 +56,17 @@
   <p>Nenhum pedido cadastrado ainda.{% if pode_editar %} Use "Novo pedido" e anexe o pedido em Excel.{% endif %}</p>
   {% endif %}
 </section>
+{% if controle %}
+<section class="bloco">
+  <h2>Controle de saldo por fornecedor <small>· a adequação é feita fornecedor a fornecedor</small></h2>
+  <div class="rolagem"><table>
+    <thead><tr><th>Fornecedor</th><th>Situação</th><th></th></tr></thead>
+    <tbody>{% for f in controle %}<tr><td>{{ f.nome }}</td>
+      <td>{% if f.consumo_desde %}<span class="status-imp st-verde">Ativo desde {{ f.consumo_desde|data }}</span>{% else %}<span class="status-imp st-neutro">Período de teste</span>{% endif %}</td>
+      <td>{% if admin %}{% if f.consumo_desde %}<form method="post" action="{{ url_for('pedidos_desativar', fid=f.id) }}" onsubmit="return confirm('Desativar o controle de saldo de {{ f.nome }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn pequeno">Desativar</button></form>
+        {% else %}<a class="btn pequeno" href="{{ url_for('pedidos_ativar', fid=f.id) }}">Ativar…</a>{% endif %}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 {% endblock %}

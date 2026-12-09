@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Ativar controle · {{ f.nome }}{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('pedidos_matriz', fornecedor=f.nome) }}">← Matriz de pedidos em aberto</a></p>
+<h1>Ativar o controle de saldo · {{ f.nome }}</h1>
+<p class="sub">Depois de ativado, os invoices de {{ f.nome }} criados a partir deste momento consomem o saldo dos pedidos
+  no sistema, do pedido de entrega mais antiga para o mais novo. Os pedidos em aberto dele no extrato do MEGA que ainda não
+  estão no sistema são trazidos agora, com o saldo ainda não embarcado (o que já está em trânsito fica de fora), sem preço
+  e com a data inicial de entrega como prazo. Os pedidos novos continuam sendo cadastrados pelo Excel do pedido.</p>
+{% if not ult %}<div class="flash aviso-box">Nenhum extrato do MEGA importado: só os pedidos já cadastrados no sistema entram no controle.</div>{% endif %}
+{% if sem_data %}<div class="flash erro">Informe a data inicial de entrega destes pedidos na matriz antes de ativar: {{ sem_data|join(', ') }}.</div>{% endif %}
+<form method="post" class="bloco" onsubmit="return confirm('Ativar o controle de saldo de {{ f.nome }}?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="rolagem"><table>
+    <thead><tr><th>Pedido</th><th>Emissão</th><th>Data inicial de entrega</th><th class="num">Itens</th><th class="num">Saldo não embarcado</th><th>O que acontece</th></tr></thead>
+    <tbody>{% for p in lista %}<tr class="{{ 'linha-atencao' if not p.no_sistema and not p.data }}">
+      <td>{{ p.numero }}</td><td>{{ p.emissao|data }}</td><td>{{ p.data|data if p.data else '—' }}</td><td class="num">{{ p.itens|length }}</td>
+      <td class="num">{{ p.saldo|qtd }}</td><td>{{ 'Já está no sistema (mantido)' if p.no_sistema else ('Falta a data inicial' if not p.data else 'Será trazido do MEGA') }}</td></tr>
+    {% else %}<tr><td colspan="6">Nenhum pedido em aberto deste fornecedor no extrato do MEGA.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="linha-form">
+    <label>Moeda dos pedidos trazidos<select name="moeda">{% for k, v in MOEDAS.items() %}<option value="{{ k }}" {{ 'selected' if k == moeda_sug }}>{{ k }} ({{ v }})</option>{% endfor %}</select></label>
+    <button class="btn primario" {{ 'disabled' if sem_data }}>Ativar controle de saldo</button>
+    <a class="btn link" href="{{ url_for('pedidos_matriz', fornecedor=f.nome) }}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}
