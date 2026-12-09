@@ -19,12 +19,12 @@
 
 <div class="graficos">
   {% for m, s in x.graf_mes.items() %}
-  <div class="grafico"><h3>Desconto reduzido por mês <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="n"></canvas></div></div>
+  <div class="grafico"><h3>Desconto reduzido por mês <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="moeda:{{ m }}"></canvas></div></div>
   {% endfor %}
   {% for m, s in x.graf_forn.items() %}
-  <div class="grafico"><h3>Desconto reduzido por fornecedor <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="n"></canvas></div></div>
+  <div class="grafico"><h3>Desconto reduzido por fornecedor <small>({{ m }}, estimado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="moeda:{{ m }}" data-horizontal="1"></canvas></div></div>
   {% endfor %}
-  <div class="grafico"><h3>Peças reclassificadas por motivo</h3><div class="area"><canvas data-serie='{{ x.graf_motivo|tojson }}' data-formato="n"></canvas></div></div>
+  <div class="grafico"><h3>Peças reclassificadas por motivo</h3><div class="area"><canvas data-serie='{{ x.graf_motivo|tojson }}' data-formato="n" data-horizontal="1"></canvas></div></div>
 </div>
 
 <section class="bloco">

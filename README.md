@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.22)
+# Controle de Invoices e Descontos (v5.23)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -366,6 +366,14 @@ marcação de envio passa a valer. Funciona na linha do invoice da aba Processos
 
 v5.22: a aba **Processos de importação** passou a usar a largura toda da tela (antes ficava limitada ao centro), e a linha de
 cada invoice mostra o **valor do invoice** ao lado do fornecedor.
+
+v5.23: gráficos dos relatórios com **aparência revista** (Qualidade → Descontos e Reclassificações, e o mesmo padrão nos
+gráficos de barras da Importação): números no formato brasileiro (ex.: "12,7 mil" na ponta da barra e "US$ 10 mil" no eixo;
+o valor exato aparece ao passar o mouse), "%" no eixo dos percentuais, barras mais finas com a ponta arredondada, grade
+discreta só no eixo dos valores e a mesma fonte da tela. Os rankings com nomes longos (% de desconto por fornecedor,
+desconto reduzido por fornecedor e peças reclassificadas por motivo) viraram **barras horizontais**, do maior para o menor,
+com os nomes legíveis sem inclinar; a altura do gráfico cresce com o número de fornecedores. No gráfico de qualidade por
+fornecedor, as partes A/B/C/D ganharam uma separação branca.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

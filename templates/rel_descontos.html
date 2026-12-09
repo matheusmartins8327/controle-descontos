@@ -16,10 +16,10 @@
 
 <div class="graficos">
   {% for m, s in x.graf_mes.items() %}
-  <div class="grafico"><h3>Descontos por mês <small>({{ m }}, pela data do relatório enviado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="n"></canvas></div></div>
+  <div class="grafico"><h3>Descontos por mês <small>({{ m }}, pela data do relatório enviado)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="moeda:{{ m }}"></canvas></div></div>
   {% endfor %}
   {% for m, s in x.graf_forn.items() %}
-  <div class="grafico"><h3>% de desconto sobre o valor, por fornecedor <small>({{ m }})</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="pct"></canvas></div></div>
+  <div class="grafico"><h3>% de desconto sobre o valor, por fornecedor <small>({{ m }}; entre parênteses, os invoices)</small></h3><div class="area"><canvas data-serie='{{ s|tojson }}' data-formato="pct" data-horizontal="1"></canvas></div></div>
   {% endfor %}
   {% if not x.graf_mes %}<div class="grafico"><h3>Descontos</h3><p class="grafico-aviso">— nenhum relatório de desconto enviado no período</p></div>{% endif %}
   <div class="grafico largo"><h3>Qualidade por fornecedor <small>· % de peças A / B / C / D (REPORT DATE no período), piores primeiro; entre parênteses, as peças inspecionadas</small></h3>
