@@ -12,9 +12,13 @@
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
     {{ envio_chips(r) }}
-    {% if r.situacao != 'CRIACAO' %}{% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
-    <span class="duimp-chip">{% if r.duimp_arquivos %}<a class="tem" href="{{ url_for('arquivo_ver', aid=r.duimp_arquivos[-1].id) }}" target="_blank" rel="noopener" title="Abrir a DUIMP anexada ({{ r.duimp_arquivos[-1].nome }})">✔ DUIMP</a>
-      {% elif editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP') }}{% else %}<span class="falta" title="DUIMP ainda não anexada">sem DUIMP</span>{% endif %}</span>{% endif %}
+    {% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
+    {# v5.25: aeroporto de chegada da carga (a DUIMP é anexada só com o invoice aberto, no card Desembaraço) #}
+    <span class="aeroporto-chip {{ 'tem' if r.aeroporto_chegada else 'falta' }}" title="Aeroporto onde a carga chegará">✈
+      {% if editar and not r.cancelado_em %}<select name="aeroporto" form="f-aeroporto-{{ r.id }}" onchange="this.form.submit()">
+        <option value="" {{ 'selected' if not r.aeroporto_chegada }}>Aeroporto…</option>
+        {% for a in AEROPORTOS %}<option value="{{ a }}" {{ 'selected' if r.aeroporto_chegada == a }}>{{ a }}</option>{% endfor %}</select>
+      {% else %}<b>{{ r.aeroporto_chegada or '—' }}</b>{% endif %}</span>
     {% if r.itens_filtro %}<span class="item-filtro" title="Quantidade do item neste invoice">{% for cod, q in r.itens_filtro %}<span><b>{{ cod }}</b> · qtd {{ q|qtd }}</span>{% endfor %}</span>{% endif %}
     <span class="seta">▾</span>
   </summary>
@@ -23,6 +27,8 @@
       · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
       {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
     {{ envio_forms(r, url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None) ~ '#inv-' ~ r.id) }}
+    {% if editar and not r.cancelado_em %}<form id="f-aeroporto-{{ r.id }}" method="post" action="{{ url_for('aeroporto_chegada', id=r.id) }}" class="oculto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None) ~ '#inv-' ~ r.id }}"></form>{% endif %}
     {% if r.situacao == 'CRIACAO' %}
       <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
         {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>

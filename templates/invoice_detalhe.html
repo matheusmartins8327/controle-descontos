@@ -78,6 +78,7 @@
     {% if r.data_pedido or (r.condicao|selectattr('tipo', 'equalto', 'PEDIDO')|list) %}<dt>Data do pedido</dt><dd>{{ r.data_pedido|data if r.data_pedido else '—' }}</dd>{% endif %}
     <dt>Agente de carga</dt><dd>{{ r.agente_carga or '—' }}</dd>
     <dt>Despachante</dt><dd>{{ r.despachante or '—' }}</dd>
+    <dt>Aeroporto de chegada</dt><dd>{{ r.aeroporto_chegada or '—' }}</dd>
     <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }}</dd>
     {% if r.obs %}<dt>Observações</dt><dd class="pre">{{ r.obs }}</dd>{% endif %}
   </dl>

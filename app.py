@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.24"
+VERSAO = "5.25"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -739,7 +739,7 @@ def init_db():
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("liberacao_coleta_dispensada", "INTEGER"),
-                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"),
+                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
@@ -2671,6 +2671,30 @@ def invoice_etapa(id, etapa):
     return redirect(url_for("invoice_detalhe", id=id) + f"#etapa-{etapa}")
 
 
+AEROPORTOS = ["GRU", "VCP"]  # v5.25: aeroporto de chegada da carga (Guarulhos, Viracopos)
+
+
+@app.route("/invoices/<int:id>/aeroporto", methods=["POST"])
+@login_obrigatorio
+def aeroporto_chegada(id):
+    """v5.25: a Importação escolhe em qual aeroporto a carga chegará (aba Importação)."""
+    if not pode("importacao"):
+        abort(403)
+    r = carregar_invoice(id)
+    if r["cancelado_em"]:
+        abort(403)
+    novo = request.form.get("aeroporto") or None
+    if novo is not None and novo not in AEROPORTOS:
+        abort(400)
+    if novo != r["aeroporto_chegada"]:
+        db = get_db()
+        db.execute("UPDATE invoices SET aeroporto_chegada = ? WHERE id = ?", (novo, id))
+        registrar_evento(id, "Aeroporto de chegada informado", f"{r['aeroporto_chegada'] or '—'} → {novo or '—'}")
+        db.commit()
+        flash(f"{r['numero']}: aeroporto de chegada {novo}." if novo else f"{r['numero']}: aeroporto de chegada removido.", "ok")
+    return redirect(voltar_seguro(url_for("invoice_detalhe", id=id)))
+
+
 PARCEIROS_ENVIO = {"agente": ("agente_carga", "agente de carga"), "despachante": ("despachante", "despachante")}
 
 
@@ -2803,7 +2827,7 @@ def importacao():
     return render_template("importacao.html", lista=lista, blocos=agrupar_consolidacao(lista), grupos_info=grupos_info,
                            CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo, contagem=contagem, total=total, etapa=etapa, busca=busca, item_busca=item_busca,
                            ETAPAS_IMPORTACAO=ETAPAS_IMPORTACAO, aberto=request.args.get("aberto", type=int),
-                           editar=pode("importacao"))
+                           editar=pode("importacao"), AEROPORTOS=AEROPORTOS)
 
 
 def resumo_importacao(r):
