@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.23"
+VERSAO = "5.24"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4649,7 +4649,7 @@ def inspecao_reclassificar(grupo):
 
 
 # ---------- base de dados completa (v4.57): consulta e reclassificação de eventos de qualquer invoice ----------
-FILTROS_BASE = ("fornecedor", "invoice", "item", "categoria", "defeito", "de", "ate", "reclass")
+FILTROS_BASE = ("fornecedor", "invoice", "item", "familia", "categoria", "defeito", "de", "ate", "reclass")
 
 
 def consulta_base(args):
@@ -4664,6 +4664,9 @@ def consulta_base(args):
     if args.get("item"):
         where.append("lower(COALESCE(e.produto, '')) LIKE ?")
         params.append(f"%{args['item'].strip().lower()}%")
+    if args.get("familia"):  # v5.24: família do item (coluna FAMÍLIA do MEGA), escolhida na lista
+        where.append("trim(COALESCE(e.familia, '')) = ?")
+        params.append(args["familia"].strip())
     if args.get("categoria") in insp.CATEGORIAS:
         where.append("e.categoria = ?")
         params.append(args["categoria"])
@@ -4738,7 +4741,9 @@ def inspecoes_base():
                         f" COALESCE(f.nome, fm.nome_sistema, e.fornecedor_excel, '') AS fornecedor, MAX(substr(COALESCE(e.report_date, ''), 1, 10)) AS data"
                         f" {SQL_BASE} GROUP BY e.grupo ORDER BY fornecedor, data DESC").fetchall()
     fornecedores = sorted({o["fornecedor"] for o in opcoes if o["fornecedor"]}, key=str.lower)
-    return render_template("inspecoes_base.html", linhas=linhas, total=total, pecas=pecas, args=args, pagina=pagina,
+    familias = [x[0] for x in db.execute("SELECT DISTINCT trim(familia) FROM inspecao_eventos"
+                                         " WHERE trim(COALESCE(familia, '')) <> '' ORDER BY 1 COLLATE NOCASE")]
+    return render_template("inspecoes_base.html", opcoes_familia=familias, linhas=linhas, total=total, pecas=pecas, args=args, pagina=pagina,
                            opcoes_invoice=opcoes, opcoes_fornecedor=fornecedores, falhas_conhecidas=falhas_conhecidas(args.get("invoice") or None),
                            paginas=paginas, admin=admin, filtrado=any(args.values()),
                            args_preenchidos={k: v for k, v in args.items() if v})
@@ -4776,18 +4781,19 @@ def inspecoes_base_xlsx():
             yield [e["fornecedor_sistema"] or e["fornecedor_excel"] or "—",
                    e["invoice_sistema"] or e["invoice_excel"] or "—",
                    "Sistema" if e["invoice_id"] else "Só no Excel",
-                   e["numero_nf"] or "", e["produto"] or "", e["descricao"] or "", e["codigo_mega"] or "", e["lote"] or "",
+                   e["numero_nf"] or "", e["produto"] or "", e["descricao"] or "", (e["familia"] or "").strip() or "—",
+                   e["codigo_mega"] or "", e["lote"] or "",
                    e["quantidade"], e["categoria"] or "", e["categoria_original"] or "", e["comentario"] or "",
                    e["comentario_original"] or "", ingles(e["comentario"]), e["criterio"] or "",
                    data(e["report_date"]), data(e["data_inspecao"]), e["inspetor"] or "",
                    data(e["reclass_em"]) if reclass and e["reclass_em"] else "",
                    (e["reclass_por_nome"] or "") if reclass else "", (e["reclass_motivo"] or "") if reclass else ""]
 
-    cab = ["Fornecedor", "Invoice", "Vínculo", "NF de entrada", "Item", "Descrição", "Código MEGA", "Lote", "Qtd.",
+    cab = ["Fornecedor", "Invoice", "Vínculo", "NF de entrada", "Item", "Descrição", "Família", "Código MEGA", "Lote", "Qtd.",
            "Categoria", "Categoria original (MEGA)", "Comentário (MEGA)", "Comentário original", "Inglês", "Critério",
            "Report date", "Data da inspeção", "Inspetor", "Reclassificado em", "Reclassificado por", "Motivo da reclassificação"]
-    larguras = [28, 16, 12, 14, 16, 36, 14, 12, 8, 10, 12, 36, 30, 36, 10, 12, 12, 20, 14, 20, 36]
-    descricao = {"fornecedor": "Fornecedor", "item": "Item", "categoria": "Categoria", "defeito": "Defeito",
+    larguras = [28, 16, 12, 14, 16, 36, 22, 14, 12, 8, 10, 12, 36, 30, 36, 10, 12, 12, 20, 14, 20, 36]
+    descricao = {"fornecedor": "Fornecedor", "item": "Item", "familia": "Família", "categoria": "Categoria", "defeito": "Defeito",
                  "de": "Report date de", "ate": "até"}
     partes = [f"{descricao[k]}: {fmt_data(v) if k in ('de', 'ate') else v}" for k, v in args.items() if v and k in descricao]
     if args.get("invoice"):

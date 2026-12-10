@@ -13,6 +13,8 @@
     <label>Invoice<select name="invoice" id="sel-invoice"><option value="">Todos</option>
       {% for o in opcoes_invoice %}<option value="{{ o.grupo }}" data-forn="{{ o.fornecedor }}" {{ 'selected' if args.invoice == o.grupo }}>{{ o.invoice }}{% if args.fornecedor == '' %} · {{ o.fornecedor[:25] }}{% endif %}</option>{% endfor %}</select></label>
     <label>Item<input name="item" value="{{ args.item }}" placeholder="ex.: SF.310"></label>
+    <label>Família<select name="familia"><option value="">Todas</option>
+      {% for fa in opcoes_familia %}<option value="{{ fa }}" {{ 'selected' if args.familia == fa }}>{{ fa }}</option>{% endfor %}</select></label>
     <label>Categoria<select name="categoria"><option value="">Todas</option>{% for c in ['A','B','C','D'] %}<option {{ 'selected' if args.categoria == c }}>{{ c }}</option>{% endfor %}</select></label>
     <label>Defeito (comentário do MEGA)<input name="defeito" value="{{ args.defeito }}" placeholder="ex.: limpeza"></label>
     <label>REPORT DATE de<input type="date" name="de" value="{{ args.de }}"></label>
@@ -44,14 +46,14 @@
     <div class="rolagem">
     <table class="tabela-filtro" data-rotulo="eventos">
       <thead><tr>{% if admin %}<th data-filtro="nenhum"><input type="checkbox" id="marcar-pagina" title="Marcar os eventos visíveis"></th>{% endif %}
-        <th data-filtro="lista">Fornecedor</th><th data-filtro="lista">Invoice</th><th data-filtro="lista">Item</th><th class="num" data-filtro="nenhum" data-tipo="numero">Qtd.</th>
+        <th data-filtro="lista">Fornecedor</th><th data-filtro="lista">Invoice</th><th data-filtro="lista">Item</th><th data-filtro="lista">Família</th><th class="num" data-filtro="nenhum" data-tipo="numero">Qtd.</th>
         <th data-filtro="lista">Cat.</th><th data-filtro="texto">Comentário (MEGA)</th><th data-filtro="texto">Inglês</th><th data-filtro="texto" data-tipo="data">Report date</th><th data-filtro="lista">Inspetor</th></tr></thead>
       <tbody>
       {% for x in linhas %}{% set e = x.e %}
         <tr data-id="{{ e.id }}">{% if admin %}<td><input type="checkbox" name="evento" value="{{ e.id }}" class="sel-ev" data-q="{{ e.quantidade or 0 }}"></td>{% endif %}
           <td><small>{{ e.fornecedor_sistema or e.fornecedor_excel or '—' }}</small></td>
           <td><a href="{{ url_for('inspecao_grupo', grupo=e.grupo) }}">{{ e.invoice_sistema or e.invoice_excel or '—' }}</a>{% if not e.invoice_id %} <small class="etiqueta-xls">Excel</small>{% endif %}</td>
-          <td>{{ e.produto }}</td><td class="num">{{ e.quantidade|qtd }}</td>
+          <td>{{ e.produto }}</td><td><small>{{ (e.familia or '')|trim or '—' }}</small></td><td class="num">{{ e.quantidade|qtd }}</td>
           <td data-filtro="{{ e.categoria }}"><span class="cat cat-{{ (e.categoria or '')|lower }}">{{ e.categoria }}</span>{% if e.categoria != e.categoria_original %} <small title="{{ e.reclass_motivo or '' }}">(era {{ e.categoria_original }})</small>{% endif %}</td>
           <td><small>{{ e.comentario or '' }}</small>{% if e.comentario_original %}<small class="bloco-linha falha-era" title="{{ e.reclass_motivo or '' }}">era: {{ e.comentario_original }}</small>{% endif %}</td><td><small>{{ x.en or '—' }}</small></td>
           <td data-ordem="{{ e.report_date or '' }}">{{ (e.report_date or '')[:10]|data if e.report_date else '—' }}</td><td><small>{{ e.inspetor or '' }}</small></td></tr>

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.23)
+# Controle de Invoices e Descontos (v5.24)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -374,6 +374,9 @@ discreta só no eixo dos valores e a mesma fonte da tela. Os rankings com nomes 
 desconto reduzido por fornecedor e peças reclassificadas por motivo) viraram **barras horizontais**, do maior para o menor,
 com os nomes legíveis sem inclinar; a altura do gráfico cresce com o número de fornecedores. No gráfico de qualidade por
 fornecedor, as partes A/B/C/D ganharam uma separação branca.
+v5.24: **Base de dados de inspeção** com filtro de **Família** (lista com as famílias que vêm do MEGA). A família também
+aparece numa coluna da tabela da tela e na planilha do **"Exportar Excel"** (coluna "Família", ao lado da descrição; "—"
+quando o evento não tem família), e o filtro escolhido vai para o título da planilha.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
