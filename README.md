@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.25)
+# Controle de Invoices e Descontos (v5.26)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -382,6 +382,9 @@ v5.25: na linha de cada invoice da aba **Processos de importação**, o botão d
 anexada ao abrir o invoice, no card Desembaraço) e no lugar entrou a escolha do **aeroporto de chegada** da carga: **GRU** ou
 **VCP**. A escolha é salva na hora (com registro no histórico) e aparece também no cadastro, na tela do invoice. Só a Importação
 (e a Engenharia de Processos) altera; os demais perfis só veem.
+
+v5.26: na linha de cada invoice da aba Processos de importação, as marcações de **agente** e **despachante** ficaram centralizadas
+na altura, alinhadas com o restante da linha.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
