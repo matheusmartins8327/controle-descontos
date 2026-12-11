@@ -7,7 +7,7 @@
   <a class="btn" href="{{ url_for('inspecoes') }}">Inspeções de recebimento (Agregador MEGA)</a>
   <a class="btn link" href="{{ url_for('traducoes') }}">Termos de tradução</a></p>
 <div class="filtros">
-  {% for k, v in [('abertos', 'Em aberto'), ('RELATORIO', 'Relatório de inspeção pendente'), ('PENDENTE', 'Relatório pendente de envio'), ('ENVIADO', 'Aguardando aprovação do fornecedor'), ('APROVADO', 'Aprovados'), ('todos', 'Todos'), ('avulsos', 'Descontos avulsos')] %}
+  {% for k, v in [('abertos', 'Em aberto'), ('INSPECAO', 'Em inspeção'), ('RELATORIO', 'Relatório de inspeção pendente'), ('PENDENTE', 'Relatório pendente de envio'), ('ENVIADO', 'Aguardando aprovação do fornecedor'), ('APROVADO', 'Aprovados'), ('todos', 'Todos'), ('avulsos', 'Descontos avulsos')] %}
   <a class="btn {{ 'primario' if filtro == k }}" href="{{ url_for('descontos', f=k) }}">{{ v }}</a>
   {% endfor %}
 </div>
@@ -75,6 +75,12 @@
         <td class="num" data-ordem="{{ r.segurado }}">{{ r.segurado|moeda(m) }}</td><td class="num" data-ordem="{{ r.deduzido }}">{{ r.deduzido|moeda(m) }}</td>
         <td class="num" data-ordem="{{ r.saldo_a_deduzir }}">{{ r.saldo_a_deduzir|moeda(m) }}</td><td class="num" data-ordem="{{ r.liberado }}">{{ r.liberado|moeda(m) }}</td>
         <td data-filtro="{{ SITUACOES[r.situacao][0] if r.situacao in SITUACOES else r.situacao }}">{% with sit=r.situacao %}{% include "_situacao.html" %}{% endwith %}</td>
+        {% elif r.dias_na_fabrica is defined %}{% set ev = r.eventos_inspecao %}
+        <td data-ordem="">—</td><td>Em inspeção</td>
+        <td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td>
+        <td data-filtro="Em inspeção"><span class="status s-inspecao" title="Chegou na fábrica em {{ r.data_chegada|data }}; falta registrar o fim da inspeção">Em inspeção</span>
+          <small class="bloco-linha">chegou em {{ r.data_chegada|data }} · {{ r.dias_na_fabrica }} dia(s) na fábrica</small>
+          <small class="bloco-linha">{% if ev[0] %}{{ ev[0] }} evento(s) de inspeção · último laudo {{ ev[1]|data if ev[1] else '—' }}{% else %}nenhum evento de inspeção importado{% endif %}</small></td>
         {% else %}
         <td data-ordem="">—</td><td>A definir</td>
         <td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td><td class="num" data-ordem="">—</td>

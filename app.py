@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.27"
+VERSAO = "5.28"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5509,14 +5509,28 @@ def descontos():
     pendentes_rel = [carregar_invoice(x[0]) for x in get_db().execute(
         "SELECT id FROM invoices WHERE data_fim_inspecao IS NOT NULL AND tem_desconto IS NULL AND cancelado_em IS NULL"
         " ORDER BY data_fim_inspecao")]
+    # v5.28: invoices que já chegaram na fábrica e ainda não têm o fim da inspeção (acompanhamento da inspeção).
+    # Fornecedor "Sem desconto" conclui a inspeção sozinho na chegada e não entra aqui.
+    em_inspecao = []
+    for x in get_db().execute("SELECT id FROM invoices WHERE data_chegada IS NOT NULL AND data_fim_inspecao IS NULL"
+                              " AND cancelado_em IS NULL ORDER BY data_chegada, id"):
+        r = carregar_invoice(x[0])
+        # pela data de chegada (não pela situação: um campo faltando na logística não tira o invoice daqui)
+        if not r["data_fim_inspecao"] and not r["desconto"] and r["tem_desconto"] is None:
+            r["dias_na_fabrica"] = _dias_entre(r["data_chegada"][:10], hoje())
+            r["eventos_inspecao"] = get_db().execute("SELECT COUNT(*), MAX(substr(report_date, 1, 10)) FROM inspecao_eventos"
+                                                     " WHERE invoice_id = ?", (r["id"],)).fetchone()
+            em_inspecao.append(r)
     if filtro == "abertos":
-        lista = pendentes_rel + [r for r in lista if r["situacao"] not in ("CONCLUIDO", "CANCELADO")]
+        lista = pendentes_rel + em_inspecao + [r for r in lista if r["situacao"] not in ("CONCLUIDO", "CANCELADO")]
+    elif filtro == "INSPECAO":
+        lista = em_inspecao
     elif filtro == "RELATORIO":
         lista = pendentes_rel
     elif filtro in STATUS_DESCONTO:
         lista = [r for r in lista if r["desconto"]["status"] == filtro]
     else:
-        lista = pendentes_rel + lista
+        lista = pendentes_rel + em_inspecao + lista
     return render_template("descontos.html", lista=lista, filtro=filtro, avulsos=avulsos)
 
 
