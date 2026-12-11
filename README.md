@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.26)
+# Controle de Invoices e Descontos (v5.27)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -385,6 +385,8 @@ anexada ao abrir o invoice, no card Desembaraço) e no lugar entrou a escolha do
 
 v5.26: na linha de cada invoice da aba Processos de importação, as marcações de **agente** e **despachante** ficaram centralizadas
 na altura, alinhadas com o restante da linha.
+
+v5.27: **Número da HAWB para UPS** — quando o agente de carga é a UPS, a etapa de Coleta ganha o campo opcional "Número da HAWB", preenchido pela Importação; não gera pendência e não trava a etapa. **Grupo de consolidação na aba Importação** — o grupo saiu do cadastro do invoice. Na aba Processos de importação, o botão "+ Criar grupo de consolidação" cria um grupo vazio (numerado em sequência); dentro do grupo, "Adicionar invoice ao grupo" lista os invoices que ainda não têm ETD planejado, não são de carga de histórico e não estão em outro grupo. No mesmo lugar dá para retirar um invoice do grupo e excluir um grupo que ficou vazio. Os grupos que já existiam continuam iguais.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -79,7 +79,7 @@
     <dt>Agente de carga</dt><dd>{{ r.agente_carga or '—' }}</dd>
     <dt>Despachante</dt><dd>{{ r.despachante or '—' }}</dd>
     <dt>Aeroporto de chegada</dt><dd>{{ r.aeroporto_chegada or '—' }}</dd>
-    <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }}</dd>
+    <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }} <small class="bloco-linha">Definido na aba Processos de importação</small></dd>
     {% if r.obs %}<dt>Observações</dt><dd class="pre">{{ r.obs }}</dd>{% endif %}
   </dl>
   <div class="invoice-assinado arquivos"><strong>Invoice assinado{{ ' *' if not r.historico }}</strong>
@@ -200,7 +200,7 @@
       {% if imp and cadastro_ok %}
       <form method="post" action="{{ url_for('invoice_etapa', id=r.id, etapa=e) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] %}
+        {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}
           <label>{{ rotulo }}{{ ' *' if obrig }}
           {% if tipo == 'data' %}<input type="date" name="{{ campo }}" value="{{ r[campo] or '' }}">
           {% elif tipo == 'exigencia' %}<select name="{{ campo }}"><option value="">Sem exigência formal</option>{% for k, t in SITUACOES_EXIGENCIA.items() %}<option value="{{ k }}" {{ 'selected' if r[campo] == k }}>{{ t }}</option>{% endfor %}</select>
@@ -222,7 +222,7 @@
         <button class="btn pequeno">Salvar</button>
       </form>
       {% else %}
-      <dl>{% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] %}<dt>{{ rotulo }}</dt><dd>{{ r[campo]|data if tipo == 'data' else (('Sim' if r[campo] else 'Não') if tipo == 'flag' else ((SITUACOES_EXIGENCIA.get(r[campo], 'Sem exigência formal')) if tipo == 'exigencia' else (r[campo] or '—'))) }}</dd>
+      <dl>{% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}<dt>{{ rotulo }}</dt><dd>{{ r[campo]|data if tipo == 'data' else (('Sim' if r[campo] else 'Não') if tipo == 'flag' else ((SITUACOES_EXIGENCIA.get(r[campo], 'Sem exigência formal')) if tipo == 'exigencia' else (r[campo] or '—'))) }}</dd>
         {% if campo == 'data_registro_br' %}<dt>DUIMP (arquivo)</dt><dd class="arquivos">{{ arquivos(r.duimp_arquivos, False) }}{{ docs_antigos(r.duimp_docs) }}{% if not r.duimp_arquivos and not r.duimp_docs %}—{% endif %}</dd>{% endif %}{% endfor %}</dl>
       {% endif %}
       {% if e == 'DESEMBARACO' and r.data_registro_br %}

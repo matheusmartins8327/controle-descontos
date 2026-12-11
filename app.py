@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.26"
+VERSAO = "5.27"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -93,7 +93,8 @@ CAMPOS_ETAPA = {
     "COLETA": [("data_liberacao_coleta", "Data de liberação da coleta", "data", True),  # v5.05: saiu do cadastro
                ("data_prog_coleta", "Data programada de coleta", "data", False),       # v5.05: saiu do cadastro
                ("data_coleta", "Data real de coleta", "data", True),
-               ("data_hawb", "Data da HAWB", "data", False)],  # v5.16: não trava; pendência da Importação
+               ("data_hawb", "Data da HAWB", "data", False),
+               ("numero_hawb", "Número da HAWB", "linha", False)],  # v5.27: só aparece com o agente UPS; opcional  # v5.16: não trava; pendência da Importação
     "EMBARQUE": [("etd_planejado", "ETD planejado", "data", True),
                  ("etd_real", "ETD real", "data", True),
                  ("eta_planejado", "ETA planejado", "data", True),
@@ -655,6 +656,12 @@ CREATE TABLE IF NOT EXISTS pedido_prazo_historico (
     numero TEXT NOT NULL, antes TEXT, depois TEXT,
     usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS grupos_consolidacao (   -- v5.27: grupos criados na aba Importação (podem estar vazios)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    criado_por INTEGER REFERENCES usuarios(id),
+    criado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS pedido_eventos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
@@ -739,7 +746,7 @@ def init_db():
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("liberacao_coleta_dispensada", "INTEGER"),
-                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"),
+                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
@@ -2010,7 +2017,6 @@ def ler_form_invoice():
         "data_assinatura": data_valida(f.get("data_assinatura")) or "",
         "agente_carga": f.get("agente_carga", "").strip(),
         "despachante": f.get("despachante", "").strip(),
-        "grupo_consolidacao": f.get("grupo_consolidacao", "").strip(),
         "data_pedido": data_valida(f.get("data_pedido")),  # v5.06: base da parcela "após o pedido"
         "obs": f.get("obs", "").strip(),
     }
@@ -2053,7 +2059,8 @@ def ler_form_invoice():
 OPCIONAIS_CADASTRO = [("agente_carga", "Agente de carga"), ("despachante", "Despachante")]
 # campos não obrigatórios que não geram pendência (grupo de consolidação também não, por não estar na lista acima)
 SEM_PENDENCIA = {"exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo",
-                 "data_hawb"}  # v5.16: a HAWB tem pendência própria (listar_pendencias)
+                 "data_hawb",  # v5.16: a HAWB tem pendência própria (listar_pendencias)
+                 "numero_hawb"}  # v5.27: opcional, sem pendência
 
 
 
@@ -2468,11 +2475,11 @@ def invoice_novo():
         if not erros:
             cur = db.execute(
                 "INSERT INTO invoices (fornecedor_id, numero, moeda, data_assinatura, condicao_tipo, condicao_dias,"
-                " agente_carga, despachante, grupo_consolidacao, obs, criado_por, criado_em, numero_provisorio, data_pedido)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " agente_carga, despachante, obs, criado_por, criado_em, numero_provisorio, data_pedido)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["obs"], g.usuario["id"], agora(),
+                 dados["obs"], g.usuario["id"], agora(),
                  1 if provisorio else 0, dados["data_pedido"]))
             iid = cur.lastrowid
             salvar_itens(iid, itens)
@@ -2541,11 +2548,11 @@ def invoice_editar(id):
                 mudancas.append(f"condição: {condicao_texto(r)} → {novo_texto}")
             db.execute(
                 "UPDATE invoices SET fornecedor_id=?, numero=?, moeda=?, data_assinatura=?, condicao_tipo=?,"
-                " condicao_dias=?, agente_carga=?, despachante=?, grupo_consolidacao=?, obs=?,"
+                " condicao_dias=?, agente_carga=?, despachante=?, obs=?,"
                 " numero_provisorio=?, data_pedido=? WHERE id=?",
                 (obter_fornecedor(dados["fornecedor"]), dados["numero"], dados["moeda"], dados["data_assinatura"],
                  dados["condicao_tipo"], dados["condicao_dias"], dados["agente_carga"], dados["despachante"],
-                 dados["grupo_consolidacao"], dados["obs"], 1 if provisorio else 0, dados["data_pedido"], id))
+                 dados["obs"], 1 if provisorio else 0, dados["data_pedido"], id))
             if r["numero_provisorio"] and not provisorio:
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)
@@ -2600,12 +2607,30 @@ def invoice_detalhe(id):
 # ---------------------------------------------------------------------------
 # Etapas logísticas e banco de débito
 # ---------------------------------------------------------------------------
+def agente_ups(r):
+    """v5.27: o agente de carga é a UPS (o número da HAWB só é pedido nesse caso)."""
+    return bool(re.search(r"\bups\b", r["agente_carga"] or "", re.I))
+
+
+def campo_visivel(r, campo):
+    """v5.27: campos das etapas que só aparecem em alguns casos."""
+    if campo == "numero_hawb":
+        return agente_ups(r) or bool(r["numero_hawb"])
+    return True
+
+
+app.jinja_env.globals["campo_visivel"] = campo_visivel
+
+
 def aplicar_etapa(r, etapa, form):
     """Grava os campos de uma etapa logística vindos do formulário. Retorna (erro, novos valores).
     Usado pela tela do invoice e pela aba Importação. Faz commit quando há mudança."""
     id = r["id"]
     novos, mudancas = {}, []
     for campo, rotulo, tipo, _obrig in CAMPOS_ETAPA[etapa]:
+        if campo not in form and not campo_visivel(r, campo):
+            novos[campo] = r[campo]  # v5.27: campo escondido (ex.: nº da HAWB sem UPS) mantém o valor
+            continue
         valor = form.get(campo, "").strip()
         if tipo == "data":
             if valor and not data_valida(valor):
@@ -2789,7 +2814,9 @@ def no_radar_importacao(r):
 @app.route("/importacao")
 @login_obrigatorio
 def importacao():
-    lista = [r for r in todos_invoices() if no_radar_importacao(r)]
+    todos = todos_invoices()
+    elegiveis = invoices_para_grupo(todos)  # v5.27: lista do "Adicionar invoice ao grupo"
+    lista = [r for r in todos if no_radar_importacao(r)]
     for r in lista:
         r["falta"] = criacao_faltando(r) if r["situacao"] == "CRIACAO" else etapa_faltando(r, r["situacao"])
         r["ultima_info"] = ultima_informacao(r)
@@ -2827,7 +2854,8 @@ def importacao():
     return render_template("importacao.html", lista=lista, blocos=agrupar_consolidacao(lista), grupos_info=grupos_info,
                            CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo, contagem=contagem, total=total, etapa=etapa, busca=busca, item_busca=item_busca,
                            ETAPAS_IMPORTACAO=ETAPAS_IMPORTACAO, aberto=request.args.get("aberto", type=int),
-                           editar=pode("importacao"), AEROPORTOS=AEROPORTOS)
+                           editar=pode("importacao"), AEROPORTOS=AEROPORTOS, elegiveis=elegiveis,
+                           vazios=[] if (busca or item_busca or etapa in ETAPAS_IMPORTACAO) else grupos_vazios())
 
 
 def resumo_importacao(r):
@@ -2948,7 +2976,7 @@ app.jinja_env.globals["grupos_consolidacao"] = grupos_consolidacao
 
 # Coleta e Embarque são iguais para todos os invoices de um grupo de consolidação (o banco de débito não entra)
 ETAPAS_GRUPO = ["COLETA", "EMBARQUE"]
-CAMPOS_GRUPO = [(e, campo, rotulo) for e in ETAPAS_GRUPO for campo, rotulo, _t, _o in CAMPOS_ETAPA[e]]
+CAMPOS_GRUPO = [(e, campo, rotulo) for e in ETAPAS_GRUPO for campo, rotulo, t, _o in CAMPOS_ETAPA[e] if t == "data"]
 
 
 def membros_grupo(lista, chave):
@@ -2971,6 +2999,113 @@ def info_grupos(lista):
         info[k] = {"qtd": len(ms), "valores": valores, "diferentes": diferentes,
                    "incompletos": [m["numero"] for m in ms if m["situacao"] == "CRIACAO"]}
     return info
+
+
+def proximo_grupo():
+    """v5.27: número do próximo grupo de consolidação (maior número já usado + 1)."""
+    db = get_db()
+    nomes = [r[0] for r in db.execute("SELECT nome FROM grupos_consolidacao")]
+    nomes += [r[0] for r in db.execute("SELECT DISTINCT grupo_consolidacao FROM invoices WHERE grupo_consolidacao IS NOT NULL")]
+    maior = 0
+    for n in nomes:
+        v = " ".join((n or "").split())
+        if v.isdigit():
+            maior = max(maior, int(v))
+    return str(maior + 1)
+
+
+def invoices_para_grupo(invoices=None):
+    """v5.27: invoices que podem entrar num grupo de consolidação: sem ETD planejado, fora da carga de histórico,
+    não cancelados e ainda sem grupo."""
+    invoices = invoices if invoices is not None else todos_invoices()
+    return sorted([r for r in invoices if not r["cancelado_em"] and not r["historico"] and not r["etd_planejado"]
+                   and not chave_grupo(r["grupo_consolidacao"])], key=lambda r: ((r["fornecedor"] or "").lower(), r["numero"]))
+
+
+def grupos_vazios():
+    """v5.27: grupos criados na aba Importação que ainda não têm nenhum invoice."""
+    usados = {chave_grupo(r[0]) for r in get_db().execute(
+        "SELECT DISTINCT grupo_consolidacao FROM invoices WHERE grupo_consolidacao IS NOT NULL AND cancelado_em IS NULL")}
+    return [r["nome"] for r in get_db().execute("SELECT nome FROM grupos_consolidacao ORDER BY id DESC")
+            if chave_grupo(r["nome"]) not in usados]
+
+
+def ancora_grupo(nome):
+    return "#grupo-" + re.sub(r"[^\w-]", "_", chave_grupo(nome))
+
+
+@app.route("/importacao/grupos/novo", methods=["POST"])
+@login_obrigatorio
+def grupo_criar():
+    """v5.27: cria um grupo de consolidação vazio (o próximo número); os invoices entram depois, pelo próprio grupo."""
+    if not pode("importacao"):
+        abort(403)
+    nome = proximo_grupo()
+    db = get_db()
+    db.execute("INSERT INTO grupos_consolidacao (nome, criado_por, criado_em) VALUES (?, ?, ?)", (nome, g.usuario["id"], agora()))
+    db.commit()
+    flash(f"Grupo de consolidação {nome} criado. Use \"Adicionar invoice ao grupo\" para incluir os invoices.", "ok")
+    return redirect(url_for("importacao") + ancora_grupo(nome))
+
+
+@app.route("/importacao/grupos/adicionar", methods=["POST"])
+@login_obrigatorio
+def grupo_adicionar():
+    if not pode("importacao"):
+        abort(403)
+    nome = " ".join((request.form.get("grupo") or "").split())
+    iid = request.form.get("invoice_id", type=int)
+    if not nome or not iid:
+        flash("Escolha o invoice a adicionar ao grupo.", "erro")
+        return redirect(url_for("importacao") + (ancora_grupo(nome) if nome else ""))
+    r = carregar_invoice(iid)
+    if not any(x["id"] == iid for x in invoices_para_grupo([r])):
+        flash(f"{r['numero']} não pode entrar no grupo: já tem ETD planejado, é da carga de histórico, está cancelado ou já "
+              f"está em outro grupo.", "erro")
+        return redirect(url_for("importacao") + ancora_grupo(nome))
+    db = get_db()
+    if not db.execute("SELECT 1 FROM grupos_consolidacao WHERE nome = ?", (nome,)).fetchone():
+        db.execute("INSERT INTO grupos_consolidacao (nome, criado_por, criado_em) VALUES (?, ?, ?)", (nome, g.usuario["id"], agora()))
+    db.execute("UPDATE invoices SET grupo_consolidacao = ? WHERE id = ?", (nome, iid))
+    registrar_evento(iid, "Invoice adicionado ao grupo de consolidação", f"Grupo {nome}")
+    db.commit()
+    flash(f"{r['numero']} ({r['fornecedor']}) adicionado ao grupo {nome}.", "ok")
+    return redirect(url_for("importacao") + ancora_grupo(nome))
+
+
+@app.route("/importacao/grupos/remover", methods=["POST"])
+@login_obrigatorio
+def grupo_remover():
+    if not pode("importacao"):
+        abort(403)
+    r = carregar_invoice(request.form.get("invoice_id", type=int) or 0)
+    nome = " ".join((r["grupo_consolidacao"] or "").split())
+    if nome:
+        db = get_db()
+        if not db.execute("SELECT 1 FROM grupos_consolidacao WHERE nome = ?", (nome,)).fetchone():
+            # grupo antigo (do cadastro): passa a existir na tabela para não sumir se ficar vazio
+            db.execute("INSERT INTO grupos_consolidacao (nome, criado_por, criado_em) VALUES (?, ?, ?)", (nome, g.usuario["id"], agora()))
+        db.execute("UPDATE invoices SET grupo_consolidacao = NULL WHERE id = ?", (r["id"],))
+        registrar_evento(r["id"], "Invoice retirado do grupo de consolidação", f"Grupo {nome}")
+        db.commit()
+        flash(f"{r['numero']} retirado do grupo {nome}.", "ok")
+    return redirect(url_for("importacao") + (ancora_grupo(nome) if nome else ""))
+
+
+@app.route("/importacao/grupos/excluir", methods=["POST"])
+@login_obrigatorio
+def grupo_excluir():
+    if not pode("importacao"):
+        abort(403)
+    nome = " ".join((request.form.get("grupo") or "").split())
+    if nome in grupos_vazios():
+        db = get_db()
+        db.execute("DELETE FROM grupos_consolidacao WHERE nome = ?", (nome,))
+        db.commit()
+        flash(f"Grupo de consolidação {nome} excluído.", "ok")
+    else:
+        flash("Só um grupo sem invoices pode ser excluído.", "erro")
+    return redirect(url_for("importacao"))
 
 
 @app.route("/importacao/grupo", methods=["POST"])

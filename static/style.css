@@ -1067,3 +1067,11 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 /* v5.26: agente/despachante centralizados na linha (sem a margem herdada dos rótulos de formulário) */
 .envio-chips { align-items: center; }
 .envio-chips .envio-chip { margin: 0; }
+/* v5.27: grupos de consolidação criados na aba Importação */
+.grupo-consol.vazio-grupo { border-style: dashed; }
+.grupo-consol-topo .grupo-excluir { margin: 0 0 0 auto; }
+.grupo-membros form.linha-form { flex-wrap: wrap; gap: .5rem; align-items: center; }
+.grupo-membros select { max-width: 420px; }
+.grupo-lista-membros { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.grupo-lista-membros form { display: inline-flex; align-items: center; gap: .3rem; margin: 0; border: 1px solid var(--borda);
+  border-radius: 8px; padding: .1rem .2rem .1rem .6rem; background: #fff; font-size: .85rem; }

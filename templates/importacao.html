@@ -40,7 +40,7 @@
       {% for e in ORDEM_LOGISTICA %}
         <div class="imp-etapa {{ 'feita' if etapa_concluida(r, e) }} {{ 'atual' if r.situacao == e }}">
           <h3>{{ TITULO_ETAPA[e] }} {% if etapa_concluida(r, e) %}<span class="ok">✔</span>{% endif %}</h3>
-          {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] %}
+          {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}
           {% if tipo == 'flag' %}
             <label class="flag-etapa"><input type="checkbox" name="{{ campo }}" value="1" {{ 'checked' if r[campo] }}> {{ rotulo }}{{ ' *' if obrig }}</label>
           {% else %}
@@ -95,9 +95,44 @@
   <button class="btn">Buscar</button>
   {% if busca or etapa or item_busca %}<a class="btn link" href="{{ url_for('importacao') }}">Limpar ({{ total }} em andamento)</a>{% endif %}
   <span class="espaco"></span>
+  {% if editar %}<button type="submit" class="btn" form="f-novo-grupo">+ Criar grupo de consolidação</button>{% endif %}
   <button type="button" class="btn link" id="expandir">Expandir todos</button>
   <button type="button" class="btn link" id="recolher">Recolher todos</button>
 </form>
+
+{% macro gestao_grupo(grupo, rs) %}
+  {% if editar %}
+  <details class="grupo-form grupo-membros">
+    <summary>Adicionar invoice ao grupo{% if rs %} · retirar{% endif %}</summary>
+    <form method="post" action="{{ url_for('grupo_adicionar') }}" class="linha-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="grupo" value="{{ grupo }}">
+      <select name="invoice_id" required {{ 'disabled' if not elegiveis }}>
+        <option value="">{{ 'Escolha o invoice…' if elegiveis else 'Nenhum invoice disponível' }}</option>
+        {% for x in elegiveis %}<option value="{{ x.id }}">{{ x.numero }} · {{ x.fornecedor }}{{ ' · cadastro incompleto' if x.situacao == 'CRIACAO' }}</option>{% endfor %}
+      </select>
+      <button class="btn primario pequeno" {{ 'disabled' if not elegiveis }}>Adicionar ao grupo</button>
+      <small>Aparecem os invoices ainda sem ETD planejado, fora da carga de histórico e sem grupo.</small>
+    </form>
+    {% if rs %}<div class="grupo-lista-membros">{% for x in rs %}
+      <form method="post" action="{{ url_for('grupo_remover') }}" onsubmit="return confirm('Retirar {{ x.numero }} do grupo {{ grupo }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="invoice_id" value="{{ x.id }}">
+        <span>{{ x.numero }} <small>{{ x.fornecedor }}</small></span><button class="btn pequeno link">Retirar</button></form>{% endfor %}</div>{% endif %}
+  </details>
+  {% endif %}
+{% endmacro %}
+
+{% if editar %}<form id="f-novo-grupo" method="post" action="{{ url_for('grupo_criar') }}" class="oculto">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>{% endif %}
+{% for grupo in vazios %}
+<section class="grupo-consol vazio-grupo" id="grupo-{{ chave_grupo(grupo)|replace(' ', '_') }}">
+  <div class="grupo-consol-topo"><span class="grupo-tag">Grupo de consolidação {{ grupo }}</span>
+    <small>sem invoices ainda</small>
+    {% if editar %}<form method="post" action="{{ url_for('grupo_excluir') }}" class="grupo-excluir" onsubmit="return confirm('Excluir o grupo {{ grupo }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="grupo" value="{{ grupo }}">
+      <button class="btn pequeno link">Excluir grupo</button></form>{% endif %}</div>
+  {{ gestao_grupo(grupo, []) }}
+</section>
+{% endfor %}
 
 {% for grupo, rs in blocos %}
 {% if grupo %}
@@ -105,6 +140,7 @@
 <section class="grupo-consol" id="grupo-{{ k|replace(' ', '_') }}">
   <div class="grupo-consol-topo"><span class="grupo-tag">Grupo de consolidação {{ grupo }}</span>
     <small>{{ rs|length }} invoice{{ 's' if rs|length != 1 }} nesta lista{% if gi.qtd != rs|length %} ({{ gi.qtd }} em andamento no grupo){% endif %} · carga consolidada</small></div>
+  {{ gestao_grupo(grupo, rs) }}
   {% if editar %}
   <details class="grupo-form">
     <summary>Preencher Coleta e Embarque para todo o grupo</summary>
