@@ -1077,3 +1077,14 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
   border-radius: 8px; padding: .1rem .2rem .1rem .6rem; background: #fff; font-size: .85rem; }
 /* v5.29: itens sem código = taxas extras */
 .tag-taxa { display: inline-block; font-size: .75rem; padding: .05rem .45rem; border-radius: 6px; background: #fff4e0; color: #8a5a00; border: 1px solid #f0d49a; white-space: nowrap; }
+/* v5.31: botões de exigência da ANVISA */
+.exig-botoes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .3rem; }
+.exig-opcao { display: inline-flex; align-items: center; gap: .35rem; margin: 0; padding: .4rem .75rem; border: 1px solid var(--borda);
+  border-radius: 8px; background: #fff; cursor: pointer; font-size: .9rem; color: #333; }
+.exig-opcao input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.exig-opcao { position: relative; flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+.exig-opcao:focus-within { outline: 2px solid #8fb3ff; outline-offset: 1px; }
+.exig-opcao.sim:has(input:checked) { background: #fff4e0; border-color: #e0a63a; color: #8a5a00; font-weight: 600; }
+.exig-opcao.nao:has(input:checked) { background: #e8f6ec; border-color: #5cb27a; color: #1e6b3a; font-weight: 600; }
+.exig-campo[hidden] { display: none !important; }
+.exig-campo { border-left: 3px solid #f0d49a; padding-left: .6rem; }

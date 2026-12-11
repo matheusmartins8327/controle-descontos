@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.30)
+# Controle de Invoices e Descontos (v5.31)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -392,6 +392,8 @@ v5.28: na tela **Descontos**, novo filtro **"Em inspeção"**: invoices que já 
 v5.29: **Taxas extras do fornecedor (itens sem código)** — no cadastro do invoice, uma linha de item sem código passa a ser entendida como taxa extra do fornecedor (embalagem, seguro, manuseio…). Ela entra no valor total do invoice, mas fica fora do FOB do fator de importação e não consome saldo dos pedidos de compra. Para concluir o cadastro, a taxa precisa de descrição, quantidade e preço, e o invoice precisa de ao menos um item com código. A planilha de itens também aceita essas linhas. Na tela do invoice, a taxa aparece marcada como "taxa extra".
 
 v5.30: **Chave da DUIMP aceita letras** — o campo "Chave da DUIMP" (etapa Desembaraço) passou a aceitar texto livre, como "26Amk021258070". Continua obrigatório.
+
+v5.31: **Exigência da ANVISA com botões** — no Desembaraço (aba Importação e tela do invoice) há dois botões: "Exigência solicitada" e "Sem exigência". Os campos da exigência (descrição, situação, ação tomada e prazo de resposta) só aparecem com "Exigência solicitada", e a situação já vem como "Pendente". Ao salvar "Sem exigência", os dados da exigência são apagados, e o invoice não conta como exigência pendente nos relatórios. Os invoices que já tinham dados de exigência ficam marcados como "Exigência solicitada".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

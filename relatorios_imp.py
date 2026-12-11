@@ -183,6 +183,8 @@ def atrasado(p, hoje):
 
 def exigencia_pendente(p):
     """Canal amarelo/vermelho cuja exigência não está finalizada."""
+    if p.get("exig") == "NAO":  # v5.31: marcado "Sem exigência"
+        return False
     return p.get("canal") in ("Amarelo", "Vermelho") and p.get("exig_status") != "FINALIZADA" \
         and not p.get("data_desembaraco") and not p.get("entrega_real")
 

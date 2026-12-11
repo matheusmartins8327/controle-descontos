@@ -44,9 +44,10 @@
           {% if tipo == 'flag' %}
             <label class="flag-etapa"><input type="checkbox" name="{{ campo }}" value="1" {{ 'checked' if r[campo] }}> {{ rotulo }}{{ ' *' if obrig }}</label>
           {% else %}
-          <label>{{ rotulo }}{{ ' *' if obrig }}
+          <label{% if campo in CAMPOS_EXIGENCIA %} class="exig-campo"{{ ' hidden' if r.exigencia != 'SIM' }}{% endif %}>{{ rotulo }}{{ ' *' if obrig }}
             {% if tipo == 'data' %}<input type="date" name="{{ campo }}" value="{{ r[campo] or '' }}">
-            {% elif tipo == 'exigencia' %}<select name="{{ campo }}"><option value="">Sem exigência formal</option>{% for k, t in SITUACOES_EXIGENCIA.items() %}<option value="{{ k }}" {{ 'selected' if r[campo] == k }}>{{ t }}</option>{% endfor %}</select>
+            {% elif tipo == 'exigencia' %}<select name="{{ campo }}"><option value="">—</option>{% for k, t in SITUACOES_EXIGENCIA.items() %}<option value="{{ k }}" {{ 'selected' if r[campo] == k or (not r[campo] and k == 'PENDENTE') }}>{{ t }}</option>{% endfor %}</select>
+            {% elif tipo == 'sim_nao' %}<span class="exig-botoes" role="radiogroup">{% for k, t in OPCOES_EXIGENCIA.items() %}<label class="exig-opcao {{ 'sim' if k == 'SIM' else 'nao' }}"><input type="radio" name="{{ campo }}" value="{{ k }}" data-exig {{ 'checked' if r[campo] == k }}>{{ t }}</label>{% endfor %}</span>
           {% elif tipo == 'canal' %}{% set cc = CORES_CANAL.get(r[campo]) %}<select name="{{ campo }}" class="sel-canal" onchange="var o=this.options[this.selectedIndex];this.style.background=o.style.background;this.style.color=o.style.color"{% if cc %} style="background:{{ cc[0] }};color:{{ cc[1] }}"{% endif %}>
               <option value="" style="background:#fff;color:#212529">—</option>{% for c, cor in CORES_CANAL.items() %}<option value="{{ c }}" {{ 'selected' if r[campo] == c }} style="background:{{ cor[0] }};color:{{ cor[1] }}">{{ c }}</option>{% endfor %}</select>
             {% elif tipo == 'linha' %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" autocomplete="off">

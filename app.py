@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.30"
+VERSAO = "5.31"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -103,6 +103,7 @@ CAMPOS_ETAPA = {
                     ("chave_duimp", "Chave da DUIMP", "linha", True),  # v5.01 (preenchida pela Importação); v5.30: texto livre
                     ("data_parametrizacao", "Data de parametrização", "data", True),
                     ("cor_canal", "Canal", "canal", True),
+                    ("exigencia", "Exigência da ANVISA", "sim_nao", False),  # v5.31: botões; com exigência abre os campos abaixo
                     ("exigencias_anvisa", "Exigências da ANVISA", "texto", False),
                     ("exigencia_status", "Situação da exigência", "exigencia", False),
                     ("exigencia_acao", "Ação tomada na exigência", "texto", False),
@@ -115,6 +116,9 @@ CAMPOS_ETAPA = {
 }
 # v4.65: situação da exigência do fiscal (canal amarelo/vermelho); vazio = sem exigência formal
 SITUACOES_EXIGENCIA = {"PENDENTE": "Pendente", "CUMPRIDA": "Cumprida", "FINALIZADA": "Finalizada"}
+# v5.31: "Exigência solicitada" (SIM) ou "Sem exigência" (NAO); os campos da exigência só aparecem/valem com SIM
+OPCOES_EXIGENCIA = {"SIM": "Exigência solicitada", "NAO": "Sem exigência"}
+CAMPOS_EXIGENCIA = ("exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo")
 TITULO_ETAPA = {"COLETA": "Coleta", "EMBARQUE": "Embarque", "DESEMBARACO": "Desembaraço", "CHEGADA": "Transporte Terrestre"}
 # Situação atual do invoice (calculada) e quem age nela
 SITUACOES = {
@@ -746,7 +750,7 @@ def init_db():
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("liberacao_coleta_dispensada", "INTEGER"),
-                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"),
+                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"), ("exigencia", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
@@ -780,6 +784,11 @@ def init_db():
                 db.execute(f"UPDATE invoices SET {col} = 'antes da v5.18' WHERE {col} IS NULL AND (historico = 1"
                            " OR data_chegada IS NOT NULL OR nf_liberada = 1)")
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v518_envio_parceiros', '1')")
+        # v5.31: quem já tinha dados de exigência fica marcado como "Exigência solicitada"
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v531_exigencia'").fetchone() is None:
+            db.execute("UPDATE invoices SET exigencia = 'SIM' WHERE exigencia IS NULL AND (coalesce(exigencias_anvisa, '') <> ''"
+                       " OR coalesce(exigencia_status, '') <> '' OR coalesce(exigencia_acao, '') <> '' OR coalesce(exigencia_prazo, '') <> '')")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v531_exigencia', '1')")
         # v5.05: liberação da coleta obrigatória na etapa Coleta; quem já concluiu a coleta (ou é histórico) fica dispensado
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v505_liberacao_coleta'").fetchone() is None:
             db.execute("UPDATE invoices SET liberacao_coleta_dispensada = 1 WHERE historico = 1 OR"
@@ -1475,7 +1484,7 @@ def gravar_deducao(did, iid, numero_destino, valor, moeda, origem_txt):
 app.jinja_env.globals.update(
     ANEXO_MAX_MB=ANEXO_MAX_MB,
     csrf_token=lambda: csrf_token(), PERFIS=PERFIS, SETORES=SETORES, MOEDAS=MOEDAS, CONDICOES=CONDICOES, SITUACOES=SITUACOES,
-    CAMPOS_ETAPA=CAMPOS_ETAPA, TITULO_ETAPA=TITULO_ETAPA, SITUACOES_EXIGENCIA=SITUACOES_EXIGENCIA, ORDEM_LOGISTICA=ORDEM_LOGISTICA, CORES_CANAL=CORES_CANAL,
+    CAMPOS_ETAPA=CAMPOS_ETAPA, TITULO_ETAPA=TITULO_ETAPA, SITUACOES_EXIGENCIA=SITUACOES_EXIGENCIA, OPCOES_EXIGENCIA=OPCOES_EXIGENCIA, CAMPOS_EXIGENCIA=CAMPOS_EXIGENCIA, ORDEM_LOGISTICA=ORDEM_LOGISTICA, CORES_CANAL=CORES_CANAL,
     STATUS_DESCONTO=STATUS_DESCONTO, TIPOS_PAGAMENTO=TIPOS_PAGAMENTO,
     pode=lambda perfil: pode(perfil), qualidade_ativa=lambda: qualidade_ativa(), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
     etapa_concluida=etapa_concluida, PRAZO_ANTECIPADO_DIAS=PRAZO_ANTECIPADO_DIAS, PRAZO_LIBERACAO_DIAS_UTEIS=PRAZO_LIBERACAO_DIAS_UTEIS, etapa_faltando=lambda r, e: etapa_faltando(r, e),
@@ -2062,7 +2071,7 @@ def ler_form_invoice():
 # Cadastro do invoice: obrigatórios para concluir a etapa de criação e opcionais que ficam pendentes no painel
 OPCIONAIS_CADASTRO = [("agente_carga", "Agente de carga"), ("despachante", "Despachante")]
 # campos não obrigatórios que não geram pendência (grupo de consolidação também não, por não estar na lista acima)
-SEM_PENDENCIA = {"exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo",
+SEM_PENDENCIA = {"exigencia", "exigencias_anvisa", "exigencia_status", "exigencia_acao", "exigencia_prazo",
                  "data_hawb",  # v5.16: a HAWB tem pendência própria (listar_pendencias)
                  "numero_hawb"}  # v5.27: opcional, sem pendência
 
@@ -2650,6 +2659,8 @@ def aplicar_etapa(r, etapa, form):
             valor = valor if valor in CORES_CANAL else None
         elif tipo == "exigencia":
             valor = valor if valor in SITUACOES_EXIGENCIA else None
+        elif tipo == "sim_nao":
+            valor = valor if valor in OPCOES_EXIGENCIA else None
         elif tipo == "flag":
             valor = 1 if valor else None
         elif tipo == "numero":  # v5.01: só algarismos (espaços são ignorados)
@@ -2659,10 +2670,13 @@ def aplicar_etapa(r, etapa, form):
             valor = valor or None
         else:
             valor = valor or None
+        if campo in CAMPOS_EXIGENCIA and novos.get("exigencia", r["exigencia"]) != "SIM":
+            valor = None  # v5.31: sem exigência, os dados da exigência ficam vazios
         novos[campo] = valor
         if valor != r[campo]:
             mudancas.append(f"{rotulo}: " + (fmt_data(valor) if tipo == 'data' else
-                                             ('sim' if valor else 'não') if tipo == 'flag' else (valor or '—')))
+                                             ('sim' if valor else 'não') if tipo == 'flag' else
+                                             OPCOES_EXIGENCIA.get(valor, '—') if tipo == 'sim_nao' else (valor or '—')))
     if mudancas:
         db = get_db()
         db.execute(f"UPDATE invoices SET {', '.join(c + ' = ?' for c in novos)} WHERE id = ?", (*novos.values(), id))
@@ -2887,7 +2901,7 @@ def processo_de(r, extra=None):
         "coleta_prevista": r.get("data_prog_coleta"), "data_coleta": r.get("data_coleta"), "etd_previsto": r.get("etd_planejado"),
         "etd_real": r.get("etd_real"), "hawb": r.get("data_hawb"), "eta_prevista": r.get("eta_planejado"), "eta_real": r.get("eta_real"),
         "data_duimp": r.get("data_registro_br"), "data_parametrizacao": r.get("data_parametrizacao"), "canal": r.get("cor_canal"),
-        "exig_descricao": r.get("exigencias_anvisa"), "exig_acao": r.get("exigencia_acao"), "exig_status": r.get("exigencia_status"),
+        "exig": r.get("exigencia"), "exig_descricao": r.get("exigencias_anvisa"), "exig_acao": r.get("exigencia_acao"), "exig_status": r.get("exigencia_status"),
         "exig_prazo": r.get("exigencia_prazo"), "data_desembaraco": r.get("data_desembaraco"),
         "entrega_prevista": r.get("data_prog_chegada"), "entrega_real": r.get("data_chegada"), "obs": r.get("obs"),
         "criado_em": r.get("criado_em"), "ultima_atualizacao": e.get("ultima"),
@@ -2930,6 +2944,8 @@ def ultima_informacao(r):
                 ultima = f"Canal {v}"
             elif tipo == "exigencia":
                 ultima = f"Exigência {SITUACOES_EXIGENCIA.get(v, v).lower()}"
+            elif tipo == "sim_nao":
+                ultima = OPCOES_EXIGENCIA.get(v, v)
             else:
                 ultima = f"{rotulo} {v}"
     return ultima

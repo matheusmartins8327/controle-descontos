@@ -203,6 +203,14 @@
     else prompt('Copie o caminho:', txt);
   });
 </script>
+<script>
+  // v5.31: "Exigência solicitada" abre os campos da exigência na mesma etapa; "Sem exigência" os esconde
+  document.addEventListener('change', e => {
+    const r = e.target.closest('input[data-exig]'); if (!r) return;
+    const box = r.closest('.imp-etapa, form, fieldset');
+    box.querySelectorAll('.exig-campo').forEach(c => { c.hidden = r.value !== 'SIM'; });
+  });
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
