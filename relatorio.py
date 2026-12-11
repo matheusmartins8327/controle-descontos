@@ -140,7 +140,9 @@ def gerar_excel(info, linhas, eventos, itens_fob):
     cabecalho(ws, 5, titulos)
     lin = 6
     for l in linhas:
-        tot_item = l["A"] + l["B"] + l["C"] + l["D"]
+        tot_item = (l["A"] or 0) + (l["B"] or 0) + (l["C"] or 0) + (l["D"] or 0)
+        if not tot_item and not l["desconto"]:  # v5.33: item não inspecionado (sem A/B/C/D) não aparece
+            continue
         valores = [l["codigo"], l["A"] or None, l["B"] or None, l["C"] or None, l["D"] or None,
                    ((l["A"] + l["B"]) / tot_item) if tot_item else None, l["preco"], (l["pct_c"] or 0) / 100,
                    (l["pct_d"] or 0) / 100, l["desconto"] or 0]

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.32)
+# Controle de Invoices e Descontos (v5.33)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -395,6 +395,7 @@ v5.30: **Chave da DUIMP aceita letras** — o campo "Chave da DUIMP" (etapa Dese
 
 v5.31: **Exigência da ANVISA com botões** — no Desembaraço (aba Importação e tela do invoice) há dois botões: "Exigência solicitada" e "Sem exigência". Os campos da exigência (descrição, situação, ação tomada e prazo de resposta) só aparecem com "Exigência solicitada", e a situação já vem como "Pendente". Ao salvar "Sem exigência", os dados da exigência são apagados, e o invoice não conta como exigência pendente nos relatórios. Os invoices que já tinham dados de exigência ficam marcados como "Exigência solicitada".
 v5.32: **Regras de exclusão da inspeção** (Inspeções de recebimento → "Regras de exclusão", só a Engenharia de Processos): eventos da planilha do Agregador MEGA que não entram na base. Vêm preenchidas com critério (DESCR_CRITERIO) "N" e ação (ACAO) "IMPORT"; os inspetores (NOME_USUARIO_INSPECAO) a desconsiderar são digitados na tela, um por linha. A comparação ignora maiúsculas, acentos e espaços a mais. Na importação, esses eventos são descartados antes da prévia, que mostra quantos saíram e por qual regra. Na mesma tela, a lista dos eventos **já carregados** que batem com as regras (por invoice) e o botão **"Remover da base"**, com backup do banco antes; invoices com relatório já enviado ao fornecedor só entram marcando a opção.
+v5.33: no Excel do relatório de inspeção enviado ao fornecedor (aba "Discount Policy"), os itens do invoice que não foram inspecionados (sem quantidade em A, B, C ou D) não aparecem mais; o total do desconto não muda.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
