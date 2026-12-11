@@ -282,6 +282,11 @@ def assinatura(nome, cargo, imagem_src=None):
 
 
 LARGURA_BARRA = 180  # px: largura fixa cabe em qualquer janela de e-mail (Outlook inclusive)
+# v5.34: limites para o e-mail continuar legível com muitos itens (o Excel anexado traz tudo)
+LIMITE_ITENS = 15        # itens nos gráficos de qualidade e de defeitos / 1000 e nas linhas da matriz
+LIMITE_COLUNAS = 12      # até quantos itens a matriz completa (item nas colunas) ainda cabe
+LIMITE_LINHAS_DEF = 10   # tipos de defeito no ranking (e na matriz completa)
+LIMITE_DEF_MATRIZ = 6    # tipos de defeito nas colunas da matriz compacta
 
 
 def larguras_px(valores, total_px):
@@ -338,52 +343,142 @@ def corpo_email(info, eventos, textos, link, assinatura_nome, assinatura_cargo, 
     partes = [f"<p {p}>{escape(textos['saudacao'])}</p>", f"<p {p}>{escape(textos['introducao'])}</p>",
               f"<p {p}>{escape(frase_categorias(tot))}</p>",
               f"<p {p}><b>Category legend:</b><br>" + "<br>".join(f"{k} – {escape(t)};" for k, t in LEGENDA) + "</p>"]
-    # qualidade por item: barra 100% empilhada A/B/C/D
-    linhas = []
-    for produto, c in por_item.items():
-        total = sum(c.values()) or 1
-        celulas = "".join(
-            f'<td width="{max(1, round(c[k] / total * 100))}%" style="{td}background:#{CORES[k]};color:#ffffff;'
-            f'text-align:center;white-space:nowrap">{num_br(c[k])} {pct_br(c[k] / total)}</td>'
-            for k in "ABCD" if c[k])
-        linhas.append(f'<tr><td style="{td}white-space:nowrap;font-weight:bold">{escape(str(produto))}</td>'
-                      f'<td width="100%" style="padding:2px 0"><table width="100%" cellpadding="0" cellspacing="0" '
-                      f'style="border-collapse:collapse"><tr>{celulas}</tr></table></td></tr>')
+    # v5.34: gráficos que continuam legíveis com muitos itens (ex.: 200 códigos): barra de largura fixa com as
+    # porcentagens em colunas, só os itens que mais importam e o restante resumido numa linha (o detalhe completo
+    # está no Excel anexado, aba "Inspection Results").
+    borda = "border-bottom:1px solid #e3e7ef;"
+    th = f"{td}background:#1F3864;color:#fff;white-space:nowrap;"
+    nota = f'style="margin:4px 0 0 0;font-family:Calibri,Arial,sans-serif;font-size:9pt;color:#555555"'
+
+    def barra(valores):
+        return (f'<table width="{LARGURA_BARRA}" cellpadding="0" cellspacing="0" style="border-collapse:collapse;'
+                f'width:{LARGURA_BARRA}px"><tr>' + "".join(
+                    f'<td width="{px}" style="width:{px}px;background:#{CORES[k]};height:14px;font-size:1px;line-height:1px;'
+                    f'mso-line-height-rule:exactly;padding:0">&nbsp;</td>'
+                    for k, px in larguras_px(valores, LARGURA_BARRA) if px) + "</tr></table>")
+
+    def gravidade(item):
+        c = item[1]
+        t = sum(c.values()) or 1
+        return (-(c["C"] + c["D"]) / t, -(c["B"] + c["C"] + c["D"]) / t, -t)
+
     total = sum(tot.values()) or 1
     resumo_cat = "".join(f'<td style="{td}background:#{CORES[k]};color:#fff;text-align:center"><b>{k}</b> '
                          f'{num_br(tot[k])} ({pct_br(tot[k] / total)})</td>' for k in "ABCD")
-    partes.append(f"<p {h}><b>Supplier's product quality</b> · {num_br(sum(tot.values()))} units</p>"
+    ordenados = sorted(por_item.items(), key=gravidade)
+    if len(ordenados) <= LIMITE_ITENS:
+        mostrar, resto = ordenados, []
+    else:
+        com_nc = [x for x in ordenados if x[1]["B"] + x[1]["C"] + x[1]["D"]]
+        mostrar = com_nc[:LIMITE_ITENS]
+        vistos = {pr for pr, _c in mostrar}
+        resto = [x for x in ordenados if x[0] not in vistos]
+    linhas = []
+    for produto, c in mostrar:
+        t = sum(c.values()) or 1
+        pcts = "".join(f'<td style="{td}{borda}text-align:right;white-space:nowrap">{pct_br(c[k] / t) if c[k] else "–"}</td>'
+                       for k in "ABCD")
+        linhas.append(f'<tr><td style="{td}{borda}white-space:nowrap;font-weight:bold">{escape(str(produto))}</td>'
+                      f'<td style="{td}{borda}text-align:right;white-space:nowrap">{num_br(sum(c.values()))}</td>{pcts}'
+                      f'<td style="{borda}padding:3px 0 3px 8px">{barra([c[k] for k in "ABCD"])}</td></tr>')
+    if resto:
+        cr = Counter()
+        for _pr, c in resto:
+            cr.update(c)
+        tr_ = sum(cr.values()) or 1
+        so_a = sum(1 for _pr, c in resto if not (c["B"] + c["C"] + c["D"]))
+        rotulo = (f"Other {len(resto)} items" + (f" ({so_a} with 100% A)" if so_a else ""))
+        pcts = "".join(f'<td style="{td}{borda}text-align:right;white-space:nowrap;color:#555555">'
+                       f'{pct_br(cr[k] / tr_) if cr[k] else "–"}</td>' for k in "ABCD")
+        linhas.append(f'<tr><td style="{td}{borda}white-space:nowrap;color:#555555;font-style:italic">{rotulo}</td>'
+                      f'<td style="{td}{borda}text-align:right;color:#555555">{num_br(sum(cr.values()))}</td>{pcts}'
+                      f'<td style="{borda}padding:3px 0 3px 8px">{barra([cr[k] for k in "ABCD"])}</td></tr>')
+    cab_cat = "".join(f'<th style="{td}background:#{CORES[k]};color:#fff;text-align:right">{k}</th>' for k in "ABCD")
+    titulo_itens = (f"{len(por_item)} items" if not resto else
+                    f"{len(por_item)} items · showing the {len(mostrar)} with the most nonconformities")
+    partes.append(f"<p {h}><b>Supplier's product quality</b> · {num_br(sum(tot.values()))} units · {titulo_itens}</p>"
                   f'<table cellpadding="0" cellspacing="2" style="border-collapse:separate"><tr>{resumo_cat}</tr></table>'
-                  f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:6px">'
-                  + "".join(linhas) + "</table>")
+                  f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:6px">'
+                  f'<tr><th style="{th}text-align:left">Item</th><th style="{th}text-align:right">Units</th>{cab_cat}'
+                  f'<th style="{th}text-align:left;padding-left:8px">Distribution</th></tr>' + "".join(linhas) + "</table>"
+                  + (f'<p {nota}>All items are detailed in the attached Excel file ("Inspection Results" sheet).</p>' if resto else ""))
     partes.append(secao_historico(historico, h, td))  # v4.67
     # análise de defeitos: defeitos / 1000 peças por item e matriz defeito × item
     if matriz:
         itens_def = [pr for pr in por_item if any(matriz[d][pr] for d in matriz)]
-        por_mil = sorted(((pr, sum(matriz[d][pr] for d in matriz) / (sum(por_item[pr].values()) or 1) * 1000)
-                          for pr in itens_def), key=lambda x: -x[1])
+        def_item = {pr: sum(matriz[d][pr] for d in matriz) for pr in itens_def}
+        por_mil = sorted(((pr, def_item[pr] / (sum(por_item[pr].values()) or 1) * 1000) for pr in itens_def),
+                         key=lambda x: -x[1])
         maior = max((v for _pr, v in por_mil), default=1) or 1
         barras = "".join(
-            f'<tr><td style="{td}white-space:nowrap">{escape(str(pr))}</td><td width="100%" style="padding:2px 0">'
+            f'<tr><td style="{td}white-space:nowrap">{escape(str(pr))}</td><td style="padding:2px 0">'
             f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
             f'<td width="{max(4, round(v / maior * 300))}" style="background:#1E88E5;height:14px;font-size:1px">&nbsp;</td>'
-            f'<td style="{td}">{num_br(v)}</td></tr></table></td></tr>' for pr, v in por_mil)
+            f'<td style="{td}">{num_br(v)}</td></tr></table></td></tr>' for pr, v in por_mil[:LIMITE_ITENS])
+        mais = len(por_mil) - LIMITE_ITENS
         ordem = sorted(matriz, key=lambda d: -sum(matriz[d].values()))
-        cab = "".join(f'<th style="{td}background:#1F3864;color:#fff;white-space:nowrap">{escape(str(pr))}</th>' for pr in itens_def)
-        corpo = "".join(
-            f'<tr><td style="{td}border-bottom:1px solid #e3e7ef">{escape(d)}</td>'
-            + "".join(f'<td style="{td}text-align:center;border-bottom:1px solid #e3e7ef">{num_br(matriz[d][pr]) if matriz[d][pr] else ""}</td>'
-                      for pr in itens_def)
-            + f'<td style="{td}text-align:center;font-weight:bold;border-bottom:1px solid #e3e7ef">{num_br(sum(matriz[d].values()))}</td></tr>'
-            for d in ordem)
-        tot_col = "".join(f'<td style="{td}text-align:center;font-weight:bold">{num_br(sum(matriz[d][pr] for d in matriz))}</td>' for pr in itens_def)
-        partes.append(f"<p {h}><b>Defect Analysis</b> · number of defects / 1000 products</p>"
+        total_def = sum(sum(v.values()) for v in matriz.values())
+        partes.append(f"<p {h}><b>Defect Analysis</b> · number of defects / 1000 products"
+                      + (f" · the {LIMITE_ITENS} highest of {len(por_mil)} items" if mais > 0 else "") + "</p>"
                       f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse">{barras}</table>'
-                      f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:10px">'
-                      f'<tr><th style="{td}background:#1F3864;color:#fff;text-align:left">Defect</th>{cab}'
-                      f'<th style="{td}background:#1F3864;color:#fff">Total</th></tr>{corpo}'
-                      f'<tr><td style="{td}font-weight:bold">Total</td>{tot_col}'
-                      f'<td style="{td}text-align:center;font-weight:bold">{num_br(sum(sum(v.values()) for v in matriz.values()))}</td></tr></table>')
+                      + (f'<p {nota}>Other {mais} items with defects are in the attached Excel file.</p>' if mais > 0 else ""))
+        if len(itens_def) <= LIMITE_COLUNAS and len(ordem) <= LIMITE_LINHAS_DEF:
+            # poucos itens: a matriz completa, como antes (defeito nas linhas, item nas colunas)
+            cab = "".join(f'<th style="{td}background:#1F3864;color:#fff;white-space:nowrap">{escape(str(pr))}</th>' for pr in itens_def)
+            corpo = "".join(
+                f'<tr><td style="{td}border-bottom:1px solid #e3e7ef">{escape(d)}</td>'
+                + "".join(f'<td style="{td}text-align:center;border-bottom:1px solid #e3e7ef">{num_br(matriz[d][pr]) if matriz[d][pr] else ""}</td>'
+                          for pr in itens_def)
+                + f'<td style="{td}text-align:center;font-weight:bold;border-bottom:1px solid #e3e7ef">{num_br(sum(matriz[d].values()))}</td></tr>'
+                for d in ordem)
+            tot_col = "".join(f'<td style="{td}text-align:center;font-weight:bold">{num_br(def_item[pr])}</td>' for pr in itens_def)
+            partes.append(f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:10px">'
+                          f'<tr><th style="{td}background:#1F3864;color:#fff;text-align:left">Defect</th>{cab}'
+                          f'<th style="{td}background:#1F3864;color:#fff">Total</th></tr>{corpo}'
+                          f'<tr><td style="{td}font-weight:bold">Total</td>{tot_col}'
+                          f'<td style="{td}text-align:center;font-weight:bold">{num_br(total_def)}</td></tr></table>')
+        else:
+            # muitos itens: ranking dos defeitos + matriz com o item nas linhas e só os principais defeitos nas colunas
+            maior_d = sum(matriz[ordem[0]].values()) or 1
+            rank = "".join(
+                f'<tr><td style="{td}white-space:nowrap">{escape(d)}</td><td style="padding:2px 0">'
+                f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'
+                f'<td width="{max(4, round(sum(matriz[d].values()) / maior_d * 300))}" style="background:#E67E22;height:14px;font-size:1px">&nbsp;</td>'
+                f'<td style="{td}white-space:nowrap">{num_br(sum(matriz[d].values()))} ({pct_br(sum(matriz[d].values()) / (total_def or 1))})</td>'
+                f'</tr></table></td></tr>' for d in ordem[:LIMITE_LINHAS_DEF])
+            outros_def = len(ordem) - LIMITE_LINHAS_DEF
+            if outros_def > 0:
+                q = sum(sum(matriz[d].values()) for d in ordem[LIMITE_LINHAS_DEF:])
+                rank += (f'<tr><td style="{td}white-space:nowrap;color:#555555;font-style:italic">Other {outros_def} defect types</td>'
+                         f'<td style="{td}color:#555555">{num_br(q)} ({pct_br(q / (total_def or 1))})</td></tr>')
+            partes.append(f"<p {h}><b>Main defects</b> · {num_br(total_def)} defects in total</p>"
+                          f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse">{rank}</table>')
+            cols = ordem[:LIMITE_DEF_MATRIZ]
+            tem_outros = len(ordem) > len(cols)
+            linhas_m = sorted(itens_def, key=lambda pr: -def_item[pr])[:LIMITE_ITENS]
+            cab = "".join(f'<th style="{td}background:#1F3864;color:#fff">{escape(d)}</th>' for d in cols)
+            cab += f'<th style="{td}background:#1F3864;color:#fff">Other defects</th>' if tem_outros else ""
+            corpo = ""
+            for pr in linhas_m:
+                vals = [matriz[d][pr] for d in cols]
+                outros = def_item[pr] - sum(vals)
+                corpo += (f'<tr><td style="{td}{borda}white-space:nowrap">{escape(str(pr))}</td>'
+                          + "".join(f'<td style="{td}{borda}text-align:center">{num_br(v) if v else ""}</td>' for v in vals)
+                          + (f'<td style="{td}{borda}text-align:center">{num_br(outros) if outros else ""}</td>' if tem_outros else "")
+                          + f'<td style="{td}{borda}text-align:center;font-weight:bold">{num_br(def_item[pr])}</td></tr>')
+            tot_col = "".join(f'<td style="{td}text-align:center;font-weight:bold">{num_br(sum(matriz[d].values()))}</td>' for d in cols)
+            if tem_outros:
+                tot_col += f'<td style="{td}text-align:center;font-weight:bold">{num_br(total_def - sum(sum(matriz[d].values()) for d in cols))}</td>'
+            restantes = len(itens_def) - len(linhas_m)
+            partes.append(f"<p {h}><b>Defects by item</b>"
+                          + (f" · the {len(linhas_m)} items with the most defects (of {len(itens_def)})" if restantes > 0 else "") + "</p>"
+                          f'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+                          f'<tr><th style="{td}background:#1F3864;color:#fff;text-align:left">Item</th>{cab}'
+                          f'<th style="{td}background:#1F3864;color:#fff">Total</th></tr>{corpo}'
+                          f'<tr><td style="{td}font-weight:bold">Total (all items)</td>{tot_col}'
+                          f'<td style="{td}text-align:center;font-weight:bold">{num_br(total_def)}</td></tr></table>'
+                          + (f'<p {nota}>All items and defects are detailed in the attached Excel file ("Inspection Results" sheet).</p>'
+                             if restantes > 0 or tem_outros else ""))
     if link:
         partes.append(f"<p {p}>The individual item quality reports are available at the following link: "
                       f'<a href="{escape(link)}">{escape(info["invoice"])} - {escape(info["fornecedor_curto"])}</a>. '
