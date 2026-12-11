@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.28"
+VERSAO = "5.29"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1271,6 +1271,10 @@ def calcular(inv):
     r["deducoes_aplicadas"] = round(sum(x["valor"] for x in r["deducoes_recebidas"])
                                     + sum(x["valor"] for x in r["deducoes_avulsas"]), 2)
     r["valor_invoice"] = round(r["itens_total"] - r["deducoes_aplicadas"], 2)
+    # v5.29: linha sem código = taxa extra do fornecedor (embalagem, seguro...): entra no total do invoice, mas não no
+    # FOB do fator de importação nem no consumo dos pedidos de compra
+    r["taxas_extras"] = round(sum((x["quantidade"] or 0) * (x["valor_unit"] or 0) for x in r["itens"]
+                                  if not (x["codigo"] or "").strip()), 2)
     # com deduções, cada item recebe o desconto proporcional ao seu valor (apenas exibição)
     linhas, _t, _td = itens_com_desconto([dict(x) for x in r["itens"]], r["deducoes_aplicadas"])
     r["itens_com_desconto"] = [{"preco": x["preco_desc"], "total": x["total_desc"]} for x in linhas]
@@ -2084,8 +2088,12 @@ def criacao_faltando(r):
     itens = r.get("itens") or []
     if not itens:
         falta.append("Itens")
-    elif any(not x["codigo"] or not x["quantidade"] or x["valor_unit"] is None for x in itens):
-        falta.append("Código, quantidade e preço de todos os itens")
+    elif not any((x["codigo"] or "").strip() for x in itens):
+        falta.append("Ao menos um item com código (linhas sem código são taxas extras)")
+    elif any(not x["quantidade"] or x["valor_unit"] is None for x in itens):
+        falta.append("Quantidade e preço de todos os itens")
+    elif any(not (x["codigo"] or "").strip() and not (x["item"] or "").strip() for x in itens):
+        falta.append("Descrição das taxas extras (linhas sem código)")
     # v4.30: o invoice assinado é obrigatório para concluir o cadastro (v4.31: arquivo anexado no sistema;
     # um caminho na rede cadastrado na v4.30 também vale). Não vale para o histórico nem para cadastros já
     # concluídos antes desta regra.
@@ -2263,9 +2271,11 @@ def ler_planilha(arquivo):
         it["valor_unit_original"] = it["valor_unit"]
         if it["codigo"].endswith(".0") and it["codigo"][:-2].isdigit():  # código numérico lido como número
             it["codigo"] = it["codigo"][:-2]
-        if not it["codigo"] or not it["quantidade"] or it["quantidade"] <= 0 or it["valor_unit"] is None \
-                or it["valor_unit"] < 0:
-            erros.append(f"Linha {num_linha}: código, quantidade e preço são obrigatórios.")
+        if not it["quantidade"] or it["quantidade"] <= 0 or it["valor_unit"] is None or it["valor_unit"] < 0:
+            erros.append(f"Linha {num_linha}: quantidade e preço são obrigatórios.")
+            continue
+        if not it["codigo"] and not it["item"]:  # v5.29: sem código = taxa extra, que precisa da descrição
+            erros.append(f"Linha {num_linha}: informe o código do item ou, se for uma taxa extra, a descrição.")
             continue
         itens.append(it)
         if len(itens) > MAX_LINHAS_PLANILHA:
@@ -7354,7 +7364,8 @@ def fator_importacao(r):
     db = get_db()
     dd = db.execute("SELECT * FROM duimp_dados WHERE invoice_id = ?", (r["id"],)).fetchone()
     lancs = db.execute("SELECT * FROM lancamentos WHERE invoice_id = ? AND valor IS NOT NULL", (r["id"],)).fetchall()
-    fob = r["valor_invoice"]
+    # v5.29: as taxas extras (itens sem código) fazem parte do valor do invoice, mas não do FOB do fator
+    fob = round(r["valor_invoice"] - r.get("taxas_extras", 0), 2)
     avisos = []
     # câmbio do FOB: pagamentos registrados (cotação de cada pagamento)
     pagos = [p for p in r["pagamentos"] if p["cotacao"]]
@@ -7390,7 +7401,7 @@ def fator_importacao(r):
     if r["situacao"] != "CONCLUIDO":
         avisos.append("Invoice ainda não concluído: o fator pode mudar com novos custos e pagamentos.")
     pdfs = [x["id"] for x in r.get("duimp_arquivos", []) if x["nome"].lower().endswith(".pdf")]
-    return {"duimp": dd, "fob": fob, "pdf_id": pdfs[-1] if pdfs else None, "taxa": taxa, "origem_taxa": origem_taxa, "fob_brl": fob_brl,
+    return {"duimp": dd, "fob": fob, "taxas_extras": r.get("taxas_extras", 0), "pdf_id": pdfs[-1] if pdfs else None, "taxa": taxa, "origem_taxa": origem_taxa, "fob_brl": fob_brl,
             "fob_brl_duimp": round(fob * dd["taxa_cambio"], 2) if dd and dd["taxa_cambio"] and fob else None,
             "categorias": [(c, RECUPERAVEL[c], por_cat.get(c)) for c in NOMES_CATEGORIA],
             "nao_rec": nao_rec, "rec": rec, "fator": fator, "sem_categoria": sem_categoria,
@@ -10512,9 +10523,7 @@ def consumo_do_invoice(r):
             alertas.append(f"{nome}: {fmt_qtd(round(x['quantidade'], 4))} un. sem nenhum pedido deste fornecedor.")
         else:
             alertas.append(f"{nome}: {fmt_qtd(round(x['quantidade'], 4))} un. acima do saldo em aberto dos pedidos.")
-    sem_codigo = [it["item"] for it in r["itens"] if not (it["codigo"] or "").strip() and (it["quantidade"] or 0) > 0]
-    if sem_codigo:
-        alertas.append(f"{len(sem_codigo)} item(ns) sem código: não dá para ligar ao pedido.")
+    # v5.29: itens sem código são taxas extras do fornecedor e não consomem saldo de pedido
     return {"modo": modo, "desde": desde, "linhas": linhas_q, "alertas": alertas}
 
 

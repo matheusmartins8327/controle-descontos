@@ -1075,3 +1075,5 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .grupo-lista-membros { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .grupo-lista-membros form { display: inline-flex; align-items: center; gap: .3rem; margin: 0; border: 1px solid var(--borda);
   border-radius: 8px; padding: .1rem .2rem .1rem .6rem; background: #fff; font-size: .85rem; }
+/* v5.29: itens sem código = taxas extras */
+.tag-taxa { display: inline-block; font-size: .75rem; padding: .05rem .45rem; border-radius: 6px; background: #fff4e0; color: #8a5a00; border: 1px solid #f0d49a; white-space: nowrap; }

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.28)
+# Controle de Invoices e Descontos (v5.29)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -388,6 +388,8 @@ na altura, alinhadas com o restante da linha.
 
 v5.27: **Número da HAWB para UPS** — quando o agente de carga é a UPS, a etapa de Coleta ganha o campo opcional "Número da HAWB", preenchido pela Importação; não gera pendência e não trava a etapa. **Grupo de consolidação na aba Importação** — o grupo saiu do cadastro do invoice. Na aba Processos de importação, o botão "+ Criar grupo de consolidação" cria um grupo vazio (numerado em sequência); dentro do grupo, "Adicionar invoice ao grupo" lista os invoices que ainda não têm ETD planejado, não são de carga de histórico e não estão em outro grupo. No mesmo lugar dá para retirar um invoice do grupo e excluir um grupo que ficou vazio. Os grupos que já existiam continuam iguais.
 v5.28: na tela **Descontos**, novo filtro **"Em inspeção"**: invoices que já chegaram na fábrica e ainda não têm a data de fim da inspeção, para acompanhar (do que chegou há mais tempo para o mais recente). Cada linha mostra a data de chegada, há quantos dias está na fábrica e quantos eventos de inspeção já foram importados (com a data do último laudo). Esses invoices também aparecem em "Em aberto" e "Todos". Fornecedores "Sem desconto" não entram, porque a inspeção deles é concluída sozinha na chegada.
+
+v5.29: **Taxas extras do fornecedor (itens sem código)** — no cadastro do invoice, uma linha de item sem código passa a ser entendida como taxa extra do fornecedor (embalagem, seguro, manuseio…). Ela entra no valor total do invoice, mas fica fora do FOB do fator de importação e não consome saldo dos pedidos de compra. Para concluir o cadastro, a taxa precisa de descrição, quantidade e preço, e o invoice precisa de ao menos um item com código. A planilha de itens também aceita essas linhas. Na tela do invoice, a taxa aparece marcada como "taxa extra".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

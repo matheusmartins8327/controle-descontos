@@ -64,7 +64,7 @@
   <h2>Itens <small id="contador-itens"></small></h2>
   <div class="carga-planilha">
     <strong>Carregar itens de uma planilha Excel</strong>
-    <span class="sub">Colunas: Código, Descrição, Quantidade, Preço Original.
+    <span class="sub">Colunas: Código, Descrição, Quantidade, Preço Original. Linha sem código = taxa extra.
       <a href="{{ url_for('modelo_itens') }}">Baixar modelo</a></span>
     <div class="linha-mini">
       <input type="file" id="arquivo-itens" accept=".xlsx,.xlsm,.csv">
@@ -73,9 +73,11 @@
     </div>
     <div id="resultado-carga"></div>
   </div>
+  <p class="sub">Taxas extras do fornecedor (embalagem, seguro, manuseio…): deixe o <strong>código vazio</strong> e escreva a descrição.
+    Elas entram no valor total do invoice, mas não no fator de importação nem no saldo dos pedidos de compra.</p>
   <div class="rolagem">
   <table class="itens">
-    <thead><tr><th>Código *</th><th>Descrição</th><th class="num">Quantidade *</th><th class="num">Preço original *</th><th class="num">Total</th>
+    <thead><tr><th>Código</th><th>Descrição</th><th class="num">Quantidade *</th><th class="num">Preço original *</th><th class="num">Total</th>
       <th class="num col-desc" hidden>Preço com desconto</th><th class="num col-desc" hidden>Total com desconto</th><th></th></tr></thead>
     <tbody id="itens">
       {% for it in (itens or [{}]) %}
@@ -229,8 +231,9 @@
       if (q !== null && v !== null) { const t = Math.round(q * v * 100) / 100; totalItens += t; c.textContent = fmt(t); } else c.textContent = '—';
     });
     document.getElementById('total-itens').textContent = fmt(totalItens);
-    const n = [...tbody.rows].filter(tr => tr.querySelector('[name=item_codigo]').value.trim()).length;
-    document.getElementById('contador-itens').textContent = n ? `· ${n} item(ns)` : '';
+    const preenchidas = [...tbody.rows].filter(tr => [...tr.querySelectorAll('input')].some(i => i.value.trim()));
+    const n = preenchidas.filter(tr => tr.querySelector('[name=item_codigo]').value.trim()).length, tx = preenchidas.length - n;
+    document.getElementById('contador-itens').textContent = (n ? `· ${n} item(ns)` : '') + (tx ? ` · ${tx} taxa(s) extra(s)` : '');
     valorFinal();
   }
   tbody.addEventListener('input', recalcular);
