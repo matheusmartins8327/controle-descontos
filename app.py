@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.29"
+VERSAO = "5.30"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -100,7 +100,7 @@ CAMPOS_ETAPA = {
                  ("eta_planejado", "ETA planejado", "data", True),
                  ("eta_real", "ETA real", "data", True)],
     "DESEMBARACO": [("data_registro_br", "Data de emissão da DUIMP", "data", True),
-                    ("chave_duimp", "Chave da DUIMP", "numero", True),  # v5.01 (preenchida pela Importação)
+                    ("chave_duimp", "Chave da DUIMP", "linha", True),  # v5.01 (preenchida pela Importação); v5.30: texto livre
                     ("data_parametrizacao", "Data de parametrização", "data", True),
                     ("cor_canal", "Canal", "canal", True),
                     ("exigencias_anvisa", "Exigências da ANVISA", "texto", False),
