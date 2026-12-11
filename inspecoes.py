@@ -86,6 +86,38 @@ def ler_planilha(arquivo):
     return eventos, traducoes, avisos, aba_eventos
 
 
+# ---------------------------------------------------------------------------
+# v5.32: regras de exclusão na importação (eventos que não entram na base). Os valores ficam na configuração do
+# sistema (tela Inspeções → Regras de exclusão), nunca no código: nomes de inspetores são dados pessoais.
+# ---------------------------------------------------------------------------
+REGRAS_CAMPOS = [  # (chave, rótulo na tela, coluna da planilha)
+    ("criterio", "Critério", "DESCR_CRITERIO (no formato antigo, CATEGORY)"),
+    ("acao", "Ação", "ACAO (no formato antigo, COMMENTARY)"),
+    ("inspetor", "Inspetor", "NOME_USUARIO_INSPECAO"),
+]
+REGRAS_PADRAO = {"criterio": ["N"], "acao": ["IMPORT"], "inspetor": []}
+
+
+def norm_regra(valor):
+    """Comparação das regras: sem acento, maiúsculas, espaços repetidos e pontuação das pontas ignorados."""
+    t = unicodedata.normalize("NFKD", str(valor or "")).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"\s+", " ", t).strip(" ;-,:.")
+
+
+def motivo_exclusao(valores, regras):
+    """valores = {"criterio", "acao", "inspetor"} de um evento -> a chave da primeira regra que o exclui, ou None."""
+    for chave, _rot, _col in REGRAS_CAMPOS:
+        lista = {norm_regra(v) for v in regras.get(chave) or [] if norm_regra(v)}
+        if lista and norm_regra(valores.get(chave)) in lista:
+            return chave
+    return None
+
+
+def valores_da_planilha(ev):
+    """Valores de um evento recém-lido da planilha (antes de virar categoria A/B/C/D)."""
+    return {"criterio": ev.get("categoria"), "acao": ev.get("comentario"), "inspetor": ev.get("inspetor")}
+
+
 def categoria_do_criterio(criterio):
     c = str(criterio or "").strip().lstrip("0")
     return CRITERIO_CATEGORIA.get(c)

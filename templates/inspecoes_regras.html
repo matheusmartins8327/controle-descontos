@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Regras de exclusão da inspeção{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('inspecoes') }}">← Inspeções de recebimento</a> · <a href="{{ url_for('inspecoes_base') }}">Base de dados</a></p>
+<h1>Regras de exclusão</h1>
+<p class="sub">Eventos da planilha do Agregador MEGA que <strong>não entram</strong> na base de inspeção. Na importação, eles são
+  descartados antes da prévia, que informa quantos saíram e por qual regra. A comparação ignora maiúsculas, acentos e espaços a mais.</p>
+
+<form method="post" class="bloco">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="salvar">
+  <h2>Regras</h2>
+  <p class="sub">Um valor por linha. O evento sai se o valor da coluna for igual a qualquer um dos valores da lista.</p>
+  <div class="grade">
+    {% for k, rotulo, coluna in campos %}
+    <label>{{ rotulo }} <small>· coluna {{ coluna }}</small>
+      <textarea name="r_{{ k }}" rows="4" placeholder="{{ 'Nome do inspetor, como aparece na planilha' if k == 'inspetor' else '' }}">{{ regras[k]|join('\n') }}</textarea></label>
+    {% endfor %}
+  </div>
+  <div class="linha-form"><button class="btn primario">Salvar regras</button></div>
+</form>
+
+<section class="bloco">
+  <h2>Eventos já na base que batem com as regras</h2>
+  {% if total %}
+  <p><strong>{{ total }}</strong> evento(s) · {{ pecas|qtd }} peça(s) em {{ lista|length }} invoice(s)
+    {% for k, rotulo, _c in campos if motivos[k] %} · {{ rotulo }}: {{ motivos[k] }}{% endfor %}</p>
+  <form method="post" class="linha-form" onsubmit="return confirm('Remover da base os eventos que batem com as regras? É feito um backup do banco antes.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="limpar">
+    {% if enviados %}<label class="flag-etapa"><input type="checkbox" name="enviados" value="1"> incluir os {{ enviados }} evento(s) de invoices com relatório já enviado ao fornecedor
+      <small>(o desconto já enviado não muda)</small></label>{% endif %}
+    <button class="btn perigo">Remover da base</button>
+  </form>
+  <div class="rolagem">
+  <table class="tabela-filtro" data-rotulo="invoices">
+    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero">Eventos a remover</th><th class="num" data-filtro="nenhum" data-tipo="numero">Peças</th>
+      <th data-filtro="texto">Regra</th><th class="num" data-filtro="nenhum" data-tipo="numero">Eventos que ficam</th><th data-filtro="lista">Relatório</th></tr></thead>
+    <tbody>
+    {% for x in lista %}
+      <tr><td>{{ x.fornecedor or '—' }}</td>
+        <td><a href="{{ url_for('inspecao_grupo', grupo=x.grupo) }}">{{ x.invoice or '—' }}</a>{% if not x.invoice_id %} <small class="etiqueta-xls">Excel</small>{% endif %}</td>
+        <td class="num">{{ x.eventos }}</td><td class="num" data-ordem="{{ x.pecas }}">{{ x.pecas|qtd }}</td>
+        <td><small>{% for k, rotulo, _c in campos if x.motivos[k] %}{{ rotulo }}: {{ x.motivos[k] }}{{ ' · ' if not loop.last }}{% endfor %}</small></td>
+        <td class="num">{{ x.restantes }}</td>
+        <td data-filtro="{{ 'Enviado' if x.enviado else 'Não enviado' }}">{% if x.enviado %}<span class="ciencia">Enviado</span>{% else %}<small>Não enviado</small>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="vazio">Nenhum evento da base bate com as regras.</p>{% endif %}
+</section>
+{% endblock %}

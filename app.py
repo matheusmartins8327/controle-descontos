@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.31"
+VERSAO = "5.32"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4408,6 +4408,93 @@ def preencher_family(eventos):
                            or por_produto.get(str(e.get("produto") or "").strip().upper()))
 
 
+# ---------- v5.32: regras de exclusão na importação do Agregador MEGA ----------
+def regras_exclusao():
+    """{"criterio": [...], "acao": [...], "inspetor": [...]}: guardadas em configuracoes (padrão: critério N e ação IMPORT)."""
+    try:
+        r = json.loads(config("insp_regras_exclusao") or "null")
+    except ValueError:
+        r = None
+    if not isinstance(r, dict):
+        r = insp.REGRAS_PADRAO
+    return {k: [str(v) for v in (r.get(k) or [])] for k, _r, _c in insp.REGRAS_CAMPOS}
+
+
+def texto_motivos(cont, regras):
+    rot = {k: r for k, r, _c in insp.REGRAS_CAMPOS}
+    return "; ".join(f"{rot[k]} ({', '.join(regras[k])}): {n}" for k, n in cont.items() if n)
+
+
+def eventos_excluidos_na_base(regras):
+    """Eventos já gravados que batem com as regras: [{id, grupo, invoice_id, motivo}]."""
+    res = []
+    for e in get_db().execute("SELECT id, grupo, invoice_id, categoria_original, categoria, comentario, comentario_original,"
+                              " inspetor, quantidade FROM inspecao_eventos"):
+        m = insp.motivo_exclusao({"criterio": e["categoria_original"] or e["categoria"],
+                                  "acao": e["comentario_original"] or e["comentario"], "inspetor": e["inspetor"]}, regras)
+        if m:
+            res.append({"id": e["id"], "grupo": e["grupo"], "invoice_id": e["invoice_id"], "motivo": m,
+                        "quantidade": e["quantidade"] or 0})
+    return res
+
+
+@app.route("/inspecoes/regras", methods=["GET", "POST"])
+@somente_admin
+def inspecoes_regras():
+    """Regras de exclusão (o que não entra na base) e limpeza dos eventos já importados que batem com elas."""
+    from collections import Counter
+    db = get_db()
+    regras = regras_exclusao()
+    if request.method == "POST":
+        acao = request.form.get("acao")
+        if acao == "salvar":
+            novas = {}
+            for k, _r, _c in insp.REGRAS_CAMPOS:
+                linhas = [" ".join(x.split()) for x in request.form.get("r_" + k, "").splitlines()]
+                novas[k] = list(dict.fromkeys(x for x in linhas if x))[:100]
+            salvar_config("insp_regras_exclusao", json.dumps(novas, ensure_ascii=False))
+            db.commit()
+            flash("Regras de exclusão salvas. Valem para as próximas importações; use a limpeza abaixo para a base atual.", "ok")
+        elif acao == "limpar":
+            incluir_enviados = request.form.get("enviados") == "1"
+            alvo = [e for e in eventos_excluidos_na_base(regras)
+                    if incluir_enviados or not relatorio_enviado(e["invoice_id"])]
+            if not alvo:
+                flash("Nenhum evento da base bate com as regras.", "ok")
+                return redirect(url_for("inspecoes_regras"))
+            backup = backup_banco("-antes-de-limpar-inspecao")
+            db.executemany("DELETE FROM inspecao_eventos WHERE id = ?", [(e["id"],) for e in alvo])
+            por_inv = Counter(e["invoice_id"] for e in alvo if e["invoice_id"])
+            for iid, n in por_inv.items():
+                registrar_evento(iid, "Inspeção: eventos removidos pelas regras de exclusão", f"{n} evento(s)")
+            db.commit()
+            flash(f"{len(alvo)} evento(s) removido(s) da base de inspeção ({texto_motivos(Counter(e['motivo'] for e in alvo), regras)})."
+                  f" Backup do banco feito antes: {os.path.basename(backup) if backup else '—'}.", "ok")
+        return redirect(url_for("inspecoes_regras"))
+    na_base = eventos_excluidos_na_base(regras)
+    mapa = mapa_fornecedor_mega()
+    grupos = {}
+    for e in na_base:
+        x = grupos.setdefault(e["grupo"], {"grupo": e["grupo"], "invoice_id": e["invoice_id"], "eventos": 0, "pecas": 0,
+                                           "motivos": Counter()})
+        x["eventos"] += 1
+        x["pecas"] += e["quantidade"]
+        x["motivos"][e["motivo"]] += 1
+    for x in grupos.values():
+        i = db.execute("SELECT i.numero, f.nome FROM invoices i JOIN fornecedores f ON f.id = i.fornecedor_id WHERE i.id = ?",
+                       (x["invoice_id"],)).fetchone() if x["invoice_id"] else None
+        e0 = db.execute("SELECT invoice_excel, fornecedor_excel FROM inspecao_eventos WHERE grupo = ? LIMIT 1", (x["grupo"],)).fetchone()
+        x["invoice"] = i["numero"] if i else (e0["invoice_excel"] if e0 else x["grupo"])
+        x["fornecedor"] = i["nome"] if i else fornecedor_sistema(e0["fornecedor_excel"] if e0 else "", mapa)
+        x["enviado"] = relatorio_enviado(x["invoice_id"])
+        x["restantes"] = db.execute("SELECT COUNT(*) FROM inspecao_eventos WHERE grupo = ?", (x["grupo"],)).fetchone()[0] - x["eventos"]
+    lista = sorted(grupos.values(), key=lambda x: (-x["eventos"], str(x["invoice"])))
+    return render_template("inspecoes_regras.html", regras=regras, campos=insp.REGRAS_CAMPOS, lista=lista,
+                           total=len(na_base), pecas=sum(e["quantidade"] for e in na_base),
+                           motivos=Counter(e["motivo"] for e in na_base),
+                           enviados=sum(x["eventos"] for x in lista if x["enviado"]))
+
+
 @app.route("/inspecoes/importar", methods=["POST"])
 @somente_admin
 def inspecoes_importar():
@@ -4424,6 +4511,24 @@ def inspecoes_importar():
     if not eventos:
         for a in avisos or ["A planilha não tem eventos."]:
             flash(a, "erro")
+        return redirect(url_for("inspecoes"))
+    # v5.32: eventos que não entram na base (critério N, ação IMPORT, inspetores da lista...)
+    from collections import Counter
+    regras = regras_exclusao()
+    motivos = Counter()
+    mantidos = []
+    for e in eventos:
+        m = insp.motivo_exclusao(insp.valores_da_planilha(e), regras)
+        if m:
+            motivos[m] += 1
+        else:
+            mantidos.append(e)
+    if motivos:
+        avisos.insert(0, f"{sum(motivos.values())} evento(s) da planilha descartado(s) pelas regras de exclusão "
+                         f"({texto_motivos(motivos, regras)}).")
+    eventos = mantidos
+    if not eventos:
+        flash("Todos os eventos da planilha foram descartados pelas regras de exclusão.", "erro")
         return redirect(url_for("inspecoes"))
     preencher_family(eventos)
     os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
