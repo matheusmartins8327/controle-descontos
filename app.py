@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.34"
+VERSAO = "5.35"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -6761,6 +6761,145 @@ def relatorio_matriz(fmt=None):
         return _baixar(exp_imp.xlsx(abas), f"matriz-fornecedores-{de}-a-{ate}.xlsx", XLSX_MIME)
     return render_template("rel_matriz.html", x=x, de=de, ate=ate, familia=familia, item=item,
                            periodo=_txt_periodo(de, ate), aba="matriz")
+
+
+# ---------------------------------------------------------------------------
+# v5.35: comparativo de qualidade entre fornecedores (ranking pelo % de A + B, com tendência e amostra mínima)
+# ---------------------------------------------------------------------------
+AMOSTRAS_COMPARATIVO = {"0": "Qualquer quantidade", "100": "100 peças ou mais", "500": "500 peças ou mais",
+                        "1000": "1.000 peças ou mais"}
+
+
+def dados_comparativo(de, ate, familia="", item="", fornecedores=None, em_comum=False, minimo=0):
+    """Qualidade de cada fornecedor no período (REPORT DATE ou, sem ela, data da inspeção; categoria final).
+    - família/item: filtram os eventos; as opções de item só trazem os da família escolhida (valor que sumiu é ignorado);
+    - fornecedores: os escolhidos (vazio = todos);
+    - em_comum: só os itens inspecionados em 2 ou mais dos fornecedores comparados (comparação justa, mesmos itens);
+    - minimo: fornecedores com menos peças ficam fora do ranking (aparecem como "amostra pequena").
+    Tendência: % de A + B da 2ª metade do período menos o da 1ª (pontos percentuais; "—" se faltar peça numa metade)."""
+    data_ev = "substr(COALESCE(NULLIF(trim(e.report_date), ''), e.data_inspecao), 1, 10)"
+    forn_ev = "COALESCE(f.nome, fm.nome_sistema, trim(e.fornecedor_excel))"
+    sql = (f"SELECT {forn_ev} AS forn, e.grupo, upper(trim(COALESCE(e.produto, ''))) AS produto, MAX(e.descricao) AS descricao,"
+           f" trim(COALESCE(e.familia, '')) AS familia, {data_ev} AS dt, e.categoria, SUM(e.quantidade) AS q "
+           + SQL_BASE + f" WHERE e.categoria IN ('A', 'B', 'C', 'D') AND {data_ev} BETWEEN ? AND ? GROUP BY 1, 2, 3, 5, 6, 7")
+    linhas = [dict(x) for x in get_db().execute(sql, (de, ate)) if x["forn"] and (x["q"] or 0) > 0]
+    familias = sorted({x["familia"] for x in linhas if x["familia"]}, key=str.lower)
+    familia = familia if familia in familias else ""
+    linhas = [x for x in linhas if not familia or x["familia"] == familia]
+    itens = {}
+    for x in linhas:
+        if x["produto"]:
+            itens.setdefault(x["produto"], x["descricao"] or "")
+    item = item if item in itens else ""
+    linhas = [x for x in linhas if not item or x["produto"] == item]
+    todos_forn = sorted({x["forn"] for x in linhas}, key=str.lower)
+    escolhidos = [f for f in (fornecedores or []) if f in todos_forn]
+    linhas = [x for x in linhas if not escolhidos or x["forn"] in escolhidos]
+    if em_comum:
+        por_item = {}
+        for x in linhas:
+            por_item.setdefault(x["produto"], set()).add(x["forn"])
+        comuns = {p for p, fs in por_item.items() if len(fs) >= 2}
+        linhas = [x for x in linhas if x["produto"] in comuns]
+    meio = (date.fromisoformat(de) + (date.fromisoformat(ate) - date.fromisoformat(de)) / 2).isoformat()
+    por = {}
+    for x in linhas:
+        f = por.setdefault(x["forn"], {"fornecedor": x["forn"], "q": {k: 0 for k in "ABCD"}, "invoices": set(), "itens": set(),
+                                        "metade": [[0, 0], [0, 0]]})
+        f["q"][x["categoria"]] += x["q"]
+        f["invoices"].add(x["grupo"])
+        f["itens"].add(x["produto"])
+        h = f["metade"][0 if x["dt"] <= meio else 1]
+        h[1] += x["q"]
+        if x["categoria"] in ("A", "B"):
+            h[0] += x["q"]
+    geral = {k: sum(f["q"][k] for f in por.values()) for k in "ABCD"}
+    total_geral = sum(geral.values())
+    media_ab = round((geral["A"] + geral["B"]) / total_geral * 100, 1) if total_geral else None
+    lista = []
+    for f in por.values():
+        tot = sum(f["q"].values())
+        ab = round((f["q"]["A"] + f["q"]["B"]) / tot * 100, 1)
+        (a1, t1), (a2, t2) = f["metade"]
+        lista.append({"fornecedor": f["fornecedor"], "pecas": round(tot, 3), "invoices": len(f["invoices"]),
+                      "itens": len(f["itens"]), "qtd": {k: round(v, 3) for k, v in f["q"].items()},
+                      "pct": {k: round(v / tot * 100, 1) for k, v in f["q"].items()}, "ab": ab,
+                      "vs_media": round(ab - media_ab, 1) if media_ab is not None else None,
+                      "tendencia": round(a2 / t2 * 100 - a1 / t1 * 100, 1) if t1 and t2 else None,
+                      "pequena": tot < minimo})
+    lista.sort(key=lambda f: (f["pequena"], -f["ab"], -f["pecas"]))
+    pos = 0
+    for f in lista:
+        if not f["pequena"]:
+            pos += 1
+            f["posicao"] = pos
+        else:
+            f["posicao"] = None
+    ranking = [f for f in lista if not f["pequena"]]
+    return {"de": de, "ate": ate, "familia": familia, "item": item, "fornecedores": escolhidos, "em_comum": em_comum,
+            "minimo": minimo, "lista": lista, "ranking": ranking, "media_ab": media_ab, "pecas": round(total_geral, 3),
+            "n_itens": len({x["produto"] for x in linhas}), "n_invoices": len({x["grupo"] for x in linhas}),
+            "opcoes": {"familias": familias, "itens": sorted(itens.items()), "fornecedores": todos_forn}}
+
+
+def _cartoes_comparativo(x):
+    r = x["ranking"]
+    melhor, pior = (r[0], r[-1]) if len(r) >= 2 else (None, None)
+    return [("Fornecedores comparados", str(len(r)), "neutro",
+             f"{len(x['lista']) - len(r)} com amostra pequena" if len(x["lista"]) > len(r) else f"{x['n_itens']} item(ns)"),
+            ("Peças inspecionadas", rimp.num(x["pecas"] or None, 0), "neutro", f"{x['n_invoices']} invoice(s)"),
+            ("% A + B geral", rimp.num(x["media_ab"], 1, "%"), "neutro", "todos os fornecedores do filtro"),
+            ("Melhor", melhor["fornecedor"] if melhor else "—", "verde" if melhor else "neutro",
+             f"{rimp.num(melhor['ab'], 1, '%')} de A + B" if melhor else "precisa de 2 ou mais fornecedores"),
+            ("Pior", pior["fornecedor"] if pior else "—", "vermelho" if pior else "neutro",
+             f"{rimp.num(pior['ab'], 1, '%')} de A + B" if pior else "precisa de 2 ou mais fornecedores")]
+
+
+def _filtros_comparativo_txt(x):
+    p = [f"família {x['familia']}" if x["familia"] else "", f"item {x['item']}" if x["item"] else "",
+         f"{len(x['fornecedores'])} fornecedor(es) escolhido(s)" if x["fornecedores"] else "",
+         "só itens em comum" if x["em_comum"] else "", f"mínimo {rimp.num(x['minimo'], 0)} peças" if x["minimo"] else ""]
+    return " · ".join(t for t in p if t) or "todos os itens e fornecedores"
+
+
+@app.route("/relatorios/comparativo")
+@app.route("/relatorios/comparativo.<fmt>")
+@login_obrigatorio
+def relatorio_comparativo(fmt=None):
+    de, ate = _periodo_matriz()
+    minimo = request.args.get("minimo") if request.args.get("minimo") in AMOSTRAS_COMPARATIVO else "100"
+    x = dados_comparativo(de, ate, request.args.get("familia", ""), request.args.get("item", ""),
+                          request.args.getlist("forn"), request.args.get("comum") == "1", int(minimo))
+    cartoes = _cartoes_comparativo(x)
+    periodo = _txt_periodo(de, ate)
+    filtros = _filtros_comparativo_txt(x)
+    tend = lambda v: "—" if v is None else v
+    cab = ["Pos.", "Fornecedor", "Invoices", "Itens", "Peças inspecionadas", "% A", "% B", "% C", "% D", "% A + B",
+           "Diferença para o geral (p.p.)", "Tendência no período (p.p.)", "Observação"]
+    linhas = [[f["posicao"] or "—", f["fornecedor"], f["invoices"], f["itens"], f["pecas"]] + [f["pct"][k] for k in "ABCD"]
+              + [f["ab"], tend(f["vs_media"]), tend(f["tendencia"]),
+                 f"amostra pequena (menos de {rimp.num(x['minimo'], 0)} peças)" if f["pequena"] else ""] for f in x["lista"]]
+    nome = f"comparativo-fornecedores-{de}-a-{ate}"
+    if fmt == "xlsx":
+        return _baixar(exp_imp.xlsx([{"nome": "Comparativo", "titulo": f"Comparativo de fornecedores · {periodo} · {filtros}",
+                                      "cab": cab, "linhas": linhas}]), nome + ".xlsx", XLSX_MIME)
+    if fmt == "pdf":
+        if not _pdf_disponivel():
+            return redirect(url_for("relatorio_comparativo", **request.args))
+        pdf = exp_imp.Pdf("Comparativo de fornecedores", f"{periodo} · {filtros}", paisagem=True)
+        pdf.cartoes(cartoes, 5)
+        r = x["ranking"][:24]
+        pdf.grafico_empilhado("% de peças por categoria (do melhor para o pior % de A + B)", [f["fornecedor"] for f in r],
+                              [f["pct"] for f in r], [f["pecas"] for f in r], {k: rel.CORES[k] for k in "ABCD"})
+        pdf.h2("Ranking")
+        pdf.tabela(cab, linhas, [5, 14, 6, 5, 8, 5, 5, 5, 5, 6, 9, 9, 14], vazio="Nenhuma inspeção no período e filtros escolhidos.")
+        pdf.p("% A + B = peças A e B ÷ peças inspecionadas. Diferença para o geral e tendência em pontos percentuais (p.p.); "
+              "tendência = 2ª metade do período − 1ª metade. Fornecedores com amostra pequena ficam fora do ranking.")
+        return _baixar(pdf.bytes(_gerado_em()), nome + ".pdf", "application/pdf")
+    graf = {"rotulos": [f"{f['fornecedor']} ({rimp.num(f['pecas'], 0)} pç)" for f in x["ranking"]],
+            "series": [{"nome": k, "cor": "#" + rel.CORES[k], "valores": [f["pct"][k] for f in x["ranking"]]} for k in "ABCD"]}
+    return render_template("rel_comparativo.html", x=x, cartoes=cartoes, graf=graf, periodo=periodo, filtros=filtros,
+                           amostras=AMOSTRAS_COMPARATIVO, minimo=minimo, cores=rel.CORES, rimp=rimp, aba="comparativo")
 
 
 FILTROS_SEMANAL = {"a_entregar": "A entregar", "entregues": "Entregues", "todos": "Todos"}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block titulo %}Comparativo de fornecedores{% endblock %}
+{% block conteudo %}
+{% include "_rel_abas.html" %}
+<form class="barra-acoes cmp-filtros" id="cmp-form" method="get" action="{{ url_for('relatorio_comparativo') }}">
+  <label>De<input type="date" name="de" value="{{ x.de }}" required></label>
+  <label>Até<input type="date" name="ate" value="{{ x.ate }}" required></label>
+  <label>Família<select name="familia"><option value="">Todas</option>
+    {% for f in x.opcoes.familias %}<option {{ 'selected' if f == x.familia }}>{{ f }}</option>{% endfor %}</select></label>
+  <label>Item<select name="item" class="cmp-item"><option value="">Todos</option>
+    {% for k, d in x.opcoes.itens %}<option value="{{ k }}" {{ 'selected' if k == x.item }}>{{ k }}{{ ' — ' ~ d if d }}</option>{% endfor %}</select></label>
+  <div class="cmp-campo"><span>Fornecedores</span>
+    <details class="cmp-forn"><summary>{% if x.fornecedores %}{{ x.fornecedores|length }} escolhido(s){% else %}Todos{% endif %}</summary>
+      <div class="cmp-forn-lista">
+        {% for f in x.opcoes.fornecedores %}<label><input type="checkbox" name="forn" value="{{ f }}" {{ 'checked' if f in x.fornecedores }}> {{ f }}</label>{% endfor %}
+        {% if not x.opcoes.fornecedores %}<small>Nenhum fornecedor com inspeção nos filtros.</small>{% endif %}
+        <div class="cmp-forn-acoes"><button type="button" class="btn" data-marcar="0">Limpar (todos)</button><button class="btn primario">Aplicar</button></div>
+      </div>
+    </details></div>
+  <label>Amostra mínima<select name="minimo">{% for k, rot in amostras.items() %}<option value="{{ k }}" {{ 'selected' if k == minimo }}>{{ rot }}</option>{% endfor %}</select></label>
+  <label class="cmp-check"><input type="checkbox" name="comum" value="1" {{ 'checked' if x.em_comum }}> Só itens em comum
+    <small>itens inspecionados em 2+ fornecedores</small></label>
+  <noscript><button class="btn primario">Aplicar</button></noscript>
+  <span class="espaco"></span>
+  <a class="btn" href="{{ url_for('relatorio_comparativo', fmt='pdf', **request.args) }}">Baixar PDF</a>
+  <a class="btn" href="{{ url_for('relatorio_comparativo', fmt='xlsx', **request.args) }}">Baixar Excel</a>
+</form>
+<p class="evol-legenda">Inspeções de {{ periodo }} · {{ filtros }}. Ranking pelo <strong>% de peças A + B</strong> (aprovadas);
+  empate: mais peças primeiro.</p>
+
+<div class="cmp-cartoes">{% include "_rel_cartoes.html" %}</div>
+
+<div class="graficos">
+  <div class="grafico largo"><h3>Qualidade por fornecedor <small>· % de peças A / B / C / D, do melhor para o pior % de A + B; entre parênteses, as peças inspecionadas</small></h3>
+    <div class="area" style="height: {{ 76 + 34 * (x.ranking|length or 1) }}px"><canvas data-empilhado='{{ graf|tojson }}'></canvas></div></div>
+</div>
+
+<section class="bloco">
+  <h2>Ranking</h2>
+  {% if x.lista %}
+  <div class="rolagem"><table class="tabela-rel cmp-tabela">
+    <thead><tr><th class="num">#</th><th>Fornecedor</th><th class="num">Invoices</th><th class="num">Itens</th><th class="num">Peças</th>
+      <th class="cmp-ab-col">% A + B</th><th class="num">vs. geral</th><th class="num" title="2ª metade do período − 1ª metade">Tendência</th>
+      {% for k in 'ABCD' %}<th class="num"><span class="evol-ponto" style="background:#{{ cores[k] }}"></span>{{ k }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for f in x.lista %}
+      <tr class="{{ 'cmp-pequena' if f.pequena }}">
+        <td class="num">{% if f.posicao %}<span class="cmp-pos {{ 'cmp-pos-1' if f.posicao == 1 }}">{{ f.posicao }}</span>{% else %}—{% endif %}</td>
+        <td><strong>{{ f.fornecedor }}</strong>{% if f.pequena %}<small class="bloco-linha">amostra pequena · fora do ranking</small>{% endif %}</td>
+        <td class="num">{{ f.invoices }}</td><td class="num">{{ f.itens }}</td><td class="num">{{ rimp.num(f.pecas, 0) }}</td>
+        <td class="cmp-ab-col"><div class="cmp-ab"><span class="cmp-ab-barra"><span class="{{ 'mtz-bom' if f.ab >= 95 else ('mtz-medio' if f.ab >= 80 else 'mtz-ruim') }}" style="width: {{ f.ab }}%"></span></span>
+          <strong>{{ rimp.num(f.ab, 1, '%') }}</strong></div></td>
+        <td class="num {{ 'cmp-pos-v' if (f.vs_media or 0) > 0 else ('cmp-neg-v' if (f.vs_media or 0) < 0 else '') }}">{% if f.vs_media is none %}—{% else %}{{ '+' if f.vs_media > 0 }}{{ rimp.num(f.vs_media, 1) }} p.p.{% endif %}</td>
+        <td class="num">{% if f.tendencia is none %}—{% elif f.tendencia > 0.5 %}<span class="cmp-pos-v">▲ +{{ rimp.num(f.tendencia, 1) }}</span>{% elif f.tendencia < -0.5 %}<span class="cmp-neg-v">▼ {{ rimp.num(f.tendencia, 1) }}</span>{% else %}<span class="suave-txt">= {{ rimp.num(f.tendencia, 1) }}</span>{% endif %}</td>
+        {% for k in 'ABCD' %}<td class="num" title="{{ rimp.num(f.qtd[k], 0) }} peças">{{ rimp.num(f.pct[k], 1, '%') }}</td>{% endfor %}
+      </tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="evol-legenda">% A + B: verde a partir de 95%, amarelo de 80 a 95%, vermelho abaixo de 80%. "vs. geral" = diferença, em pontos
+    percentuais (p.p.), para o % de A + B de todos os fornecedores do filtro ({{ rimp.num(x.media_ab, 1, '%') }}). Tendência = % de A + B
+    da 2ª metade do período menos o da 1ª ("—" quando falta inspeção em uma das metades). Passe o mouse nos % para ver as peças.</p>
+  {% else %}<p class="vazio">Nenhuma inspeção no período e filtros escolhidos.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}{% include "_rel_graficos_js.html" %}
+<script>
+(function () {
+  var form = document.getElementById('cmp-form');
+  form.addEventListener('change', function (ev) {
+    if (ev.target.name === 'forn') return;  // fornecedores: marca vários e clica em Aplicar
+    if (ev.target.name === 'familia') form.item.value = '';
+    if (ev.target.type === 'date' && !ev.target.value) return;
+    form.submit();
+  });
+  form.querySelector('[data-marcar]').addEventListener('click', function () {
+    form.querySelectorAll('input[name=forn]').forEach(function (c) { c.checked = false; });
+    form.submit();
+  });
+})();
+</script>
+{% endblock %}
