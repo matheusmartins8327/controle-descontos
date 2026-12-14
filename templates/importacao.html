@@ -82,12 +82,40 @@
   Assim que a <strong>NF Liberada</strong> é marcada ou a <strong>data real de chegada na fábrica</strong> é preenchida, o invoice sai desta lista.
   {% if not editar %}<br><strong>Somente leitura.</strong>{% endif %}</p>
 
+{# v5.36: bloco de notas pessoal, sem ligação com nenhum invoice #}
+<details class="bloco-notas" id="notas" {{ 'open' if notas.texto }}>
+  <summary>📝 Bloco de notas <small>· só você vê · {% if notas.atualizado_em %}salvo em {{ notas.atualizado_em[:10]|data }} {{ notas.atualizado_em[11:16] }}{% else %}vazio{% endif %}</small></summary>
+  <form method="post" action="{{ url_for('importacao_notas') }}" id="f-notas">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <textarea name="texto" rows="6" maxlength="20000" placeholder="Anotações livres: lembretes, contatos, combinados com agente e despachante…">{{ notas.texto or '' }}</textarea>
+    <div class="linha-form"><button class="btn pequeno primario">Salvar notas</button>
+      <small id="notas-status">As notas também são salvas sozinhas enquanto você escreve.</small></div>
+  </form>
+</details>
+
 <section class="fluxo cards-imp">
   {% for e in ETAPAS_IMPORTACAO %}
   <a class="fluxo-etapa {{ 'sel' if etapa == e }}" href="{{ url_for('importacao', etapa=None if etapa == e else e, q=busca or None, item=item_busca or None) }}">
     <span class="n">{{ contagem[e] }} <small>invoice{{ 's' if contagem[e] != 1 }}</small></span><span class="rot">{{ NOME_ETAPA[e] }}</span></a>
   {% endfor %}
 </section>
+
+<script>
+  (function () {  // v5.36: salvamento automático do bloco de notas
+    const f = document.getElementById('f-notas'); if (!f) return;
+    const st = document.getElementById('notas-status'), ta = f.querySelector('textarea'); let t = null, ultimo = ta.value;
+    const salvar = () => {
+      if (ta.value === ultimo) return; const enviado = ta.value; st.textContent = 'Salvando…';
+      fetch(f.action, { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' } })
+        .then(r => r.ok ? r.json() : Promise.reject()).then(j => { ultimo = enviado; st.textContent = 'Salvo em ' + j.quando + '.'; })
+        .catch(() => { st.textContent = 'Não foi possível salvar agora: clique em Salvar notas.'; });
+    };
+    ta.addEventListener('input', () => { clearTimeout(t); st.textContent = 'Alterações não salvas…'; t = setTimeout(salvar, 1500); });
+    ta.addEventListener('blur', () => { clearTimeout(t); salvar(); });
+    window.addEventListener('beforeunload', e => { if (ta.value !== ultimo) { e.preventDefault(); e.returnValue = ''; } });
+    f.addEventListener('submit', () => { ultimo = ta.value; });
+  })();
+</script>
 
 <form class="filtros" method="get">
   {% if etapa %}<input type="hidden" name="etapa" value="{{ etapa }}">{% endif %}

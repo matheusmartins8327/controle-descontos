@@ -1113,3 +1113,9 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .exig-opcao.nao:has(input:checked) { background: #e8f6ec; border-color: #5cb27a; color: #1e6b3a; font-weight: 600; }
 .exig-campo[hidden] { display: none !important; }
 .exig-campo { border-left: 3px solid #f0d49a; padding-left: .6rem; }
+/* v5.36: bloco de notas da aba Importação */
+.bloco-notas { background: #fffbea; border: 1px solid #f0e2a8; border-radius: 10px; padding: .5rem .9rem; margin: 0 0 1rem; }
+.bloco-notas summary { cursor: pointer; font-weight: 600; color: #6b5400; }
+.bloco-notas summary small { font-weight: 400; color: #8a7a3a; }
+.bloco-notas form { margin: .6rem 0 .2rem; }
+.bloco-notas textarea { width: 100%; min-height: 9rem; resize: vertical; background: #fff; font-family: inherit; line-height: 1.45; }

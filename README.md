@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.35)
+# Controle de Invoices e Descontos (v5.36)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -406,6 +406,8 @@ diferença para o geral (em pontos percentuais), a **tendência** (2ª metade do
 e D. Filtros: período (padrão: últimos 365 dias), família, item, fornecedores (escolha vários), **amostra mínima** (padrão
 100 peças: quem inspecionou menos fica fora do ranking, marcado como "amostra pequena") e **só itens em comum** (compara
 apenas os itens que 2 ou mais fornecedores tiveram, para uma comparação justa). Baixar PDF e Excel com os mesmos filtros.
+
+v5.36: **Bloco de notas na aba Importação** — no topo da aba Processos de importação há um "Bloco de notas" livre, sem ligação com nenhum invoice, para lembretes e anotações. Cada usuário tem o seu (só quem escreveu vê). As notas são salvas sozinhas enquanto você escreve, e também pelo botão "Salvar notas".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

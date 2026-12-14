@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.35"
+VERSAO = "5.36"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -659,6 +659,13 @@ CREATE TABLE IF NOT EXISTS pedido_prazo_historico (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     numero TEXT NOT NULL, antes TEXT, depois TEXT,
     usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocos_notas (   -- v5.36: bloco de notas pessoal (por usuário e tela), sem ligação com invoice
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    area TEXT NOT NULL,
+    texto TEXT,
+    atualizado_em TEXT,
+    PRIMARY KEY (usuario_id, area)
 );
 CREATE TABLE IF NOT EXISTS grupos_consolidacao (   -- v5.27: grupos criados na aba Importação (podem estar vazios)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2835,6 +2842,32 @@ def no_radar_importacao(r):
             and not r["data_chegada"])
 
 
+MAX_NOTAS = 20000
+
+
+def bloco_notas(area):
+    """v5.36: texto e data da última gravação do bloco de notas do usuário logado nesta tela."""
+    r = get_db().execute("SELECT texto, atualizado_em FROM blocos_notas WHERE usuario_id = ? AND area = ?",
+                         (g.usuario["id"], area)).fetchone()
+    return {"texto": r["texto"] if r else "", "atualizado_em": r["atualizado_em"] if r else None}
+
+
+@app.route("/importacao/notas", methods=["POST"])
+@login_obrigatorio
+def importacao_notas():
+    """v5.36: grava o bloco de notas pessoal da aba Importação (salvo automático pela tela ou pelo botão)."""
+    texto = (request.form.get("texto") or "").replace("\r\n", "\n")[:MAX_NOTAS]
+    quando = agora()
+    get_db().execute("INSERT INTO blocos_notas (usuario_id, area, texto, atualizado_em) VALUES (?, 'importacao', ?, ?)"
+                     " ON CONFLICT (usuario_id, area) DO UPDATE SET texto = excluded.texto, atualizado_em = excluded.atualizado_em",
+                     (g.usuario["id"], texto, quando))
+    get_db().commit()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return {"ok": True, "quando": fmt_data(quando[:10]) + " " + quando[11:16]}
+    flash("Bloco de notas salvo.", "ok")
+    return redirect(url_for("importacao") + "#notas")
+
+
 @app.route("/importacao")
 @login_obrigatorio
 def importacao():
@@ -2875,7 +2908,7 @@ def importacao():
                 r["itens_filtro"] = sorted(achados.items())
                 filtrados.append(r)
         lista = filtrados
-    return render_template("importacao.html", lista=lista, blocos=agrupar_consolidacao(lista), grupos_info=grupos_info,
+    return render_template("importacao.html", notas=bloco_notas("importacao"), lista=lista, blocos=agrupar_consolidacao(lista), grupos_info=grupos_info,
                            CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo, contagem=contagem, total=total, etapa=etapa, busca=busca, item_busca=item_busca,
                            ETAPAS_IMPORTACAO=ETAPAS_IMPORTACAO, aberto=request.args.get("aberto", type=int),
                            editar=pode("importacao"), AEROPORTOS=AEROPORTOS, elegiveis=elegiveis,
