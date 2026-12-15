@@ -741,6 +741,11 @@ th.col-etapa { min-width: 54px; max-width: 70px; }
 .tabela-fator td, .tabela-fator th { padding: .3rem .5rem; }
 .tabela-fator tr.recuperavel td { color: var(--suave); }
 .tabela-fator tfoot th { font-weight: 600; }
+.fator-memoria { margin: .8rem 0 0; }
+.fator-memoria summary { cursor: pointer; font-weight: 600; color: var(--pri-escuro); }
+.memoria-passos { margin: .6rem 0 0; padding-left: 1.3rem; }
+.memoria-passos > li { margin: 0 0 .8rem; }
+.memoria-passos .tabela-fator { margin-top: .3rem; max-width: 640px; }
 .aviso-fator { margin: .4rem 0 0; font-size: .82rem; color: #8a5a00; }
 .aviso-fator::before { content: "⚠ "; }
 .tabela-duimp input { width: 140px; }

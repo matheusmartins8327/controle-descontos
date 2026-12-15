@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.40"
+VERSAO = "5.41"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -7715,7 +7715,14 @@ def fator_importacao(r):
     if r["situacao"] != "CONCLUIDO":
         avisos.append("Invoice ainda não concluído: o fator pode mudar com novos custos e pagamentos.")
     pdfs = [x["id"] for x in r.get("duimp_arquivos", []) if x["nome"].lower().endswith(".pdf")]
-    return {"duimp": dd, "fob": fob, "taxas_extras": r.get("taxas_extras", 0), "pdf_id": pdfs[-1] if pdfs else None, "taxa": taxa, "origem_taxa": origem_taxa, "fob_brl": fob_brl,
+    # v5.41: memória de cálculo completa (tudo o que a fórmula considera, preenchido ou não)
+    memoria = {"itens_total": r["itens_total"], "deducoes": r["deducoes_aplicadas"],
+               "pagamentos": [{"data": p["data_pagamento"], "valor": p["valor"], "cotacao": p["cotacao"]}
+                              for p in r["pagamentos"]],
+               "taxa_duimp": dd["taxa_cambio"] if dd else None,
+               "nao_recuperaveis": [(c, por_cat.get(c)) for c in NOMES_CATEGORIA if not RECUPERAVEL[c]],
+               "recuperaveis": [(c, por_cat.get(c)) for c in NOMES_CATEGORIA if RECUPERAVEL[c]]}
+    return {"memoria": memoria, "duimp": dd, "fob": fob, "taxas_extras": r.get("taxas_extras", 0), "pdf_id": pdfs[-1] if pdfs else None, "taxa": taxa, "origem_taxa": origem_taxa, "fob_brl": fob_brl,
             "fob_brl_duimp": round(fob * dd["taxa_cambio"], 2) if dd and dd["taxa_cambio"] and fob else None,
             "categorias": [(c, RECUPERAVEL[c], por_cat.get(c)) for c in NOMES_CATEGORIA],
             "nao_rec": nao_rec, "rec": rec, "fator": fator, "sem_categoria": sem_categoria,

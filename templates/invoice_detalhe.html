@@ -556,6 +556,38 @@
       <p><a class="btn pequeno link" href="{{ url_for('lancamentos', q=r.numero, aberto=r.id) }}#inv-{{ r.id }}">Lançamentos Financeiros deste invoice</a></p>
     </div>
   </div>
+  {% set mm = fi.memoria %}
+  <details class="fator-memoria">
+    <summary>Ver tudo o que entra na fórmula</summary>
+    <ol class="memoria-passos">
+      <li><strong>FOB ({{ m }})</strong>
+        <table class="tabela-fator"><tbody>
+          <tr><td>Valor dos itens do invoice</td><td class="num">{{ mm.itens_total|moeda(m) }}</td></tr>
+          <tr><td>− Deduções de descontos aplicadas neste invoice</td><td class="num">{{ mm.deducoes|moeda(m) if mm.deducoes else '—' }}</td></tr>
+          <tr><td>− Taxas extras do fornecedor (itens sem código)</td><td class="num">{{ fi.taxas_extras|moeda(m) if fi.taxas_extras else '—' }}</td></tr>
+        </tbody><tfoot><tr><th>= FOB final</th><th class="num">{{ fi.fob|moeda(m) }}</th></tr></tfoot></table></li>
+      <li><strong>Câmbio do FOB</strong> <small>(ordem de uso: invoice em reais → cotação dos pagamentos, média ponderada pelo valor → taxa da DUIMP)</small>
+        <table class="tabela-fator"><tbody>
+          {% for p in mm.pagamentos %}
+          <tr class="{{ 'recuperavel' if not p.cotacao }}"><td>Pagamento de {{ p.data|data }} · {{ p.valor|moeda(m) }}</td>
+            <td class="num">{{ p.cotacao|num(4) if p.cotacao else 'sem cotação (não entra)' }}</td></tr>
+          {% else %}<tr class="recuperavel"><td>Pagamentos registrados</td><td class="num">—</td></tr>{% endfor %}
+          <tr class="{{ 'recuperavel' if not mm.taxa_duimp }}"><td>Taxa da DUIMP</td><td class="num">{{ mm.taxa_duimp|num(4) if mm.taxa_duimp else '—' }}</td></tr>
+        </tbody><tfoot><tr><th>= Câmbio usado <small>{{ fi.origem_taxa or '' }}</small></th><th class="num">{{ fi.taxa|num(4) if fi.taxa else '—' }}</th></tr></tfoot></table></li>
+      <li><strong>FOB em R$</strong> = {{ fi.fob|moeda(m) }} × {{ fi.taxa|num(4) if fi.taxa else '—' }} = <strong>{{ fi.fob_brl|moeda('BRL') if fi.fob_brl else '—' }}</strong></li>
+      <li><strong>Custos não recuperáveis (R$)</strong> <small>· entram no fator</small>
+        <table class="tabela-fator"><tbody>
+          {% for cat, valor in mm.nao_recuperaveis %}<tr class="{{ 'recuperavel' if not valor }}"><td>{{ cat }}</td><td class="num">{{ valor|moeda('BRL') if valor else '—' }}</td></tr>{% endfor %}
+        </tbody><tfoot><tr><th>= Total não recuperável</th><th class="num">{{ fi.nao_rec|moeda('BRL') }}</th></tr></tfoot></table></li>
+      <li><strong>Impostos recuperáveis (R$)</strong> <small>· não entram no fator (só no total geral)</small>
+        <table class="tabela-fator"><tbody>
+          {% for cat, valor in mm.recuperaveis %}<tr class="recuperavel"><td>{{ cat }}</td><td class="num">{{ valor|moeda('BRL') if valor else '—' }}</td></tr>{% endfor %}
+          {% for l in fi.sem_categoria %}<tr class="recuperavel"><td>{{ l.tipo or 'sem tipo' }} <small>(sem categoria: não entra)</small></td><td class="num">{{ l.valor|moeda('BRL') }}</td></tr>{% endfor %}
+        </tbody></table></li>
+      <li><strong>Fator</strong> = 1 + {{ fi.nao_rec|moeda('BRL') }} ÷ {{ fi.fob_brl|moeda('BRL') if fi.fob_brl else '—' }}
+        = <strong>{{ fi.fator|num(4) if fi.fator else '—' }}</strong></li>
+    </ol>
+  </details>
   {% for a in fi.avisos %}<p class="aviso-fator">{{ a }}</p>{% endfor %}
 </section>
 

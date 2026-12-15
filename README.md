@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.40)
+# Controle de Invoices e Descontos (v5.41)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -416,6 +416,8 @@ v5.38: **medições lidas da pasta da rede** nos Relatórios de qualidade. A pas
 v5.39: **Filtros automáticos no Fluxo de pagamentos** — basta escolher uma opção em qualquer caixa de seleção (período, moeda, fornecedor, custo estimado, valores estimados) e a tela já se atualiza; não há mais o botão "Filtrar".
 
 v5.40: **Custo estimado vencido no Fluxo de pagamentos** — os impostos de nacionalização estimados passam a aparecer como "Vencido" (linha em vermelho) quando a última data da janela de pagamento já passou e o desembaraço ainda não foi registrado.
+
+v5.41: **Memória de cálculo do fator de importação** — no invoice, o bloco "Fator de importação" ganhou o link "Ver tudo o que entra na fórmula", que abre o cálculo passo a passo com todos os componentes, mesmo os ainda sem dado (mostrados como "—"): valor dos itens, deduções e taxas extras (FOB), cada pagamento com a sua cotação e a taxa da DUIMP (câmbio), o FOB em R$, todas as categorias de custo não recuperável, os impostos recuperáveis (que não entram) e a conta final do fator.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
