@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.37)
+# Controle de Invoices e Descontos (v5.38)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -741,3 +741,12 @@ armazenagem…) que o **Financeiro deve lançar no MEGA** (ERP da Quinelato). To
   usuário logado abre/baixa; só quem anexou (ou o Administrador) exclui. Os arquivos ficam no servidor, na pasta
   `instance/arquivos` (fora do GitHub), e seguem anexados no e-mail "Avisar o Financeiro" (até 20 MB no total).
 - Não gera pendências; os e-mails só saem pelo botão. Tudo fica no histórico do invoice.
+v5.38: **medições lidas da pasta da rede** nos Relatórios de qualidade. A pasta é organizada como **Fornecedor › Invoice › PDFs
+de medição (RCQ 43)**. Na aba Relatórios de qualidade, "Escolher a pasta e ler as medições…" lê de uma vez todos os PDFs da pasta
+escolhida (por exemplo, a pasta Teste inteira): o **invoice vem do nome da pasta** (o trecho do invoice no nome do arquivo não é
+usado) e o **item vem do código no começo do nome do arquivo** (ex.: so.710.02-100-148-26003.pdf → SO.710.02), conferido com o código
+escrito no PDF. Só os PDFs novos ou alterados são enviados; arquivo alterado substitui a medição anterior; o mesmo relatório
+(mesma sequência) não conta duas vezes; medição apagada no sistema não volta na leitura seguinte. Os arquivos com problema (pasta de
+fornecedor ou invoice não encontrada, código do nome diferente do PDF, item fora do invoice) aparecem listados com o motivo.
+Quando o sistema estiver num servidor que enxerga a rede, basta informar o caminho em Sistema → Relatórios de qualidade e usar
+"Ler a pasta da rede agora". Corrigido também o texto da coluna "Situação do invoice" nas telas de qualidade.

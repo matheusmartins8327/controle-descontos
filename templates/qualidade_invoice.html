@@ -3,7 +3,7 @@
 {% block conteudo %}
 <p class="voltar"><a href="{{ url_for('qualidade') }}">← Relatórios de Qualidade</a></p>
 <h1>{{ r.fornecedor }} · {{ r.numero }}</h1>
-<p class="sub">Situação do invoice: {{ SITUACOES.get(r.situacao, r.situacao) }}.
+<p class="sub">Situação do invoice: {{ SITUACOES[r.situacao][0] if r.situacao in SITUACOES else r.situacao }}.
   {% for s in qld.ORDEM_SITUACOES if cont.get(s) %}<span class="q-sit {{ qld.CLASSE_SITUACAO[s] }}">{{ cont[s] }} · {{ s }}</span> {% endfor %}</p>
 
 {% if pode_fotos %}

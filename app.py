@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.37"
+VERSAO = "5.38"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -586,6 +586,14 @@ CREATE TABLE IF NOT EXISTS qualidade_rcq (
     enviado_por INTEGER REFERENCES usuarios(id), enviado_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_qualidade_rcq ON qualidade_rcq(invoice_id, produto);
+-- versão 5.38: PDFs de medição lidos da pasta da rede (Fornecedor/Invoice/arquivo.pdf); um registro por arquivo lido
+CREATE TABLE IF NOT EXISTS qualidade_pasta (
+    caminho TEXT PRIMARY KEY,             -- a partir da pasta do fornecedor: "Fornecedor/Invoice/arquivo.pdf"
+    tamanho INTEGER, modificado INTEGER,  -- para saber se o arquivo mudou (não lê de novo o que já foi lido)
+    situacao TEXT NOT NULL,               -- IMPORTADO, DUPLICADO, REMOVIDO ou ERRO
+    mensagem TEXT, invoice_id INTEGER, produto TEXT, rcq_id INTEGER,
+    lido_por INTEGER REFERENCES usuarios(id), lido_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS qualidade_relatorios (
     invoice_id INTEGER NOT NULL, produto TEXT NOT NULL,
     descricao_en TEXT, obs TEXT,
@@ -7106,6 +7114,7 @@ def sistema():
     return render_template("sistema.html", usa_git=usa_git, commit=commit, backups=backups, uso_backups=uso_backups(),
                            anexos_qtd=uso[0], anexos_bytes=uso[1], contagem_invoices=contagem_invoices,
                            rede_mapeamentos=config("rede_mapeamentos", ""),
+                           qualidade_pasta=config("qualidade_pasta_medicoes") or "",
                            rede_ultima=json.loads(config("rede_ultima_verificacao") or "null"),
                            pastas_padrao={o: pasta_padrao(o) for o in SETOR_DOCUMENTO}, NOME_DOCUMENTO=NOME_DOCUMENTO,
                            docs_contagem={k: n for k, n in get_db().execute(
@@ -7116,6 +7125,11 @@ def sistema():
 @somente_admin
 def sistema_qualidade():
     """v5.12: liga ou desliga os Relatórios de qualidade por item."""
+    if "pasta" in request.form:  # v5.38: caminho da pasta das medições na rede
+        salvar_config("qualidade_pasta_medicoes", request.form.get("pasta", "").strip() or None)
+        get_db().commit()
+        flash("Pasta das medições salva.", "ok")
+        return redirect(url_for("sistema") + "#qualidade")
     ligar = request.form.get("ativo") == "1"
     salvar_config("qualidade_ativo", "1" if ligar else "0")
     get_db().commit()
@@ -9956,6 +9970,230 @@ def q_importar_rcq(r, arquivo, produto=None):
     return cod, None
 
 
+# ---------- v5.38: medições lidas da pasta da rede (Fornecedor / Invoice / PDFs) ----------
+PASTA_IGNORADOS = ("DUPLICADO", "REMOVIDO")
+
+
+def q_mapa_pastas():
+    """Fornecedores e invoices (não cancelados) pelo nome sem espaços, acentos e pontuação (guardado por requisição)."""
+    if "q_mapa_pastas" not in g:
+        db = get_db()
+        forn = {}
+        for f in db.execute("SELECT id, nome FROM fornecedores"):
+            forn.setdefault(q_alnum(f["nome"]), f)
+        invs = {}
+        for i in db.execute("SELECT id, numero, fornecedor_id FROM invoices WHERE cancelado_em IS NULL"):
+            invs.setdefault(i["fornecedor_id"], []).append(i)
+        g.q_mapa_pastas = (forn, invs)
+    return g.q_mapa_pastas
+
+
+def q_localizar(caminho):
+    """Acha o fornecedor e o invoice pelas pastas do caminho (…/Fornecedor/Invoice/[…/]arquivo.pdf). O nome do arquivo não
+    decide o invoice. Devolve (chave a partir da pasta do fornecedor, linha do invoice, erro)."""
+    partes = [p for p in re.split(r"[\\/]+", caminho or "") if p.strip()]
+    forn, invs = q_mapa_pastas()
+    achou_forn = None
+    for i in range(len(partes) - 2):
+        f = forn.get(q_alnum(partes[i])) or forn.get(q_alnum(fornecedor_sistema(partes[i]) or ""))
+        if f is None:
+            continue
+        achou_forn = (f, partes[i + 1])
+        alvo = q_alnum(partes[i + 1])
+        lista = invs.get(f["id"], [])
+        iguais = [x for x in lista if alvo and q_alnum(x["numero"]) == alvo]
+        if not iguais and len(alvo) >= 3:
+            iguais = [x for x in lista if q_alnum(x["numero"]) and (alvo in q_alnum(x["numero"]) or q_alnum(x["numero"]) in alvo)]
+        if len(iguais) == 1:
+            return "/".join(partes[i:]), iguais[0], None
+        if len(iguais) > 1:
+            return "/".join(partes[i:]), None, (f"a pasta \"{partes[i + 1]}\" combina com mais de um invoice de {f['nome']} "
+                                                f"({', '.join(x['numero'] for x in iguais)}): renomeie com o número completo")
+    if achou_forn:
+        f, pasta = achou_forn
+        return "/".join(partes), None, f"nenhum invoice de {f['nome']} com o número \"{pasta}\" no sistema"
+    return "/".join(partes), None, "nenhuma pasta com o nome de um fornecedor cadastrado no sistema"
+
+
+def q_codigo_do_nome(nome):
+    """Código do item no nome do arquivo: o trecho antes do primeiro "-" (ex.: so.710.02-100-148-26003 → SO.710.02)."""
+    base = os.path.splitext(os.path.basename(nome))[0]
+    return qld.norm_produto(base.split("-")[0])
+
+
+def q_registrar_pasta(chave, tamanho, modificado, situacao, mensagem, iid=None, produto=None, rcq_id=None):
+    get_db().execute(
+        "INSERT INTO qualidade_pasta (caminho, tamanho, modificado, situacao, mensagem, invoice_id, produto, rcq_id, lido_por, lido_em)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(caminho) DO UPDATE SET tamanho = excluded.tamanho,"
+        " modificado = excluded.modificado, situacao = excluded.situacao, mensagem = excluded.mensagem,"
+        " invoice_id = excluded.invoice_id, produto = excluded.produto, rcq_id = excluded.rcq_id,"
+        " lido_por = excluded.lido_por, lido_em = excluded.lido_em",
+        (chave, tamanho, modificado, situacao, mensagem, iid, produto, rcq_id, g.usuario["id"], agora()))
+
+
+def q_pasta_precisa(caminho, tamanho, modificado):
+    """Antes de enviar o arquivo: (precisa ler?, chave, resultado para mostrar quando não precisa)."""
+    chave, inv, erro = q_localizar(caminho)
+    if erro:
+        return False, chave, {"caminho": caminho, "situacao": "ERRO", "mensagem": erro}
+    reg = get_db().execute("SELECT * FROM qualidade_pasta WHERE caminho = ?", (chave,)).fetchone()
+    if reg and reg["tamanho"] == tamanho and reg["modificado"] == modificado and reg["situacao"] != "ERRO":
+        if reg["situacao"] == "IMPORTADO" and not get_db().execute("SELECT 1 FROM qualidade_rcq WHERE id = ?", (reg["rcq_id"],)).fetchone():
+            return True, chave, None  # a medição sumiu do sistema (invoice apagado): lê de novo
+        return False, chave, {"caminho": chave, "situacao": "JA_LIDO", "mensagem": reg["mensagem"] or "", "produto": reg["produto"],
+                              "link": url_for("qualidade_item", iid=reg["invoice_id"], produto=reg["produto"])
+                              if reg["situacao"] == "IMPORTADO" else None}
+    return True, chave, None
+
+
+def q_importar_da_pasta(caminho, conteudo, tamanho, modificado):
+    """Lê um PDF RCQ 43 da pasta: invoice pela pasta, item pelo código do nome do arquivo (conferido com o PDF).
+    Arquivo já lido que mudou substitui a medição anterior. Devolve o resultado para a tela."""
+    chave, inv, erro = q_localizar(caminho)
+    res = {"caminho": chave, "situacao": "ERRO", "mensagem": erro, "invoice": None, "produto": None, "link": None}
+    if erro:
+        return res
+    db = get_db()
+    nome = os.path.basename(chave)
+    res["invoice"] = inv["numero"]
+
+    def falha(msg, situacao="ERRO", produto=None):
+        res.update(situacao=situacao, mensagem=msg)
+        q_registrar_pasta(chave, tamanho, modificado, situacao, msg, inv["id"], produto)
+        return res
+    if not nome.lower().endswith(".pdf"):
+        return falha("não é PDF")
+    try:
+        dados = qld.ler_rcq(conteudo)
+    except ValueError as e:
+        return falha(f"{e}")
+    cod_nome, cod_pdf = q_codigo_do_nome(nome), qld.norm_produto(dados["codigo"])
+    if cod_nome != cod_pdf:
+        return falha(f"o nome do arquivo indica o item {cod_nome}, mas o PDF é do item {dados['codigo']}")
+    if "r" not in g.setdefault("q_inv_cache", {}).get(inv["id"], {}):
+        g.q_inv_cache[inv["id"]] = {"r": carregar_invoice(inv["id"])}
+    r = g.q_inv_cache[inv["id"]]["r"]
+    if cod_pdf not in q_produtos(r):
+        return falha(f"o item {dados['codigo']} não está cadastrado nem inspecionado no invoice {inv['numero']}", produto=cod_pdf)
+    if not dados["cotas"]:
+        return falha("nenhuma medição encontrada no PDF", produto=cod_pdf)
+    reg = db.execute("SELECT * FROM qualidade_pasta WHERE caminho = ?", (chave,)).fetchone()
+    anterior = db.execute("SELECT * FROM qualidade_rcq WHERE id = ?", (reg["rcq_id"],)).fetchone() if reg and reg["rcq_id"] else None
+    if dados["sequencia"]:
+        outro = db.execute("SELECT nome FROM qualidade_rcq WHERE invoice_id = ? AND sequencia = ? AND id != ?",
+                           (inv["id"], dados["sequencia"], anterior["id"] if anterior else 0)).fetchone()
+        if outro:
+            return falha(f"a sequência {dados['sequencia']} já está no sistema ({outro['nome']}): o mesmo relatório não conta duas vezes",
+                         "DUPLICADO", cod_pdf)
+    os.makedirs(ARQUIVOS_DIR, exist_ok=True)
+    gravado = f"rcq-{inv['id']}-{secrets.token_hex(8)}.pdf"
+    with open(os.path.join(ARQUIVOS_DIR, gravado), "wb") as saida:
+        saida.write(conteudo)
+    if anterior:
+        db.execute("DELETE FROM qualidade_rcq WHERE id = ?", (anterior["id"],))
+        try:
+            os.remove(os.path.join(ARQUIVOS_DIR, anterior["arquivo"]))
+        except OSError:
+            pass
+    rid = db.execute("INSERT INTO qualidade_rcq (invoice_id, produto, sequencia, lote, qtd, data, nome, arquivo, tamanho, dados,"
+                     " enviado_por, enviado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (inv["id"], cod_pdf, dados["sequencia"] or None, dados["lote"], dados["qtd"], dados["data"], nome[:120], gravado,
+                      len(conteudo), json.dumps(dados), g.usuario["id"], agora())).lastrowid
+    qtd = fmt_qtd(dados["qtd"]) if dados["qtd"] is not None else "—"
+    msg = (("atualizado (o arquivo mudou): " if anterior else "") + f"{qtd} peça(s) medida(s)"
+           + (f", lote {dados['lote']}" if dados["lote"] else ""))
+    q_registrar_pasta(chave, tamanho, modificado, "IMPORTADO", msg, inv["id"], cod_pdf, rid)
+    res.update(situacao="IMPORTADO", mensagem=msg, produto=cod_pdf,
+               link=url_for("qualidade_item", iid=inv["id"], produto=cod_pdf))
+    return res
+
+
+def q_pasta_servidor():
+    """Caminho da pasta das medições no servidor, quando o servidor enxerga a rede (Sistema → mapeamento); senão None."""
+    cfg = (config("qualidade_pasta_medicoes") or "").strip()
+    if not cfg:
+        return None
+    local = cfg if os.path.isdir(cfg) else caminho_no_servidor(cfg)[0]
+    return local if local and os.path.isdir(local) else None
+
+
+@app.route("/qualidade/pasta/conferir", methods=["POST"])
+@login_obrigatorio
+def qualidade_pasta_conferir():
+    """Recebe a lista de arquivos da pasta escolhida no navegador e devolve quais precisam ser enviados."""
+    if not pode("cqr"):
+        abort(403)
+    try:
+        lista = json.loads(request.form.get("lista") or "[]")
+    except ValueError:
+        abort(400)
+    enviar, prontos, outros = [], [], 0
+    for a in lista:
+        caminho = str(a.get("caminho") or "")
+        if not caminho.lower().endswith(".pdf"):
+            outros += 1
+            continue
+        precisa, _chave, res = q_pasta_precisa(caminho, a.get("tamanho"), a.get("modificado"))
+        if precisa:
+            enviar.append(caminho)
+        else:
+            prontos.append(res)
+    return jsonify({"enviar": enviar, "resultados": prontos, "outros": outros})
+
+
+@app.route("/qualidade/pasta/enviar", methods=["POST"])
+@login_obrigatorio
+def qualidade_pasta_enviar():
+    """Recebe alguns PDFs da pasta (com o caminho relativo de cada um) e lê as medições."""
+    if not pode("cqr"):
+        abort(403)
+    caminhos = request.form.getlist("caminhos")
+    modificados = request.form.getlist("modificados")
+    resultados = []
+    for i, a in enumerate(request.files.getlist("arquivos")):
+        conteudo = a.read()
+        caminho = caminhos[i] if i < len(caminhos) else a.filename
+        mod = int(modificados[i]) if i < len(modificados) and modificados[i].isdigit() else None
+        resultados.append(q_importar_da_pasta(caminho, conteudo, len(conteudo), mod))
+    get_db().commit()
+    return jsonify({"resultados": resultados})
+
+
+@app.route("/qualidade/pasta/servidor", methods=["POST"])
+@login_obrigatorio
+def qualidade_pasta_servidor():
+    """Quando o servidor enxerga a pasta da rede: lê direto, sem escolher a pasta no navegador."""
+    if not pode("cqr"):
+        abort(403)
+    raiz = q_pasta_servidor()
+    if not raiz:
+        flash("O servidor não tem acesso à pasta das medições: escolha a pasta pelo navegador.", "erro")
+        return redirect(url_for("qualidade"))
+    cont = {}
+    erros = []
+    for base, _dirs, arquivos in os.walk(raiz):
+        for nome in sorted(arquivos):
+            if not nome.lower().endswith(".pdf"):
+                continue
+            completo = os.path.join(base, nome)
+            rel = os.path.relpath(completo, raiz)
+            st = os.stat(completo)
+            mod = int(st.st_mtime * 1000)
+            precisa, _chave, res = q_pasta_precisa(rel, st.st_size, mod)
+            if precisa:
+                with open(completo, "rb") as fh:
+                    res = q_importar_da_pasta(rel, fh.read(), st.st_size, mod)
+            cont[res["situacao"]] = cont.get(res["situacao"], 0) + 1
+            if res["situacao"] == "ERRO":
+                erros.append(f"{res['caminho']}: {res['mensagem']}")
+    get_db().commit()
+    flash(f"Pasta lida: {cont.get('IMPORTADO', 0)} PDF(s) novo(s) ou atualizado(s), {cont.get('JA_LIDO', 0)} já lido(s), "
+          f"{cont.get('DUPLICADO', 0)} repetido(s), {cont.get('ERRO', 0)} com problema.", "ok")
+    for e in erros[:15]:
+        flash(e, "erro")
+    return redirect(url_for("qualidade"))
+
+
 @app.route("/qualidade")
 @login_obrigatorio
 def qualidade():
@@ -9974,7 +10212,10 @@ def qualidade():
             if r["id"] in ativos:
                 lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
     return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
-                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"))
+                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"),
+                           pasta_cfg=config("qualidade_pasta_medicoes") or "", pasta_servidor=bool(q_pasta_servidor()),
+                           pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"
+                                                      " ORDER BY lido_em DESC LIMIT 50").fetchall())
 
 
 @app.route("/qualidade/<int:iid>")
@@ -10092,6 +10333,9 @@ def qualidade_item(iid, produto):
                 return volta
             if acao in ("foto_apagar", "rcq_apagar"):
                 db.execute(f"DELETE FROM {tabela} WHERE id = ?", (f["id"],))
+                if acao == "rcq_apagar":  # v5.38: o PDF que veio da pasta não volta na próxima leitura (só se o arquivo mudar)
+                    db.execute("UPDATE qualidade_pasta SET situacao = 'REMOVIDO', mensagem = 'apagado no sistema', rcq_id = NULL"
+                               " WHERE rcq_id = ?", (f["id"],))
                 db.commit()
                 try:
                     os.remove(os.path.join(ARQUIVOS_DIR, f["arquivo"]))

@@ -46,6 +46,14 @@
     <input type="hidden" name="ativo" value="{{ '0' if qualidade_ativa() else '1' }}">
     <button class="btn">{{ 'Desativar' if qualidade_ativa() else 'Ativar' }} relatórios de qualidade</button>
   </form>
+  <form method="post" action="{{ url_for('sistema_qualidade') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Pasta das medições na rede (Fornecedor › Invoice › PDFs)
+      <input name="pasta" value="{{ qualidade_pasta }}" placeholder="\\servidor\pasta\Medições" size="60"></label>
+    <button class="btn">Salvar</button>
+  </form>
+  <p class="sub"><small>Só é usada quando o servidor enxerga a rede (por exemplo, num servidor dentro da empresa).
+    No PythonAnywhere, escolha a pasta pelo navegador na aba Relatórios de qualidade.</small></p>
 </section>
 <section class="bloco" id="tratar-historico">
   <h2>Tratar invoices como histórico</h2>
