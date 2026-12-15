@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.39"
+VERSAO = "5.40"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1943,10 +1943,13 @@ def itens_fluxo(invoices):
             tipo += (f" · pagar entre {fmt_data(jan['ini'])} e {fmt_data(jan['fim'])} (ETA {jan['base']})" if jan
                      else " · aguardando o ETA planejado")
             itens.append(dict(base, categoria="CUSTO", tipo=tipo, data=jan["ini"] if jan else None, estimado=True,
+                              limite=jan["fim"] if jan else None,
                               valor=round(r["itens_total"] * CUSTO_IMPORTACAO_ESTIMADO, 2)))
     for it in itens:
         if it.get("bloqueado"):
             it["situacao"] = "Bloqueado (Engenharia)"
+        elif it["categoria"] == "CUSTO" and it.get("limite") and it["limite"] < hj:
+            it["situacao"] = "Vencido"  # v5.40: passou a última data da janela estimada
         elif it["data"] and it["data"] < hj and it["categoria"] != "CUSTO":
             it["situacao"] = "Vencido" if it["categoria"] == "PAGAMENTO" or not it["estimado"] else "Disponível"
         elif it["categoria"] == "LIBERACAO" and not it["data"]:
