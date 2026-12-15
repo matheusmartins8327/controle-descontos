@@ -55,6 +55,40 @@
   <p class="sub"><small>Só é usada quando o servidor enxerga a rede (por exemplo, num servidor dentro da empresa).
     No PythonAnywhere, escolha a pasta pelo navegador na aba Relatórios de qualidade.</small></p>
 </section>
+<section class="bloco" id="rede">
+  <h2>Pastas dos invoices na rede</h2>
+  <p>Quando a <strong>data real de chegada na fábrica</strong> de um invoice é preenchida, o sistema cria a pasta
+    <em>Fornecedor › Número do invoice</em> dentro da pasta abaixo. Se ainda não existir a pasta do fornecedor (com o nome
+    como cadastrado no sistema), ela também é criada. Caracteres que o Windows não aceita em nomes de pasta (\ / : * ? " &lt; &gt; |) viram "-".
+    Invoices da carga de histórico não geram pasta.</p>
+  <form method="post" action="{{ url_for('sistema_pasta_invoices') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="cresce">Pasta dos invoices na rede (vazio = não criar pastas)
+      <input name="pasta" value="{{ pasta_invoices }}" placeholder="\\servidor\Importação\Invoices" size="60"></label>
+    <button class="btn">Salvar</button>
+  </form>
+  {% if pasta_invoices %}
+  <p>Situação: {% if pasta_invoices_acesso %}<strong>o servidor enxerga a pasta</strong> e cria as pastas sozinho.
+    {% else %}<strong>o servidor não enxerga a rede</strong> (caso do PythonAnywhere): as pastas são criadas pelo navegador de
+    quem é da Importação ou da Engenharia, com um clique no aviso que aparece no topo das páginas (só no Chrome ou no Edge).
+    Na primeira vez, o navegador pede para escolher a pasta <strong>{{ pasta_invoices.split('\\')[-1] }}</strong> e permitir a gravação.{% endif %}</p>
+  <p>{{ pastas_pendentes|length }} pasta(s) a criar{% if pastas_pendentes %}: {% for p in pastas_pendentes %}{{ p.pasta_fornecedor }} › {{ p.pasta_invoice }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>
+  {% if pasta_invoices_acesso and pastas_pendentes %}
+  <form method="post" action="{{ url_for('sistema_pasta_invoices') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="acao" value="criar"><button class="btn">Criar as pastas pendentes agora</button></form>
+  {% endif %}
+  {% endif %}
+  <details>
+    <summary>Servidor dentro da empresa (Linux): mapeamento da pasta da rede</summary>
+    <form method="post" action="{{ url_for('sistema_rede') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Uma linha por pasta: caminho no Windows = caminho no servidor (ex.: <code>\\servidor\Importação = /mnt/importacao</code>)
+        <textarea name="mapeamentos" rows="3" cols="70">{{ rede_mapeamentos }}</textarea></label>
+      <button class="btn">Salvar mapeamento</button>
+    </form>
+    <p class="sub"><small>Num servidor Windows dentro da rede não é preciso mapear: o caminho é usado direto.</small></p>
+  </details>
+</section>
 <section class="bloco" id="tratar-historico">
   <h2>Tratar invoices como histórico</h2>
   <p class="sub">Os invoices informados passam a ser tratados como os da carga de histórico: <strong>não geram pendências</strong>, as etapas

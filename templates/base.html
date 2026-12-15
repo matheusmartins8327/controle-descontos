@@ -124,6 +124,17 @@
   {% with msgs = get_flashed_messages(with_categories=true) %}
     {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
   {% endwith %}
+  {% if g.usuario %}{% set apr = aviso_pastas_rede() %}{% if apr %}
+  <div class="flash aviso-box aviso-pastas" data-raiz="{{ apr.raiz_nome }}" data-url="{{ url_for('pastas_rede_criadas') }}"
+       data-csrf="{{ csrf_token() }}" data-pendentes='{{ apr.pendentes|tojson }}'>
+    <strong>{{ apr.pendentes|length }} pasta(s) de invoice a criar na rede</strong>
+    ({% for p in apr.pendentes[:5] %}{{ p.pasta_fornecedor }} › {{ p.pasta_invoice }}{{ ', ' if not loop.last }}{% endfor %}{{ '…' if apr.pendentes|length > 5 }})
+    em {{ apr.raiz }}.
+    <button type="button" class="btn pequeno primario" id="criar-pastas-rede">Criar agora</button>
+    <span class="resultado-pastas"></span>
+  </div>
+  <script src="{{ url_for('static', filename='pastas_rede.js') }}?v={{ VERSAO }}"></script>
+  {% endif %}{% endif %}
   {% block conteudo %}{% endblock %}
 </main>
 <footer class="rodape">Quinelato · Controle de Invoices e Descontos · versão {{ VERSAO }}</footer>

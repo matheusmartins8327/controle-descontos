@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.41)
+# Controle de Invoices e Descontos (v5.42)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -418,6 +418,8 @@ v5.39: **Filtros automáticos no Fluxo de pagamentos** — basta escolher uma op
 v5.40: **Custo estimado vencido no Fluxo de pagamentos** — os impostos de nacionalização estimados passam a aparecer como "Vencido" (linha em vermelho) quando a última data da janela de pagamento já passou e o desembaraço ainda não foi registrado.
 
 v5.41: **Memória de cálculo do fator de importação** — no invoice, o bloco "Fator de importação" ganhou o link "Ver tudo o que entra na fórmula", que abre o cálculo passo a passo com todos os componentes, mesmo os ainda sem dado (mostrados como "—"): valor dos itens, deduções e taxas extras (FOB), cada pagamento com a sua cotação e a taxa da DUIMP (câmbio), o FOB em R$, todas as categorias de custo não recuperável, os impostos recuperáveis (que não entram) e a conta final do fator.
+
+v5.42: **Pasta do invoice criada na rede na chegada** — quando a data real de chegada na fábrica é preenchida, o sistema cria a pasta *Fornecedor › Número do invoice* dentro da pasta configurada em **Sistema → Pastas dos invoices na rede** (a do fornecedor é reaproveitada se já existir, senão é criada; o nome do fornecedor é o cadastrado no sistema; caracteres que o Windows não aceita viram "-"). Se o servidor enxerga a rede, ele cria sozinho. No PythonAnywhere (que não enxerga a rede), aparece no topo das páginas, para a Importação e a Engenharia, o aviso "pasta(s) de invoice a criar na rede" com o botão **Criar agora**: no Chrome ou no Edge, na primeira vez escolha a pasta configurada e permita a gravação; depois basta clicar. Cada pasta criada fica registrada no histórico do invoice. Invoices da carga de histórico e os que já tinham chegado antes desta versão não geram pasta.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.41"
+VERSAO = "5.42"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -768,7 +768,8 @@ def init_db():
                           ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"), ("exigencia", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
-                          ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER")):
+                          ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
+                          ("pasta_rede_pendente", "INTEGER"), ("pasta_rede_criada_em", "TEXT"), ("pasta_rede_caminho", "TEXT")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
         # versão 4.71: invoices com relatório de inspeção já enviado/registrado: fim da inspeção = última REPORT DATE
@@ -2704,11 +2705,16 @@ def aplicar_etapa(r, etapa, form):
         db.execute(f"UPDATE invoices SET {', '.join(c + ' = ?' for c in novos)} WHERE id = ?", (*novos.values(), id))
         registrar_evento(id, f"Etapa {TITULO_ETAPA[etapa]} atualizada", "; ".join(mudancas))
         if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
+            # v5.42: pasta do invoice na rede (Fornecedor › Invoice), criada pelo servidor ou pelo navegador
+            if not r["historico"] and not r["pasta_rede_criada_em"]:
+                db.execute("UPDATE invoices SET pasta_rede_pendente = 1 WHERE id = ?", (id,))
             # chegada de um invoice com deduções libera o valor segurado dos invoices de origem
             for x in r["deducoes_recebidas"]:
                 registrar_evento(x["origem_id"], f"Invoice {r['numero']} (com dedução de "
                                  f"{fmt_moeda(x['valor'], r['moeda'])}) chegou: valor segurado pode ser liberado")
         db.commit()
+        if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
+            criar_pastas_no_servidor([id])
     return None, novos
 
 
@@ -7118,6 +7124,8 @@ def sistema():
                            anexos_qtd=uso[0], anexos_bytes=uso[1], contagem_invoices=contagem_invoices,
                            rede_mapeamentos=config("rede_mapeamentos", ""),
                            qualidade_pasta=config("qualidade_pasta_medicoes") or "",
+                           pasta_invoices=pasta_invoices_rede(), pasta_invoices_acesso=bool(pasta_invoices_servidor()),
+                           pastas_pendentes=pastas_rede_pendentes(),
                            rede_ultima=json.loads(config("rede_ultima_verificacao") or "null"),
                            pastas_padrao={o: pasta_padrao(o) for o in SETOR_DOCUMENTO}, NOME_DOCUMENTO=NOME_DOCUMENTO,
                            docs_contagem={k: n for k, n in get_db().execute(
@@ -9623,6 +9631,136 @@ def sistema_rede():
         salvar_config("rede_mapeamentos", request.form.get("mapeamentos", "").strip() or None)
         get_db().commit()
         flash("Mapeamento da pasta da rede salvo.", "ok")
+    return redirect(url_for("sistema") + "#rede")
+
+
+# ---------- v5.42: pasta do invoice na rede, criada quando a data real de chegada é preenchida ----------
+# Estrutura: <pasta configurada em Sistema> \\ <fornecedor como cadastrado> \\ <número do invoice>.
+# A pasta do fornecedor é reaproveitada se já existir (sem diferenciar maiúsculas), senão é criada.
+# Quem cria: o próprio servidor, quando enxerga a rede (Sistema → mapeamento); senão o navegador de um usuário da
+# Importação/Engenharia, com um clique no aviso do topo da página (Chrome ou Edge, com permissão para a pasta).
+def nome_pasta_seguro(txt):
+    """Nome válido de pasta no Windows: troca \\ / : * ? " < > | por "-" e tira pontos e espaços do fim."""
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", (txt or "").strip())
+    n = re.sub(r"\s+", " ", n).rstrip(" .")
+    return n or "-"
+
+
+def pasta_invoices_rede():
+    return (config("pasta_invoices_rede") or "").strip().rstrip("\\")
+
+
+def pasta_invoices_servidor():
+    """Caminho da pasta dos invoices no servidor, quando o servidor enxerga a rede; senão None."""
+    cfg = pasta_invoices_rede()
+    if not cfg:
+        return None
+    local = cfg if os.path.isdir(cfg) else caminho_no_servidor(cfg)[0]
+    return local if local and os.path.isdir(local) else None
+
+
+def pastas_rede_pendentes():
+    """Invoices cuja chegada foi preenchida e a pasta na rede ainda não foi criada."""
+    return [{"id": x["id"], "numero": x["numero"], "fornecedor": x["fornecedor"],
+             "pasta_fornecedor": nome_pasta_seguro(x["fornecedor"]), "pasta_invoice": nome_pasta_seguro(x["numero"])}
+            for x in get_db().execute(
+                "SELECT i.id, i.numero, f.nome AS fornecedor FROM invoices i JOIN fornecedores f ON f.id = i.fornecedor_id"
+                " WHERE i.pasta_rede_pendente = 1 AND i.pasta_rede_criada_em IS NULL AND i.cancelado_em IS NULL"
+                " ORDER BY f.nome, i.numero")]
+
+
+def marcar_pasta_criada(iid, fornecedor, numero, quem):
+    caminho = f"{pasta_invoices_rede()}\\{fornecedor}\\{numero}"
+    get_db().execute("UPDATE invoices SET pasta_rede_pendente = 0, pasta_rede_criada_em = ?, pasta_rede_caminho = ?"
+                     " WHERE id = ?", (agora(), caminho, iid))
+    registrar_evento(iid, "Pasta do invoice criada na rede", f"{caminho} ({quem})")
+
+
+def _subpasta(base, nome):
+    """Pasta 'nome' dentro de 'base': reaproveita a existente (sem diferenciar maiúsculas) ou cria."""
+    for x in os.listdir(base):
+        if x.lower() == nome.lower() and os.path.isdir(os.path.join(base, x)):
+            return os.path.join(base, x), x
+    os.makedirs(os.path.join(base, nome), exist_ok=True)
+    return os.path.join(base, nome), nome
+
+
+def criar_pastas_no_servidor(ids=None):
+    """Cria as pastas pendentes quando o servidor enxerga a rede. Devolve quantas criou (None = sem acesso)."""
+    raiz = pasta_invoices_servidor()
+    if not raiz:
+        return None
+    feitas = 0
+    for p in pastas_rede_pendentes():
+        if ids is not None and p["id"] not in ids:
+            continue
+        try:
+            dir_forn, nome_forn = _subpasta(raiz, p["pasta_fornecedor"])
+            _dir_inv, nome_inv = _subpasta(dir_forn, p["pasta_invoice"])
+        except OSError:
+            app.logger.exception("Não foi possível criar a pasta do invoice %s", p["numero"])
+            continue
+        marcar_pasta_criada(p["id"], nome_forn, nome_inv, "criada pelo servidor")
+        feitas += 1
+    get_db().commit()
+    return feitas
+
+
+def aviso_pastas_rede():
+    """Aviso do topo da página (Importação e Engenharia): pastas de invoice que o navegador precisa criar."""
+    if not g.usuario or g.usuario["perfil"] not in ("importacao", "admin") or not pasta_invoices_rede():
+        return None
+    if pasta_invoices_servidor():
+        return None  # o servidor cria sozinho
+    pend = pastas_rede_pendentes()
+    return {"pendentes": pend, "raiz": pasta_invoices_rede(),
+            "raiz_nome": pasta_invoices_rede().split("\\")[-1]} if pend else None
+
+
+app.jinja_env.globals["aviso_pastas_rede"] = aviso_pastas_rede
+
+
+@app.route("/pastas-rede/criadas", methods=["POST"])
+@login_obrigatorio
+def pastas_rede_criadas():
+    """O navegador avisa quais pastas criou: {id: [nome da pasta do fornecedor, nome da pasta do invoice]}."""
+    if not pode("importacao"):
+        abort(403)
+    try:
+        feitas = json.loads(request.form.get("feitas") or "{}")
+    except ValueError:
+        abort(400)
+    pend = {p["id"]: p for p in pastas_rede_pendentes()}
+    n = 0
+    for iid, nomes in feitas.items():
+        p = pend.get(int(iid)) if str(iid).isdigit() else None
+        if not p or not isinstance(nomes, list) or len(nomes) != 2:
+            continue
+        marcar_pasta_criada(p["id"], nome_pasta_seguro(nomes[0]), nome_pasta_seguro(nomes[1]),
+                            f"criada pelo navegador de {g.usuario['nome']}")
+        n += 1
+    get_db().commit()
+    return jsonify({"marcadas": n})
+
+
+@app.route("/sistema/pasta-invoices", methods=["POST"])
+@somente_admin
+def sistema_pasta_invoices():
+    if request.form.get("acao") == "criar":
+        n = criar_pastas_no_servidor()
+        flash("O servidor não tem acesso à pasta dos invoices: as pastas são criadas pelo navegador (aviso no topo da "
+              "página)." if n is None else f"{n} pasta(s) de invoice criada(s) na rede.", "ok" if n is not None else "erro")
+        return redirect(url_for("sistema") + "#rede")
+    v = normalizar_caminho(request.form.get("pasta", ""))
+    if v and not RE_CAMINHO_REDE.match(v.rstrip("\\") + "\\x"):
+        flash(f"Caminho inválido: {v}. Use, por exemplo, \\\\servidor\\Importação\\Invoices ou Z:\\Importação\\Invoices.",
+              "erro")
+    else:
+        salvar_config("pasta_invoices_rede", v.rstrip("\\") or None)
+        get_db().commit()
+        flash("Pasta dos invoices salva." if v else "Criação automática das pastas de invoice desligada.", "ok")
+        if v:
+            criar_pastas_no_servidor()
     return redirect(url_for("sistema") + "#rede")
 
 

@@ -28,6 +28,9 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
   dela e não históricos). v5.17: consumo ativado por fornecedor (`fornecedores_pedidos`, `consumo_ativos`); extrato do MEGA
   (`ler_extrato_mega`, tabelas `mega_*`, só o último extrato fica) e matriz pedido × item (`montar_matriz`, rota
   `pedidos_matriz`; fonte MEGA ou, com o fornecedor ativado, o sistema); data inicial digitada em `pedido_prazo_inicial`.
+- Pasta do invoice na rede (v5.42): ao preencher `data_chegada` (`aplicar_etapa`) marca `invoices.pasta_rede_pendente`;
+  `criar_pastas_no_servidor` cria Fornecedor/Invoice em `configuracoes.pasta_invoices_rede` quando o servidor enxerga a rede,
+  senão o aviso do topo (`aviso_pastas_rede`, `static/pastas_rede.js`, File System Access API) cria pelo navegador.
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 
