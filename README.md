@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.36)
+# Controle de Invoices e Descontos (v5.37)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -408,6 +408,8 @@ e D. Filtros: período (padrão: últimos 365 dias), família, item, fornecedore
 apenas os itens que 2 ou mais fornecedores tiveram, para uma comparação justa). Baixar PDF e Excel com os mesmos filtros.
 
 v5.36: **Bloco de notas na aba Importação** — no topo da aba Processos de importação há um "Bloco de notas" livre, sem ligação com nenhum invoice, para lembretes e anotações. Cada usuário tem o seu (só quem escreveu vê). As notas são salvas sozinhas enquanto você escreve, e também pelo botão "Salvar notas".
+
+v5.37: **Pendências do Financeiro só com pagamentos próximos** — na aba Pendências, o pagamento de um invoice só aparece quando já está vencido (em vermelho) ou vence em até 7 dias (em amarelo). Pagamentos com vencimento mais distante, ou que ainda dependem da data da HAWB, aparecem apenas no Fluxo de pagamentos. O resumo semanal do Financeiro por e-mail continua listando também os próximos vencimentos.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

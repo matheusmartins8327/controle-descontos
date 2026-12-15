@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.36"
+VERSAO = "5.37"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1666,9 +1666,11 @@ def tipo_pendencia(acao):
     return t
 
 
-def listar_pendencias(invoices, perfil=None):
+def listar_pendencias(invoices, perfil=None, pagamentos_futuros=False):
     """Pendências de todos os setores (todos veem tudo); as do setor do usuário vêm primeiro.
-    Ver não dá permissão de preencher: cada tela continua restrita ao seu setor."""
+    Ver não dá permissão de preencher: cada tela continua restrita ao seu setor.
+    v5.37: pagamentos só entram quando vencidos ou a até 7 dias do vencimento (os demais ficam no Fluxo de pagamentos);
+    pagamentos_futuros=True mantém todos (resumo semanal do Financeiro por e-mail)."""
     perfil = perfil or g.usuario["perfil"]
     adm = imp = fin = True
     ver_envio = perfil in ("importacao", "admin")  # v5.18: pendências de envio ao agente/despachante
@@ -1750,6 +1752,8 @@ def listar_pendencias(invoices, perfil=None):
                 if p["pendente"] <= TOLERANCIA:
                     continue
                 rotulo = f" · parcela {p['texto']}" if multiplas else ""
+                if not pagamentos_futuros and not p["bloqueado"] and (not p["vencimento"] or p["vencimento"] > lim_7):
+                    continue  # v5.37: ainda longe do vencimento (ou sem vencimento): só no Fluxo de pagamentos
                 if not p["vencimento"]:
                     add(r, "Pagar invoice" + rotulo + " (vencimento depende da data da HAWB)", "financeiro",
                         None, p["pendente"])
@@ -8486,7 +8490,8 @@ def gerar_resumo(tipo):
     """tipo 'diario': só o que vence hoje ou já venceu; 'semanal': todas as pendências do Financeiro."""
     br = agora_brasil()
     dia = br.date().isoformat()
-    pend = [p for p in listar_pendencias(todos_invoices(), perfil="financeiro") if p["quem"] == "financeiro"]
+    pend = [p for p in listar_pendencias(todos_invoices(), perfil="financeiro", pagamentos_futuros=True)
+            if p["quem"] == "financeiro"]
     vencidos = [p for p in pend if p["data"] and p["data"] < dia]
     hoje_ = [p for p in pend if p["data"] == dia]
     if tipo == "diario":
