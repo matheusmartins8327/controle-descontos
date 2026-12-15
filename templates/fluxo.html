@@ -9,7 +9,7 @@
   </div>
   <a class="btn" href="{{ url_for('fluxo_pagamentos_csv', **args) }}">Exportar para Excel (CSV)</a>
 </div>
-<form class="filtros" method="get">
+<form class="filtros" method="get" onchange="this.submit()">
   <select name="periodo">
     {% for k, v in [('30', 'Próximos 30 dias'), ('60', 'Próximos 60 dias'), ('90', 'Próximos 90 dias'), ('180', 'Próximos 180 dias'), ('todos', 'Todo o período')] %}
     <option value="{{ k }}" {{ 'selected' if args.get('periodo', '90') == k }}>{{ v }}</option>{% endfor %}
@@ -18,7 +18,7 @@
   <select name="fornecedor"><option value="">Todos os fornecedores</option>{% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if args.get('fornecedor') == f.id|string }}>{{ f.nome }}</option>{% endfor %}</select>
   <select name="custos"><option value="1">Com custo estimado de importação</option><option value="0" {{ 'selected' if args.get('custos') == '0' }}>Sem custo estimado de importação</option></select>
   <select name="estimados"><option value="1">Com valores estimados</option><option value="0" {{ 'selected' if args.get('estimados') == '0' }}>Somente datas confirmadas</option></select>
-  <button class="btn">Filtrar</button>
+  <noscript><button class="btn">Filtrar</button></noscript>
 </form>
 
 {% if totais %}
