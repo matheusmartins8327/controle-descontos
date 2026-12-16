@@ -5,9 +5,32 @@
   <img class="logo-entrada" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
   <h1>Controle de Invoices</h1>
   <p class="sub">Importação · Descontos · Pagamentos</p>
+  {% set salvas = contas_salvas() %}
+  {% if salvas %}
+  <div class="contas-login">
+    <span class="conta-grupo">Contas salvas neste navegador</span>
+    {% for c in salvas %}
+    {% set pc = c.nome.split() %}
+    <div class="conta-salva">
+      <form method="post" action="{{ url_for('trocar_conta', uid=c.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" title="Entrar como {{ c.nome }}">
+          <span class="avatar mini">{{ (pc[0][0] ~ (pc[-1][0] if pc|length > 1 else ''))|upper }}</span>
+          <span class="conta-salva-txt"><strong>{{ c.nome }}</strong><small>{{ PERFIS[c.perfil] }} · {{ c.email }}</small></span>
+        </button>
+      </form>
+      <form method="post" action="{{ url_for('remover_conta_salva', uid=c.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="conta-salva-remover" title="Esquecer esta conta neste navegador" aria-label="Esquecer a conta {{ c.nome }} neste navegador">×</button>
+      </form>
+    </div>
+    {% endfor %}
+    <p class="contas-login-ou">ou entre com outra conta</p>
+  </div>
+  {% endif %}
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>E-mail<input name="email" type="email" required autofocus></label>
+    <label>E-mail<input name="email" type="email" required {{ '' if salvas else 'autofocus' }}></label>
     <label>Senha<input name="senha" type="password" required></label>
     <button class="btn primario">Entrar</button>
   </form>

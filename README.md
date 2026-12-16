@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.56)
+# Controle de Invoices e Descontos (v5.57)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -448,6 +448,8 @@ v5.54: **Novo fluxo dos relatórios de qualidade** — 1) **Envio para aprovaç�
 v5.55: **Pastas da rede criadas automaticamente** — ao registrar a data real de chegada, as pastas Fornecedor › Invoice (medições) e Fornecedor › Invoice › Códigos (fotos) são criadas sozinhas: pelo servidor, quando ele enxerga a rede, ou pelo navegador de quem estiver usando o sistema (Chrome/Edge), sem aviso, quando a pasta da rede já foi autorizada nele. O aviso com o botão só aparece quando falta autorizar; basta autorizar uma vez escolhendo "Permitir em todas as visitas". Pastas que já existem (mesmo com maiúsculas/minúsculas ou espaços diferentes) são reaproveitadas, nunca duplicadas.
 
 v5.56: **Um único responsável pela criação das pastas** — em Sistema › Pastas dos invoices na rede, escolha o usuário cujo navegador cria as pastas (nem todos têm acesso à pasta da rede). Só ele vê o aviso e só o navegador dele cria as pastas, automaticamente, assim que abre o sistema. Sem escolha, vale qualquer usuário da Engenharia de Processos; a Importação deixa de ver o aviso.
+
+v5.57: **Trocar de conta** — no menu da conta (canto superior direito) aparece a lista das contas que já entraram neste navegador: um clique entra na outra conta sem digitar a senha de novo. **+ Adicionar outra conta** abre a tela de entrada mantendo as contas já salvas; o **×** ao lado de uma conta a esquece neste navegador. A tela de entrada também mostra as contas salvas. Por segurança: **Sair** tira a conta atual da lista (para entrar nela de novo, só com a senha); **Sair de todas as contas** esquece todas; a conta salva deixa de valer quando a senha é trocada (inclusive quando o administrador a redefine), quando o usuário é desativado ou depois de 30 dias sem entrar nela pela senha. Ficam salvas até 5 contas por navegador. Use só em computador de uso pessoal.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

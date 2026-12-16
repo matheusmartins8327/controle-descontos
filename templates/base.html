@@ -112,9 +112,30 @@
       </summary>
       <div class="conta-menu">
         <div class="conta-cab"><strong>{{ g.usuario.nome }}</strong><small>{{ g.usuario.email }}</small></div>
+        {# v5.57: trocar de conta — contas que já entraram neste navegador #}
+        {% set outras = outras_contas_salvas() %}
+        <span class="conta-grupo">Trocar de conta</span>
+        {% for c in outras %}
+        {% set pc = c.nome.split() %}
+        <div class="conta-salva">
+          <form method="post" action="{{ url_for('trocar_conta', uid=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" title="Entrar como {{ c.nome }}">
+              <span class="avatar mini">{{ (pc[0][0] ~ (pc[-1][0] if pc|length > 1 else ''))|upper }}</span>
+              <span class="conta-salva-txt"><strong>{{ c.nome }}</strong><small>{{ PERFIS[c.perfil] }} · {{ c.email }}</small></span>
+            </button>
+          </form>
+          <form method="post" action="{{ url_for('remover_conta_salva', uid=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="conta-salva-remover" title="Esquecer esta conta neste navegador" aria-label="Esquecer a conta {{ c.nome }} neste navegador">×</button>
+          </form>
+        </div>
+        {% endfor %}
+        <a href="{{ url_for('adicionar_conta') }}" class="conta-adicionar">+ Adicionar outra conta</a>
         <span class="conta-grupo">Conta</span>
         <a href="{{ url_for('minha_senha') }}" class="{{ 'ativo' if ep == 'minha_senha' }}">Alterar senha</a>
         <a href="{{ url_for('logout') }}" class="sair">Sair</a>
+        {% if outras %}<a href="{{ url_for('logout', todas=1) }}" class="sair-todas">Sair de todas as contas</a>{% endif %}
       </div>
     </details>
   </div>

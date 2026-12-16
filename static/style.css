@@ -1135,3 +1135,28 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .q-medidas input { width: 5.5rem; text-align: right; }
 .q-ajustado { background: #fff4d6; border-color: #e0a800 !important; font-weight: 600; }
 .aviso-pastas[hidden] { display: none; }
+
+/* v5.57: trocar de conta (contas salvas neste navegador) */
+.conta-menu { max-height: calc(100vh - 80px); overflow-y: auto; }
+.conta-salva { display: flex; align-items: center; gap: .15rem; border-radius: 8px; }
+.conta-salva:hover { background: #eef3fd; }
+.conta-salva form { margin: 0; }
+.conta-salva form:first-child { flex: 1; min-width: 0; }
+.conta-salva button { border: 0; background: transparent; font: inherit; color: var(--txt); cursor: pointer; }
+.conta-salva form:first-child button { width: 100%; display: flex; align-items: center; gap: .55rem; padding: .4rem .5rem .4rem .6rem; text-align: left; border-radius: 8px; }
+.conta-salva form:first-child button:hover strong { color: var(--pri-escuro); }
+.conta-salva-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.conta-salva-txt strong { font-size: .86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conta-salva-txt small { font-size: .74rem; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar.mini { width: 28px; height: 28px; font-size: .72rem; }
+.conta-salva-remover { width: 26px; height: 26px; border-radius: 50%; color: var(--suave) !important; font-size: 1.05rem !important; line-height: 1; flex-shrink: 0; margin-right: .3rem; }
+.conta-salva-remover:hover { background: #fdecec !important; color: #b42318 !important; }
+.conta-salva button:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+.conta-menu a.conta-adicionar { color: var(--pri-escuro); font-weight: 600; }
+.conta-menu a.sair-todas { color: var(--suave); font-size: .8rem; }
+.conta-menu a.sair-todas:hover { background: #fdecec; color: #b42318; }
+.conta-menu a.sair + a.sair-todas { margin-top: 0; }
+.contas-login { margin: .4rem 0 1rem; display: flex; flex-direction: column; gap: 2px; }
+.contas-login .conta-grupo { padding-left: .1rem; }
+.contas-login .conta-salva { border: 1px solid var(--borda); }
+.contas-login-ou { text-align: center; color: var(--suave); font-size: .82rem; margin: .7rem 0 0; }

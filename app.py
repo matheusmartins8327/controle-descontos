@@ -13,6 +13,8 @@ Arquivos (Swifts e documentos dos lançamentos financeiros) são enviados pelo n
 """
 import csv
 import hashlib
+import hmac
+from urllib.parse import urlparse
 import glob
 import io
 import unicodedata
@@ -56,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.56"
+VERSAO = "5.57"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1075,7 +1077,7 @@ def pode(perfil_necessario):
     return g.usuario is not None and g.usuario["perfil"] in ("admin", perfil_necessario)
 
 
-ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login"}
+ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
 
 
 def qualidade_ativa():
@@ -1636,7 +1638,7 @@ def login():
             destino = request.args.get("next", "")
             if not destino.startswith("/") or destino.startswith("//"):
                 destino = url_for("painel")
-            return redirect(destino)
+            return gravar_contas(redirect(destino), [u["id"]] + [c for c in ids_contas_salvas() if c != u["id"]])
         db.execute("INSERT INTO tentativas_login (email, criado_em) VALUES (?, ?)", (email, agora()))
         db.execute("DELETE FROM tentativas_login WHERE criado_em < ?", (limite,))
         db.commit()
@@ -1646,8 +1648,119 @@ def login():
 
 @app.route("/sair")
 def logout():
+    """v5.57: "Sair" tira a conta atual da lista de contas salvas (entrar nela de novo pede a senha);
+    "Sair de todas as contas" (?todas=1) esquece todas as contas deste navegador."""
+    atual = g.usuario["id"] if g.usuario else None
+    session.clear()
+    if request.args.get("todas") == "1":
+        return gravar_contas(redirect(url_for("login")), [])
+    return gravar_contas(redirect(url_for("login")), [c for c in ids_contas_salvas() if c != atual])
+
+
+# ---------- v5.57: trocar de conta (contas salvas neste navegador) ----------
+COOKIE_CONTAS = "contas_salvas"
+MAX_CONTAS_SALVAS = 5
+DIAS_CONTAS_SALVAS = 30
+
+
+def _serial_contas():
+    from itsdangerous import URLSafeTimedSerializer
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="contas-salvas")
+
+
+def _chave_conta(u):
+    """Liga a conta salva à senha atual: trocar a senha (ou o administrador redefini-la) invalida a conta salva."""
+    return hmac.new(str(app.config["SECRET_KEY"]).encode(), f'{u["id"]}:{u["senha_hash"]}'.encode(),
+                    hashlib.sha256).hexdigest()[:32]
+
+
+def _ler_cookie_contas():
+    try:
+        dados = _serial_contas().loads(request.cookies.get(COOKIE_CONTAS, ""), max_age=DIAS_CONTAS_SALVAS * 86400)
+        return [(int(i), str(c)) for i, c in dados][:MAX_CONTAS_SALVAS]
+    except Exception:
+        return []
+
+
+def contas_salvas():
+    """Contas salvas neste navegador que ainda valem (usuário ativo e senha não trocada), da mais recente para a mais antiga."""
+    if "contas_salvas" in g:
+        return g.contas_salvas
+    salvas = _ler_cookie_contas()
+    lista = []
+    if salvas:
+        ids = [i for i, _ in salvas]
+        linhas = {u["id"]: u for u in get_db().execute(
+            f"SELECT * FROM usuarios WHERE ativo = 1 AND id IN ({','.join('?' * len(ids))})", ids)}
+        for i, chave in salvas:
+            u = linhas.get(i)
+            if u is not None and hmac.compare_digest(chave, _chave_conta(u)):
+                lista.append(u)
+    g.contas_salvas = lista
+    return lista
+
+
+def ids_contas_salvas():
+    return [u["id"] for u in contas_salvas()]
+
+
+def gravar_contas(resp, ids):
+    """Grava a lista de contas salvas (ids em ordem) no cookie assinado do navegador."""
+    db = get_db()
+    itens = []
+    for i in ids[:MAX_CONTAS_SALVAS]:
+        u = db.execute("SELECT * FROM usuarios WHERE id = ?", (i,)).fetchone()
+        if u is not None:
+            itens.append([u["id"], _chave_conta(u)])
+    if itens:
+        resp.set_cookie(COOKIE_CONTAS, _serial_contas().dumps(itens), max_age=DIAS_CONTAS_SALVAS * 86400,
+                        httponly=True, samesite="Lax", secure=app.config["SESSION_COOKIE_SECURE"])
+    else:
+        resp.delete_cookie(COOKIE_CONTAS)
+    g.pop("contas_salvas", None)
+    return resp
+
+
+def outras_contas_salvas():
+    atual = g.usuario["id"] if g.usuario else None
+    return [u for u in contas_salvas() if u["id"] != atual]
+
+
+app.jinja_env.globals["outras_contas_salvas"] = outras_contas_salvas
+app.jinja_env.globals["contas_salvas"] = contas_salvas
+
+
+@app.route("/trocar-conta/<int:uid>", methods=["POST"])
+def trocar_conta(uid):
+    """Entra em outra conta salva neste navegador sem digitar a senha de novo."""
+    u = next((c for c in contas_salvas() if c["id"] == uid), None)
+    if u is None:
+        session.clear()
+        flash("Essa conta não está mais salva neste navegador (senha trocada, usuário desativado ou mais de "
+              f"{DIAS_CONTAS_SALVAS} dias sem entrar). Entre com a senha.", "erro")
+        return redirect(url_for("login"))
+    session.clear()
+    session["usuario_id"] = u["id"]
+    flash(f"Você entrou como {u['nome']}.", "ok")
+    destino = url_for("qualidade") if u["perfil"] == "cqr" else url_for("painel")
+    return gravar_contas(redirect(destino), [u["id"]] + [c for c in ids_contas_salvas() if c != u["id"]])
+
+
+@app.route("/adicionar-conta")
+def adicionar_conta():
+    """Vai para a tela de entrada para acrescentar outra conta, mantendo as contas já salvas."""
     session.clear()
     return redirect(url_for("login"))
+
+
+@app.route("/contas-salvas/<int:uid>/remover", methods=["POST"])
+def remover_conta_salva(uid):
+    if g.usuario and g.usuario["id"] == uid:
+        return redirect(url_for("logout"))
+    volta = urlparse(request.referrer or "")
+    destino = volta.path if volta.netloc == request.host and volta.path.startswith("/") else url_for("painel")
+    resp = redirect(url_for("login") if g.usuario is None else destino)
+    return gravar_contas(resp, [c for c in ids_contas_salvas() if c != uid])
 
 
 @app.route("/minha-senha", methods=["GET", "POST"])
@@ -1668,7 +1781,8 @@ def minha_senha():
                        (generate_password_hash(nova), g.usuario["id"]))
             db.commit()
             flash("Senha alterada com sucesso.", "ok")
-            return redirect(url_for("painel"))
+            ids = ids_contas_salvas()  # v5.57: mantém esta conta salva com a senha nova
+            return gravar_contas(redirect(url_for("painel")), [g.usuario["id"]] + [c for c in ids if c != g.usuario["id"]])
     return render_template("minha_senha.html")
 
 
