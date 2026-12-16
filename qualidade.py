@@ -341,10 +341,86 @@ def _med(v):
     return "—" if v is None else f"{v:g}"
 
 
+HISTORICO_LOTES = 6  # lote atual + os 5 anteriores (o resto não entra no relatório)
+AZUL_TENDENCIA = "#1F5FD6"
+
+
+def tendencia(valores):
+    """Reta dos mínimos quadrados (a, b) de y = a + b·i (i = 0, 1, …) e o desvio padrão dos valores."""
+    n = len(valores)
+    mx = (n - 1) / 2
+    my = sum(valores) / n
+    sxx = sum((i - mx) ** 2 for i in range(n))
+    b = sum((i - mx) * (v - my) for i, v in enumerate(valores)) / sxx if sxx else 0.0
+    dp = (sum((v - my) ** 2 for v in valores) / (n - 1)) ** 0.5 if n > 1 else 0.0
+    return my - b * mx, b, dp
+
+
+def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, colors, Drawing, Rect, String, Line, PolyLine, Circle):
+    """v5.47: colunas verticais empilhadas (% A/B/C/D por lote) com a linha de tendência de A em azul."""
+    azul = colors.HexColor(AZUL_TENDENCIA)
+    h_area, base, esq = 52 * mm, 11 * mm, 10 * mm
+    H = h_area + base + 9 * mm
+    dr = Drawing(W, H)
+    dr.hAlign = "CENTER"
+    larg = W - esq
+    for p in (0, 25, 50, 75, 100):  # grade e eixo em %
+        y = base + h_area * p / 100
+        dr.add(Line(esq, y, W, y, strokeColor=grid if p else muted, strokeWidth=0.4 if p else 0.7))
+        dr.add(String(esq - 1.5 * mm, y - 1 * mm, f"{p}%", fontName="Helvetica", fontSize=6.5, fillColor=muted, textAnchor="end"))
+    passo = larg / len(hist)
+    cw = min(passo * 0.55, 22 * mm)
+    pct_a, centros = [], []
+    for i, (nome, qq, atual) in enumerate(hist):
+        tot = sum(qq.values()) or 1
+        cx = esq + passo * (i + 0.5)
+        centros.append(cx)
+        y = base
+        for c in CATEGORIAS:
+            hh = h_area * qq[c] / tot
+            if hh > 0:
+                dr.add(Rect(cx - cw / 2, y, cw, hh, fillColor=cor[c], strokeColor=colors.white, strokeWidth=0.5))
+                if hh > 4 * mm:
+                    dr.add(String(cx, y + hh / 2 - 1 * mm, _en(100 * qq[c] / tot), fontName="Helvetica", fontSize=6.5,
+                                  fillColor=colors.white, textAnchor="middle"))
+            y += hh
+        pct_a.append(100 * qq["A"] / tot)
+        inv, _, mes = nome.partition(" · ")
+        fonte = "Helvetica-Bold" if atual else "Helvetica"
+        dr.add(String(cx, base - 4 * mm, inv, fontName=fonte, fontSize=6.5, fillColor=colors.black if atual else muted, textAnchor="middle"))
+        if mes:
+            dr.add(String(cx, base - 7.5 * mm, mes, fontName=fonte, fontSize=6.5, fillColor=colors.black if atual else muted, textAnchor="middle"))
+    a, b, dp = tendencia(pct_a)
+    y0, y1 = a, a + b * (len(hist) - 1)
+    ya = lambda v: base + h_area * max(0, min(100, v)) / 100
+    dr.add(Line(centros[0], ya(y0), centros[-1], ya(y1), strokeColor=azul, strokeWidth=1.6, strokeDashArray=[4, 2]))
+    dr.add(PolyLine([v for cx, pa in zip(centros, pct_a) for v in (cx, ya(pa))], strokeColor=azul, strokeWidth=0.8))
+    for cx, pa in zip(centros, pct_a):
+        dr.add(Circle(cx, ya(pa), 1.1 * mm, fillColor=azul, strokeColor=colors.white, strokeWidth=0.5))
+    # legenda
+    x = esq
+    yl = H - 4 * mm
+    for c, txt in zip(CATEGORIAS, ("A", "B", "C", "D")):
+        dr.add(Rect(x, yl, 3 * mm, 3 * mm, fillColor=cor[c], strokeColor=None))
+        dr.add(String(x + 4 * mm, yl + 0.6 * mm, txt, fontName="Helvetica", fontSize=7, fillColor=muted))
+        x += 10 * mm
+    dr.add(Line(x, yl + 1.5 * mm, x + 8 * mm, yl + 1.5 * mm, strokeColor=azul, strokeWidth=1.6, strokeDashArray=[4, 2]))
+    dr.add(String(x + 10 * mm, yl + 0.6 * mm, "Trend of A", fontName="Helvetica", fontSize=7, fillColor=muted))
+    x += 32 * mm
+    dr.add(Line(x, yl + 1.5 * mm, x + 8 * mm, yl + 1.5 * mm, strokeColor=azul, strokeWidth=0.8))
+    dr.add(Circle(x + 4 * mm, yl + 1.5 * mm, 1.1 * mm, fillColor=azul, strokeColor=colors.white, strokeWidth=0.5))
+    dr.add(String(x + 10 * mm, yl + 0.6 * mm, "% A per lot", fontName="Helvetica", fontSize=7, fillColor=muted))
+    sinal = "+" if b > 0.05 else ("" if b < -0.05 else "±")
+    nota = (f"Trend of category A: <b>{sinal}{_en(b)} percentage points per lot</b> "
+            f"({'improving' if b > 0.05 else 'worsening' if b < -0.05 else 'stable'}; trend line from {_en(y0)}% to {_en(y1)}%). "
+            f"Variability of A (standard deviation between lots): <b>{_en(dp)} percentage points</b>.")
+    return [Spacer(1, 3 * mm), dr, Spacer(1, 1.5 * mm), Paragraph(nota, st["nota"])]
+
+
 def gerar_pdf(d, logo):
     """d: {codigo, descricao, fornecedor, invoice, inspecionado, qtd, defeitos[{nome, B, C, D, fotos[caminho]}],
     medicoes[{cota, esp_min, esp_max, enc_min, enc_max}], obs, historico[(rótulo, {A..D}, atual)], solucao}."""
-    from reportlab.graphics.shapes import Drawing, Rect, String
+    from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, Rect, String
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -526,8 +602,8 @@ def gerar_pdf(d, logo):
                                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
         E.append(KeepTogether(titulo(f"{proxima()}. Evidence") + [grade]))
 
-    # histórico
-    hist = d.get("historico") or []
+    # histórico: só o lote atual e os 5 anteriores (nunca lotes mais antigos)
+    hist = (d.get("historico") or [])[-HISTORICO_LOTES:]
     if hist:
         lin, rot = 6.2 * mm, 38 * mm
         h = lin * len(hist) + 2 * mm
@@ -551,6 +627,9 @@ def gerar_pdf(d, logo):
         E.append(KeepTogether(titulo(f"{proxima()}. History of this item with {esc(d['fornecedor'])}") + [
             dr, Spacer(1, 1.5 * mm),
             Paragraph("Percentage of parts per category in the last lots received (current lot in bold).", st["nota"])]))
+        if len(hist) >= 2:
+            E.append(KeepTogether(_grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, colors,
+                                                   Drawing, Rect, String, Line, PolyLine, Circle)))
 
     if d.get("solucao"):
         txt = ("Due to the quantity of parts with <b>major rework and scrap</b> found in this lot, we kindly ask for a "
