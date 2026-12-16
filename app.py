@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.47"
+VERSAO = "5.48"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10077,9 +10077,13 @@ def q_historico_item(r, produto, n=qld.HISTORICO_LOTES):
         if gr["invoice_id"]:
             ocultos = {x[0] for x in db.execute("SELECT termo FROM qualidade_ocultos_termos WHERE invoice_id = ? AND produto = ?",
                                                 (gr["invoice_id"], produto))}
-        qq = qld.contar(gr["eventos"], ocultos)["qtd"]
+        cont = qld.contar(gr["eventos"], ocultos)
+        qq = cont["qtd"]
         if sum(qq.values()) > 0:
             gr["qtd"] = qq
+            # v5.48: peças com cada defeito (B + C + D) e peças inspecionadas do lote, para a recorrência de defeitos
+            gr["recorrencia"] = {"inspecionado": cont["inspecionado"],
+                                 "defeitos": {k: v["B"] + v["C"] + v["D"] for k, v in cont["defeitos"].items()}}
             lista.append(gr)
     atual = next((x for x in lista if x["atual"]), None)
     if atual is None:
@@ -10093,7 +10097,7 @@ def q_historico_item(r, produto, n=qld.HISTORICO_LOTES):
         rot = str(x["invoice"])
         if x["data"]:
             rot += f" · {MESES_EN[int(x['data'][5:7]) - 1]}/{x['data'][:4]}"
-        saida.append((rot, x["qtd"], x["atual"]))
+        saida.append((rot, x["qtd"], x["atual"], x["recorrencia"]))
     return saida
 
 

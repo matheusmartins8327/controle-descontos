@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.47)
+# Controle de Invoices e Descontos (v5.48)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -430,6 +430,8 @@ v5.45: **Soma das quantidades no invoice** — na tabela de itens do invoice, a 
 v5.46: **Relatório de qualidade: % de peças fora por cota, medidas editáveis e fotos ligadas de uma vez** — o sistema passa a ler cada peça dos PDFs de medição (RCQ 43) e mostra, por cota, quantas das peças medidas ficaram fora da faixa especificada (ex.: cota E com 4 de 20 peças fora = 20%). A leitura é conferida com o resumo de máximo e mínimo do PDF; se não bater, a % fica "—". O PDF ao fornecedor ganhou a coluna "Parts out of spec". Na tela do item, a tabela "Vai ao fornecedor" ficou editável (especificado mín./máx., encontrado mín./máx., peças fora e peças medidas): mudar a faixa especificada refaz na hora a contagem de peças fora; o que for mudado à mão fica destacado e o botão "Voltar aos valores dos PDFs" desfaz os ajustes. As fotos da pasta da rede ainda não usadas agora têm um único botão, "Usar as fotos escolhidas no relatório", que salva o defeito de todas de uma vez. Os PDFs de medição já cadastrados são lidos de novo sozinhos; relatórios aprovados que têm medições ficam "Desatualizados" e precisam ser aprovados de novo, porque passam a mostrar a nova coluna.
 
 v5.47: **Gráfico de colunas com a tendência de A no relatório de qualidade** — abaixo das barras do histórico do item com o fornecedor, o PDF mostra o mesmo histórico em colunas verticais (% de A, B, C e D por lote) com a % de A de cada lote ligada por uma linha azul (variabilidade) e a linha de tendência de A em azul tracejado. Embaixo aparecem o índice de melhora (pontos percentuais de A ganhos ou perdidos por lote, pela reta de tendência) e a variabilidade de A (desvio padrão entre os lotes). O histórico usa somente o invoice atual e os 5 anteriores; lotes mais antigos não entram. Com um único lote, o gráfico não aparece.
+
+v5.48: **Recorrência de defeitos no relatório de qualidade** — no histórico do item (abaixo do gráfico de colunas), o PDF mostra a tabela "Defect recurrence": cada defeito encontrado no lote atual e a porcentagem de peças inspecionadas com esse defeito em cada lote, do 5º invoice anterior até o atual (que fica destacado na última coluna). "–" = defeito não encontrado no lote; as células ficam mais vermelhas quanto maior a porcentagem. Os defeitos ocultados de cada invoice não entram, e lotes mais antigos que os 5 anteriores nunca aparecem.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

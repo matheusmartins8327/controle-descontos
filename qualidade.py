@@ -356,6 +356,60 @@ def tendencia(valores):
     return my - b * mx, b, dp
 
 
+def _esc(t):
+    return str(t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _tabela_recorrencia(hist, defs, W, cor, muted, grid, navy, st, Paragraph, Table, TableStyle, Spacer, mm, colors):
+    """v5.48: recorrência dos defeitos do lote atual nos lotes anteriores (até 5), em % das peças inspecionadas de cada lote.
+    Colunas do mais antigo para o atual; "–" = defeito não encontrado no lote. Células coloridas pela intensidade."""
+    defs = [x for x in defs if x.get("id")]
+    lotes = [h for h in hist if len(h) > 3 and h[3]]
+    if not defs or not lotes:
+        return None
+    cab = ["Defect"]
+    for nome, _qq, atual, _r in lotes:
+        inv, _, mes = nome.partition(" · ")
+        cab.append(Paragraph(f"{'<b>' if atual else ''}{_esc(inv)}<br/>{_esc(mes)}{' (current)' if atual else ''}"
+                             f"{'</b>' if atual else ''}", st["rec_cab"]))
+    linhas = [cab]
+    vals = []
+    for x in defs:
+        lin = [Paragraph(f"<b>{_esc(x['nome'])}</b>", st["c"])]
+        vrow = []
+        for _n, _qq, _a, r in lotes:
+            insp_ = r.get("inspecionado") or 0
+            pecas = (r.get("defeitos") or {}).get(x["id"], 0)
+            pct = 100 * pecas / insp_ if insp_ else None
+            vrow.append(pct)
+            lin.append("—" if pct is None else ("–" if not pecas else f"{_en(pct)}%"))
+        linhas.append(lin)
+        vals.append(vrow)
+    larg_col = min(25 * mm, (W - 38 * mm) / len(lotes))
+    t = Table(linhas, colWidths=[W - larg_col * len(lotes)] + [larg_col] * len(lotes), repeatRows=1)
+    est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 7.5), ("TEXTCOLOR", (0, 0), (-1, 0), muted),
+           ("FONT", (1, 1), (-1, -1), "Helvetica", 8.5), ("LINEBELOW", (0, 0), (-1, 0), 0.6, navy),
+           ("LINEBELOW", (0, 1), (-1, -1), 0.3, grid), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+           ("ALIGN", (1, 0), (-1, -1), "CENTER"), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+           ("LINEBEFORE", (len(lotes), 0), (len(lotes), -1), 0.8, navy),
+           ("LEFTPADDING", (1, 0), (-1, -1), 1), ("RIGHTPADDING", (1, 0), (-1, -1), 1)]
+    maior = max([v for row in vals for v in row if v] or [1])
+    base, forte = colors.HexColor("#FFFFFF"), colors.HexColor("#F2A0A0")
+    for i, row in enumerate(vals, start=1):
+        for j, v in enumerate(row, start=1):
+            if v:
+                f = 0.15 + 0.85 * min(1, v / maior)
+                mix = colors.Color(base.red + (forte.red - base.red) * f, base.green + (forte.green - base.green) * f,
+                                   base.blue + (forte.blue - base.blue) * f)
+                est.append(("BACKGROUND", (j, i), (j, i), mix))
+        est.append(("FONT", (len(lotes), i), (len(lotes), i), "Helvetica-Bold", 8.5))
+    t.setStyle(TableStyle(est))
+    nota = ("Recurrence of the defects found in this lot: percentage of the inspected parts of each lot with the defect "
+            "(oldest lot on the left, current lot on the right; – = defect not found in the lot).")
+    return [Spacer(1, 3 * mm), Paragraph("<b>Defect recurrence</b>", st["c"]), Spacer(1, 1.5 * mm), t, Spacer(1, 1.5 * mm),
+            Paragraph(nota, st["nota"])]
+
+
 def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, colors, Drawing, Rect, String, Line, PolyLine, Circle):
     """v5.47: colunas verticais empilhadas (% A/B/C/D por lote) com a linha de tendência de A em azul."""
     azul = colors.HexColor(AZUL_TENDENCIA)
@@ -371,7 +425,7 @@ def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, color
     passo = larg / len(hist)
     cw = min(passo * 0.55, 22 * mm)
     pct_a, centros = [], []
-    for i, (nome, qq, atual) in enumerate(hist):
+    for i, (nome, qq, atual, *_r) in enumerate(hist):
         tot = sum(qq.values()) or 1
         cx = esq + passo * (i + 0.5)
         centros.append(cx)
@@ -438,6 +492,7 @@ def gerar_pdf(d, logo):
         "val": ParagraphStyle("val", fontName="Helvetica-Bold", fontSize=9.5, leading=12),
         "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8.5, leading=11),
         "nota": ParagraphStyle("nota", fontName="Helvetica-Oblique", fontSize=7.5, textColor=muted, leading=9.5),
+        "rec_cab": ParagraphStyle("rec_cab", fontName="Helvetica", fontSize=6.3, textColor=muted, leading=8.2, alignment=1),
         "cap": ParagraphStyle("cap", fontName="Helvetica", fontSize=8, leading=10),
         "box": ParagraphStyle("box", fontName="Helvetica", fontSize=9, leading=12.5),
     }
@@ -610,7 +665,7 @@ def gerar_pdf(d, logo):
         dr = Drawing(W, h)
         dr.hAlign = "CENTER"
         bw = W - rot
-        for i, (nome, qq, atual) in enumerate(hist):
+        for i, (nome, qq, atual, *_r) in enumerate(hist):
             y = h - (i + 1) * lin
             tot = sum(qq.values()) or 1
             dr.add(String(0, y + 1.6 * mm, nome, fontName="Helvetica-Bold" if atual else "Helvetica", fontSize=7.5,
@@ -630,6 +685,10 @@ def gerar_pdf(d, logo):
         if len(hist) >= 2:
             E.append(KeepTogether(_grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, colors,
                                                    Drawing, Rect, String, Line, PolyLine, Circle)))
+        rec = _tabela_recorrencia(hist, d.get("defeitos") or [], W, cor, muted, grid, navy, st, Paragraph, Table, TableStyle,
+                                  Spacer, mm, colors)
+        if rec:
+            E.append(KeepTogether(rec))
 
     if d.get("solucao"):
         txt = ("Due to the quantity of parts with <b>major rework and scrap</b> found in this lot, we kindly ask for a "
