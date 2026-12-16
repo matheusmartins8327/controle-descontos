@@ -512,9 +512,6 @@ def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, color
     y0, y1 = a, a + b * (len(hist) - 1)
     ya = lambda v: base + h_area * max(0, min(100, v)) / 100
     dr.add(Line(centros[0], ya(y0), centros[-1], ya(y1), strokeColor=azul, strokeWidth=1.6, strokeDashArray=[4, 2]))
-    dr.add(PolyLine([v for cx, pa in zip(centros, pct_a) for v in (cx, ya(pa))], strokeColor=azul, strokeWidth=0.8))
-    for cx, pa in zip(centros, pct_a):
-        dr.add(Circle(cx, ya(pa), 1.1 * mm, fillColor=azul, strokeColor=colors.white, strokeWidth=0.5))
     # legenda
     x = esq
     yl = H - 4 * mm
@@ -524,10 +521,6 @@ def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, color
         x += 10 * mm
     dr.add(Line(x, yl + 1.5 * mm, x + 8 * mm, yl + 1.5 * mm, strokeColor=azul, strokeWidth=1.6, strokeDashArray=[4, 2]))
     dr.add(String(x + 10 * mm, yl + 0.6 * mm, "Trend of A", fontName="Helvetica", fontSize=7, fillColor=muted))
-    x += 32 * mm
-    dr.add(Line(x, yl + 1.5 * mm, x + 8 * mm, yl + 1.5 * mm, strokeColor=azul, strokeWidth=0.8))
-    dr.add(Circle(x + 4 * mm, yl + 1.5 * mm, 1.1 * mm, fillColor=azul, strokeColor=colors.white, strokeWidth=0.5))
-    dr.add(String(x + 10 * mm, yl + 0.6 * mm, "% A per lot", fontName="Helvetica", fontSize=7, fillColor=muted))
     sinal = "+" if b > 0.05 else ("" if b < -0.05 else "±")
     nota = (f"Trend of category A: <b>{sinal}{_en(b)} percentage points per lot</b> "
             f"({'improving' if b > 0.05 else 'worsening' if b < -0.05 else 'stable'}; trend line from {_en(y0)}% to {_en(y1)}%). "
