@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.60"
+VERSAO = "5.61"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -7278,16 +7278,17 @@ def uso_backups():
     return len(tam), sum(tam)
 
 
-def instalar_atualizacao():
-    """Botão "Verificar e instalar atualização": git fetch + reset no main, pip se o requirements mudou, reload."""
+def instalar_atualizacao(volta="sistema"):
+    """Botão "Verificar e instalar atualização": git fetch + reset no main, pip se o requirements mudou, reload.
+    v5.61: volta = tela para onde voltar (Sistema do Administrador ou "Atualizar sistema" da Engenharia)."""
     antes = git("rev-parse", "HEAD")[1]
     cod, saida = git("fetch", "origin", "main")
     if cod != 0:
         flash(f"Não foi possível consultar o GitHub: {saida}", "erro")
-        return redirect(url_for("sistema"))
+        return redirect(url_for(volta))
     if git("rev-parse", "origin/main")[1] == antes:
         flash("O sistema já está na versão mais recente.", "ok")
-        return redirect(url_for("sistema"))
+        return redirect(url_for(volta))
     if not backup_banco("-antes-atualizacao"):
         flash("Aviso: não foi possível fazer o backup do banco antes da atualização (falta de espaço em disco?)."
               " A atualização continuou.", "erro")
@@ -7296,7 +7297,7 @@ def instalar_atualizacao():
     cod, saida = git("reset", "--hard", "origin/main")
     if cod != 0:
         flash(f"Falha ao atualizar: {saida}", "erro")
-        return redirect(url_for("sistema"))
+        return redirect(url_for(volta))
     if git("rev-parse", "HEAD:requirements.txt")[1] != req_antes:  # bibliotecas novas: instala antes de reiniciar
         cmd = [sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
                os.path.join(BASE_DIR, "requirements.txt")]
@@ -7312,7 +7313,23 @@ def instalar_atualizacao():
         flash("Atualização instalada. O sistema está reiniciando: aguarde alguns segundos e recarregue a página.", "ok")
     else:
         flash("Atualização baixada. Feche e abra o sistema novamente para aplicá-la.", "ok")
-    return redirect(url_for("sistema"))
+    return redirect(url_for(volta))
+
+
+@app.route("/atualizar-sistema", methods=["GET", "POST"])
+@somente_engenharia
+def atualizar_sistema():
+    """v5.61: a Engenharia de Processos também pode instalar a atualização (sem acesso ao restante da tela Sistema)."""
+    usa_git = os.path.isdir(os.path.join(BASE_DIR, ".git"))
+    if request.method == "POST" and usa_git:
+        try:
+            return instalar_atualizacao("atualizar_sistema")
+        except Exception as e:
+            app.logger.exception("Falha na atualização")
+            flash(f"Falha ao atualizar: {type(e).__name__}: {e}", "erro")
+            return redirect(url_for("atualizar_sistema"))
+    commit = git("log", "-1", "--format=%h · %cd · %s", "--date=format:%d/%m/%Y %H:%M")[1] if usa_git else None
+    return render_template("atualizar_sistema.html", usa_git=usa_git, commit=commit)
 
 
 @app.route("/sistema", methods=["GET", "POST"])

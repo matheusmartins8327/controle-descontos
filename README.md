@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.60)
+# Controle de Invoices e Descontos (v5.61)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -456,6 +456,8 @@ v5.58: novo perfil **Engenharia de Processos** no cadastro de usuários (Adminis
 v5.59: ajustes de permissão e da aba Relatórios de qualidade. A **Engenharia de Processos** deixa de ver a aba **Lançamentos Financeiros** (nem no menu, nem pelo endereço, nem o atalho no invoice) e passa a **editar a aba Fornecedores**. As marcações de **envio do processo ao agente de carga e ao despachante** (na tela do invoice e na aba Importação), inclusive escrever o nome quando falta, agora são **só da Importação** (e do Administrador); a Engenharia continua vendo, sem poder alterar. Na aba **Relatórios de qualidade**, as colunas passam a ser, nesta ordem: **Aguardando dados**, **Enviar para aprovação**, **Pendente de aprovação**, **Enviado ao fornecedor** e **Sem relatório**.
 
 v5.60: na aba **Relatórios**, cada setor vê só a sua área: **Importação** → Importação (Indicadores, Itens por situação, Importações por canal, Relatório mensal, Resumo semanal); **Engenharia de Processos** → Qualidade (Evolução, Comparativo e Matriz de fornecedores, Descontos, Reclassificações); **Financeiro** → Financeiro. **Consulta** e **Administrador** continuam vendo as três áreas. Quem tem uma área só não vê os botões das outras (o título mostra "Relatórios · Qualidade", por exemplo); abrir um relatório de outra área pelo endereço leva ao primeiro relatório do seu setor, e o download (Excel/PDF) de outra área é recusado.
+
+v5.61: a **Engenharia de Processos** também pode **instalar as atualizações do sistema**: no menu lateral, em Administração, aparece **Atualizar sistema**, com o mesmo botão **"Verificar e instalar atualização"** da tela Sistema (backup automático do banco antes, e o sistema reinicia sozinho). O restante da tela Sistema continua só com o Administrador.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
