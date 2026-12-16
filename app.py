@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.64"
+VERSAO = "5.65"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -801,7 +801,8 @@ def init_db():
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
                           ("pasta_rede_pendente", "INTEGER"), ("pasta_rede_criada_em", "TEXT"), ("pasta_rede_caminho", "TEXT"),
-                          ("pasta_fotos_criada_em", "TEXT"), ("pasta_fotos_caminho", "TEXT"), ("chegada_registrada_em", "TEXT")):
+                          ("pasta_fotos_criada_em", "TEXT"), ("pasta_fotos_caminho", "TEXT"), ("chegada_registrada_em", "TEXT"),
+                          ("qualidade_finalizada_em", "TEXT"), ("qualidade_finalizada_por", "INTEGER")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
         # v5.53: momento em que a data real de chegada foi preenchida (vale para qualquer tela que grave a data). Só os
@@ -10859,14 +10860,31 @@ def qualidade():
     for x in lista:
         x["prazo"] = somar_dias(x["r"]["data_chegada"], qld.PRAZO_INSPECAO_DIAS) if x["r"]["data_chegada"] else None
         x["dias"] = (date.fromisoformat(x["prazo"]) - date.fromisoformat(hoje())).days if x["prazo"] else None
+        x["finalizado"] = x["r"].get("qualidade_finalizada_em")
         x["concluido"] = (x["cont"] is not None and any(v for k, v in x["cont"].items() if k != "_faltas")
                           and not any(x["cont"].get(k) for k in abertos))
-    return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
+    return render_template("qualidade.html", lista=lista, todos=todos, qld=qld, eh_eng=eh_engenharia(),
                            admin=eh_engenharia(), pode_fotos=pode("cqr"),
                            pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},
                            pasta_servidor={"medicoes": bool(q_pasta_servidor("medicoes")), "fotos": bool(q_pasta_servidor("fotos"))},
                            pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"
                                                       " ORDER BY lido_em DESC LIMIT 50").fetchall())
+
+
+@app.route("/qualidade/<int:iid>/finalizar", methods=["POST"])
+@login_obrigatorio
+def qualidade_finalizar(iid):
+    """v5.65: a Engenharia de Processos marca (ou desmarca) a inspeção e os relatórios do invoice como finalizados."""
+    if not eh_engenharia():
+        abort(403)
+    r = carregar_invoice(iid)
+    marcar = request.form.get("finalizado") == "1"
+    get_db().execute("UPDATE invoices SET qualidade_finalizada_em = ?, qualidade_finalizada_por = ? WHERE id = ?",
+                     (agora() if marcar else None, g.usuario["id"] if marcar else None, iid))
+    registrar_evento(iid, "Inspeção e relatórios de qualidade " + ("finalizados" if marcar else "reabertos"), None)
+    get_db().commit()
+    flash(f"{r['numero']}: inspeção e relatórios " + ("marcados como finalizados." if marcar else "reabertos."), "ok")
+    return redirect(request.referrer or url_for("qualidade"))
 
 
 @app.route("/qualidade/<int:iid>")

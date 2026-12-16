@@ -1160,3 +1160,13 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .contas-login .conta-grupo { padding-left: .1rem; }
 .contas-login .conta-salva { border: 1px solid var(--borda); }
 .contas-login-ou { text-align: center; color: var(--suave); font-size: .82rem; margin: .7rem 0 0; }
+/* v5.65: lista dos Relatórios de qualidade sem rolagem lateral */
+.q-lista th, .q-lista th.num { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+.q-lista th, .q-lista td { padding: .5rem .45rem; }
+.q-lista td:nth-child(2) a { white-space: nowrap; }
+.q-lista thead select, .q-lista thead input { min-width: 0; width: 100%; }
+.q-lista .q-final label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
+.q-lista .q-final input { min-width: 0; width: auto; margin: 0; }
+.q-lista thead select, .q-lista thead input { font-size: .8rem; padding: .3rem .35rem; }
+.q-lista th { letter-spacing: .01em; }
+.q-lista td .q-sit { white-space: normal; display: inline-block; }

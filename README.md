@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.64)
+# Controle de Invoices e Descontos (v5.65)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -464,6 +464,8 @@ v5.62: **Pastas de novo depois de apagar a data de chegada** — antes, se a pas
 v5.63: **Autorização das duas pastas da rede** — o navegador só aceita um pedido de autorização por clique, então o segundo pedido (pasta das fotos) dava o erro "User activation is required to request permissions". Agora cada clique autoriza uma pasta: o primeiro autoriza a dos invoices e já cria as pastas dela; o botão passa a "Autorizar a pasta das fotos" para o segundo clique. Pasta já autorizada não é perguntada de novo, e o que já está autorizado é criado automaticamente mesmo que a outra pasta ainda falte.
 
 v5.64: **Prazo da inspeção nos Relatórios de qualidade** — na lista de invoices da aba, a coluna "Situação do invoice" deu lugar ao **Prazo da inspeção**: data real de chegada na fábrica + 60 dias, com "faltam N dia(s)" (em destaque nos últimos 7 dias), "vence hoje" ou "vencido há N dia(s)" em vermelho. Quando todos os itens já foram enviados ao fornecedor ou não geram relatório, aparece "concluída". A coluna pode ser ordenada pelo prazo.
+
+v5.65: **Lista dos Relatórios de qualidade sem rolagem lateral e flag de finalizado** — os títulos das colunas quebram em duas linhas e ficaram mais curtos ("Enviar p/ aprovação", "Enviado"), então a lista cabe na tela sem barra de rolagem para os lados. Nova coluna **Finalizado**: a Engenharia de Processos marca (ou desmarca) que a inspeção e os relatórios do invoice foram finalizados; o prazo passa a mostrar "finalizada", a marcação fica no histórico do invoice e a coluna tem filtro Sim/Não.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
