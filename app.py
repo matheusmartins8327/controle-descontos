@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.51"
+VERSAO = "5.52"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10088,7 +10088,11 @@ def q_historico_item(r, produto, n=qld.HISTORICO_LOTES):
         if sum(qq.values()) > 0:
             gr["qtd"] = qq
             # v5.48: peças com cada defeito (B + C + D) e peças inspecionadas do lote, para a recorrência de defeitos
-            gr["recorrencia"] = {"inspecionado": cont["inspecionado"],
+            qtd_inv = None
+            if gr["invoice_id"]:  # v5.52: quantidade do item no invoice (abaixo da coluna do gráfico do PDF)
+                qtd_inv = db.execute("SELECT SUM(quantidade) FROM invoice_itens WHERE invoice_id = ? AND upper(trim(codigo)) = ?",
+                                     (gr["invoice_id"], produto)).fetchone()[0]
+            gr["recorrencia"] = {"inspecionado": cont["inspecionado"], "qtd_invoice": qtd_inv,
                                  "defeitos": {k: v["B"] + v["C"] + v["D"] for k, v in cont["defeitos"].items()}}
             lista.append(gr)
     atual = next((x for x in lista if x["atual"]), None)

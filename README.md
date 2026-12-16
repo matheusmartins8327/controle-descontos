@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.51)
+# Controle de Invoices e Descontos (v5.52)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -438,6 +438,8 @@ v5.49: **Aguardando retirada no aeroporto** — na aba Importação, um invoice 
 v5.50: **Medições peça a peça** — na tela do item do relatório de qualidade, a tabela de medições só deixa editar o especificado mínimo e máximo. Encontrado mín./máx., peças fora, peças medidas e % fora são calculados pelo sistema a partir da medida de cada peça nos relatórios de medição (RCQ) e aparecem só para consulta; ao mudar a faixa especificada, as peças fora e o % são recalculados na hora (na tela, no PDF e no envio). A leitura peça a peça ficou mais robusta (relatórios com várias páginas, colunas desalinhadas, dureza medida só em parte das peças) e, quando um PDF não pode ser lido peça a peça, a tela mostra o motivo. Os PDFs já enviados são relidos automaticamente.
 
 v5.51: **Gráfico de colunas do histórico** — no PDF do relatório de qualidade, o gráfico de colunas por lote não mostra mais a linha azul com o % de A de cada lote; fica só a linha tracejada de tendência de A.
+
+v5.52: **PDF ao fornecedor sem a quantidade medida** — na inspeção dimensional, a coluna "Parts out of spec" mostra só a porcentagem de peças fora (ex.: 7.7%), sem "(2/26)", e a nota não diz mais quantas peças foram medidas (a tela interna continua mostrando peças fora e medidas). No gráfico de colunas do histórico, abaixo de cada coluna aparece a quantidade total de peças do item no invoice (lotes que só existem na planilha do MEGA usam as peças inspecionadas).
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

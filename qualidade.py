@@ -477,7 +477,7 @@ def _tabela_recorrencia(hist, defs, W, cor, muted, grid, navy, st, Paragraph, Ta
 def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, colors, Drawing, Rect, String, Line, PolyLine, Circle):
     """v5.47: colunas verticais empilhadas (% A/B/C/D por lote) com a linha de tendência de A em azul."""
     azul = colors.HexColor(AZUL_TENDENCIA)
-    h_area, base, esq = 52 * mm, 11 * mm, 10 * mm
+    h_area, base, esq = 52 * mm, 14.5 * mm, 10 * mm
     H = h_area + base + 9 * mm
     dr = Drawing(W, H)
     dr.hAlign = "CENTER"
@@ -508,6 +508,11 @@ def _grafico_colunas(hist, W, cor, muted, grid, st, Spacer, Paragraph, mm, color
         dr.add(String(cx, base - 4 * mm, inv, fontName=fonte, fontSize=6.5, fillColor=colors.black if atual else muted, textAnchor="middle"))
         if mes:
             dr.add(String(cx, base - 7.5 * mm, mes, fontName=fonte, fontSize=6.5, fillColor=colors.black if atual else muted, textAnchor="middle"))
+        # v5.52: quantidade total de peças do item no invoice (sem invoice no sistema: peças inspecionadas)
+        extra = _r[0] if _r else {}
+        qtd = extra.get("qtd_invoice") or extra.get("inspecionado") or sum(qq.values())
+        dr.add(String(cx, base - (11 if mes else 7.5) * mm, f"{_q(qtd)} pcs", fontName=fonte, fontSize=6.5,
+                      fillColor=colors.black if atual else muted, textAnchor="middle"))
     a, b, dp = tendencia(pct_a)
     y0, y1 = a, a + b * (len(hist) - 1)
     ya = lambda v: base + h_area * max(0, min(100, v)) / 100
@@ -645,7 +650,7 @@ def gerar_pdf(d, logo):
             ruim = medicao_fora(m)
             pf = pct_fora(m)
             linhas.append([m["cota"], _med(m["esp_min"]), _med(m["esp_max"]), _med(m["enc_min"]), _med(m["enc_max"]),
-                           f"{_en(pf * 100)}% ({m['fora']:,}/{m['medidas']:,})" if pf is not None else "—",
+                           f"{_en(pf * 100)}%" if pf is not None else "—",
                            "OUT OF SPEC" if ruim else "OK"])
             est += [("FONT", (6, i), (6, i), "Helvetica-Bold", 8), ("TEXTCOLOR", (6, i), (6, i), colors.white if ruim else cor["A"])]
             if pf:
@@ -661,9 +666,7 @@ def gerar_pdf(d, logo):
         t.setStyle(TableStyle(est))
         nota = "All dimensions within the specification." if not fora else f"{fora} dimension(s) out of specification – highlighted in red."
         if any(pct_fora(m) is not None for m in med):
-            nota += " Parts out of spec = measured parts outside the specified range / measured parts."
-        if d.get("medidas_qtd"):
-            nota = f"Measured parts: {_q(d['medidas_qtd'])}. " + nota
+            nota += " Parts out of spec = percentage of the measured parts outside the specified range."
         E += [t, Spacer(1, 1.5 * mm), Paragraph(nota, st["nota"])]
 
     # não conformidades
