@@ -1,5 +1,7 @@
 {# v5.18: envio do processo ao agente de carga e ao despachante — só a Importação (e a Engenharia de Processos) vê.
    v5.21: sem o nome cadastrado, ele pode ser digitado ali mesmo e é gravado no cadastro do invoice. #}
+{# v5.59: só a Importação (e o Administrador) altera; a Engenharia de Processos só vê #}
+{% set edita_envio = g.usuario.perfil in ('importacao', 'admin') %}
 {% set PARCEIROS = [('agente', 'agente_carga', 'Agente de carga', 'Agente'), ('despachante', 'despachante', 'Despachante', 'Despachante')] %}
 
 {% macro dica(quem, nome, em) -%}
@@ -12,7 +14,12 @@
 <div class="envio-parceiros">
   {% for quem, campo, rotulo, _curto in PARCEIROS %}
   {% set nome = r[campo] %}{% set em = r[quem ~ '_enviado_em'] %}
-  {% if nome or em %}
+  {% if not edita_envio %}
+  <div class="{{ 'ok' if em else 'pendente' }} {{ 'sem-nome' if not nome }}">
+    <label class="flag-etapa" title="{{ ('Processo enviado' ~ ((' em ' ~ (em|data)) if em[:4].isdigit() else '')) if em else 'Ainda não enviado (marcado pela Importação)' }}">
+      <input type="checkbox" disabled {{ 'checked' if em }}> {{ rotulo }}: <b>{{ nome or 'não informado' }}</b></label>
+  </div>
+  {% elif nome or em %}
   <form method="post" action="{{ url_for('envio_parceiro', id=r.id, quem=quem) }}" class="{{ 'ok' if em else 'pendente' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ voltar }}">
     <label class="flag-etapa" title="{{ dica(quem, nome, em) }}">
@@ -38,7 +45,10 @@
 <span class="envio-chips">
   {% for quem, campo, _rotulo, curto in PARCEIROS %}
   {% set nome = r[campo] %}{% set em = r[quem ~ '_enviado_em'] %}
-  {% if nome or em %}
+  {% if not edita_envio %}
+  <label class="envio-chip {{ 'ok' if em else 'pendente' }}" title="{{ ('Processo enviado' ~ ((' em ' ~ (em|data)) if em[:4].isdigit() else '')) if em else 'Ainda não enviado (marcado pela Importação)' }}">
+    <input type="checkbox" disabled {{ 'checked' if em }}> {{ curto }}: <b>{{ nome or '—' }}</b></label>
+  {% elif nome or em %}
   <label class="envio-chip {{ 'ok' if em else 'pendente' }}" title="{{ dica(quem, nome, em) }}">
     <input type="checkbox" name="enviado" value="1" form="f-envio-{{ quem }}-{{ r.id }}" {{ 'checked' if em }} onchange="this.form.submit()">
     {{ curto }}: <b>{{ nome or '—' }}</b></label>
@@ -56,7 +66,7 @@
 {% endmacro %}
 
 {% macro envio_forms(r, voltar) %}
-{% if g.usuario.perfil in ('importacao', 'admin', 'engenharia') and not r.cancelado_em %}
+{% if edita_envio and not r.cancelado_em %}
 {% for quem, _c, _r, _cu in PARCEIROS %}<form id="f-envio-{{ quem }}-{{ r.id }}" method="post" action="{{ url_for('envio_parceiro', id=r.id, quem=quem) }}" class="oculto">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ voltar }}"></form>
 <form id="f-nome-{{ quem }}-{{ r.id }}" method="post" action="{{ url_for('parceiro_nome', id=r.id, quem=quem) }}" class="oculto">

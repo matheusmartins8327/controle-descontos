@@ -555,7 +555,7 @@
           <tr><th>Total geral (FOB + custos)</th><th class="num">{{ fi.total_brl|moeda('BRL') }}</th></tr>
         </tfoot>
       </table>
-      <p><a class="btn pequeno link" href="{{ url_for('lancamentos', q=r.numero, aberto=r.id) }}#inv-{{ r.id }}">Lançamentos Financeiros deste invoice</a></p>
+      {% if g.usuario.perfil != 'engenharia' %}<p><a class="btn pequeno link" href="{{ url_for('lancamentos', q=r.numero, aberto=r.id) }}#inv-{{ r.id }}">Lançamentos Financeiros deste invoice</a></p>{% endif %}
     </div>
   </div>
   {% set mm = fi.memoria %}

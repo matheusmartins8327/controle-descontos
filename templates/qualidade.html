@@ -13,10 +13,10 @@
 </div>
 <p class="sub"><small>Aparecem aqui só os invoices com a data real de chegada na fábrica registrada a partir da versão 5.53
   (os invoices que já tinham chegado antes ficam de fora).</small></p>
-<p class="sub"><small>Fluxo de cada item: <strong>1.</strong> o CQR liga as fotos aos defeitos, confere fotos e medições, revisa o
-  relatório e envia para aprovação; <strong>2.</strong> a Engenharia de Processos aprova ou devolve ao CQR com a justificativa;
-  <strong>3.</strong> enviado ao fornecedor. "Aguardando dados" mostra o que falta (relatório de medição ou inspeção de recebimento do
-  extrato do Agregador MEGA).</small></p>
+<p class="sub"><small>Fluxo de cada item: <strong>Aguardando dados</strong> — falta o relatório de medição ou a inspeção de
+  recebimento do extrato do Agregador MEGA; <strong>Enviar para aprovação</strong> — o CQR liga as fotos aos defeitos, confere fotos e
+  medições, revisa o relatório e envia; <strong>Pendente de aprovação</strong> — a Engenharia de Processos aprova ou devolve ao CQR com a
+  justificativa; <strong>Enviado ao fornecedor</strong>. <strong>Sem relatório</strong>: itens 100% A ou de fornecedor sem desconto.</small></p>
 <p class="sub"><small>Envio diário automático dos relatórios aprovados aos fornecedores: <strong>desativado</strong> (previsto para uma
   próxima versão). Por enquanto, baixe os PDFs aprovados e marque cada item como enviado.</small></p>
 
@@ -74,10 +74,10 @@
   <table class="tabela-filtro" data-rotulo="invoices">
     <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="lista">Situação do invoice</th>
       {% if not todos %}
-      <th class="num" data-filtro="nenhum" data-tipo="numero" title="O CQR monta e revisa o relatório e envia para aprovação (inclui os devolvidos)">1. Envio para aprovação</th>
-      <th class="num" data-filtro="nenhum" data-tipo="numero" title="A Engenharia de Processos aprova ou devolve ao CQR">2. Pendente de aprovação</th>
-      <th data-filtro="nenhum" title="Itens que ainda não têm todos os dados (fora do fluxo)">Aguardando dados</th>
-      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Enviados ao fornecedor (o envio automático diário dos aprovados está desativado)">3. Enviado</th>
+      <th data-filtro="nenhum" title="Itens que ainda não têm todos os dados (relatório de medição ou inspeção de recebimento)">Aguardando dados</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="O CQR monta e revisa o relatório e envia para aprovação (inclui os devolvidos)">Enviar para aprovação</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="A Engenharia de Processos aprova ou devolve ao CQR">Pendente de aprovação</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Enviados ao fornecedor (o envio automático diário dos aprovados está desativado)">Enviado ao fornecedor</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="Itens 100% A ou de fornecedor sem desconto: não geram relatório">Sem relatório</th>
       {% endif %}</tr></thead>
     <tbody>
@@ -89,10 +89,10 @@
         {% if not todos %}
         {% set pr = c.get(qld.PREPARACAO, 0) + c.get(qld.DEVOLVIDO, 0) %}
         {% set ap = c.get(qld.PENDENTE, 0) %}
-        <td class="num">{% if pr %}<span class="q-sit q-preparo">{{ pr }}</span>{% endif %}{% if c.get(qld.DEVOLVIDO) %} <small title="Devolvidos ao CQR">({{ c[qld.DEVOLVIDO] }} dev.)</small>{% endif %}</td>
-        <td class="num">{% if ap %}<span class="q-sit q-pendente">{{ ap }}</span>{% endif %}</td>
         <td>{% if c.get(qld.AGUARDANDO) %}<span class="q-sit q-espera">{{ c[qld.AGUARDANDO] }}</span>
           <small>{% for f, n in (c.get('_faltas') or {}).items() %}{{ n }} sem {{ 'medição' if f == qld.FALTA_MEDICAO else 'inspeção de recebimento' }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</td>
+        <td class="num">{% if pr %}<span class="q-sit q-preparo">{{ pr }}</span>{% endif %}{% if c.get(qld.DEVOLVIDO) %} <small title="Devolvidos ao CQR">({{ c[qld.DEVOLVIDO] }} dev.)</small>{% endif %}</td>
+        <td class="num">{% if ap %}<span class="q-sit q-pendente">{{ ap }}</span>{% endif %}</td>
         <td class="num">{{ c.get(qld.ENVIADO) or '' }}{% if c.get(qld.APROVADO) %} <small class="q-sit q-ok" title="Aprovados, aguardando o envio ao fornecedor">{{ c[qld.APROVADO] }} aprovado(s)</small>{% endif %}</td>
         <td class="num">{{ (c.get(qld.SEM_RELATORIO, 0) + c.get(qld.SEM_DESCONTO, 0)) or '' }}</td>
         {% endif %}

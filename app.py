@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.58"
+VERSAO = "5.59"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1110,6 +1110,19 @@ def qualidade_ativa():
     if "qualidade_ativa" not in g:
         g.qualidade_ativa = config("qualidade_ativo", "0") == "1"
     return g.qualidade_ativa
+
+
+ENDPOINTS_LANCAMENTOS = {"lancamentos", "lancamento_editar", "lancamento_excluir", "lancamento_erp", "lancamento_anexar",
+                         "lancamentos_csv"}
+
+
+@app.before_request
+def restringir_engenharia():
+    """v5.59: a Engenharia de Processos não vê a aba Lançamentos Financeiros."""
+    if g.usuario is not None and g.usuario["perfil"] == "engenharia" and request.endpoint in ENDPOINTS_LANCAMENTOS:
+        flash("A aba Lançamentos Financeiros não está disponível para o perfil Engenharia de Processos.", "erro")
+        return redirect(url_for("painel"))
+    return None
 
 
 @app.before_request
@@ -2945,7 +2958,7 @@ def envio_parceiro(id, quem):
     Não trava o processo; sem a marcação fica pendência da Importação."""
     if quem not in PARCEIROS_ENVIO:
         abort(404)
-    if g.usuario["perfil"] not in ("importacao", "admin", "engenharia"):
+    if g.usuario["perfil"] not in ("importacao", "admin"):  # v5.59: só a Importação altera (a Engenharia só vê)
         abort(403)
     r = carregar_invoice(id)
     campo_nome, rotulo = PARCEIROS_ENVIO[quem]
@@ -2973,7 +2986,7 @@ def parceiro_nome(id, quem):
     e tela do invoice). Grava no cadastro do invoice, como se fosse corrigido no formulário."""
     if quem not in PARCEIROS_ENVIO:
         abort(404)
-    if g.usuario["perfil"] not in ("importacao", "admin", "engenharia"):
+    if g.usuario["perfil"] not in ("importacao", "admin"):  # v5.59: só a Importação altera (a Engenharia só vê)
         abort(403)
     r = carregar_invoice(id)
     if r["cancelado_em"]:
@@ -5892,7 +5905,7 @@ def descontos():
 @login_obrigatorio
 def fornecedores():
     db = get_db()
-    pode_editar = pode("importacao")
+    pode_editar = pode("importacao") or eh_engenharia()  # v5.59: a Engenharia também edita os fornecedores
     if request.method == "POST":
         if not pode_editar:
             abort(403)
@@ -5947,7 +5960,7 @@ def fornecedor_config(fid):
     f = db.execute("SELECT * FROM fornecedores WHERE id = ?", (fid,)).fetchone()
     if f is None:
         abort(404)
-    pode_editar = pode("importacao")
+    pode_editar = pode("importacao") or eh_engenharia()  # v5.59: a Engenharia também edita os fornecedores
     if request.method == "POST":
         if not pode_editar:
             abort(403)
@@ -7677,7 +7690,7 @@ app.jinja_env.filters["tamanho"] = fmt_tamanho
 
 def pode_anexar():
     """Importação, Financeiro e Administrador podem anexar arquivos aos lançamentos."""
-    return g.usuario is not None and g.usuario["perfil"] in ("admin", "engenharia", "importacao", "financeiro")
+    return g.usuario is not None and g.usuario["perfil"] in ("admin", "importacao", "financeiro")
 
 
 def remover_arquivos(anexos):

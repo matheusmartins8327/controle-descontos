@@ -48,7 +48,7 @@
   ]),
   ('Financeiro', [
     ('fluxo_pagamentos', 'Fluxo de pagamentos', 'fluxo', ['fluxo_pagamentos'], perfil != 'cqr'),
-    ('lancamentos', 'Lançamentos financeiros', 'lancamentos', ['lancamentos'], perfil != 'cqr'),
+    ('lancamentos', 'Lançamentos financeiros', 'lancamentos', ['lancamentos'], perfil not in ('cqr', 'engenharia')),
   ]),
   ('Descontos e qualidade', [
     ('descontos', 'Descontos e inspeções', 'descontos', ['descontos', 'relatorio_fornecedor', 'inspecoes', 'inspecao_grupo', 'inspecoes_base', 'inspecoes_previa', 'politicas_desconto', 'traducoes', 'fornecedores_mega'], perfil != 'cqr'),
