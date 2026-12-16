@@ -159,9 +159,9 @@
   {% set edita_med = pode_fotos and (admin or it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
   {% macro vnum(v) %}{{ ('%g'|format(v)).replace('.', ',') if v is not none else '' }}{% endmacro %}
   <h3>Vai ao fornecedor (menor e maior valor encontrado em todos os relatórios)</h3>
-  <p class="sub"><small>Peças fora = peças medidas com a cota fora da faixa especificada (contadas peça a peça nos PDFs). Os valores
-    podem ser corrigidos à mão; mudar a faixa especificada refaz a contagem de peças fora. Campo ajustado à mão fica destacado
-    (o valor lido do PDF aparece ao passar o mouse).</small></p>
+  <p class="sub"><small>Só a <strong>faixa especificada</strong> pode ser corrigida à mão. Encontrado mín./máx., peças fora e peças
+    medidas vêm das medições de cada peça nos PDFs; mudar a faixa refaz a contagem de peças fora (na tela e no PDF). Faixa ajustada
+    à mão fica destacada (a dos PDFs aparece ao passar o mouse).</small></p>
   <form method="post" id="q-medidas">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="rolagem"><table class="q-medidas">
@@ -169,14 +169,20 @@
       <th class="num">Encontrado máx.</th><th class="num">Peças fora</th><th class="num">Peças medidas</th><th class="num">% fora</th><th></th></tr></thead>
     <tbody>
     {% for m in it.medicoes %}
-      <tr data-cota="{{ m.cota }}" data-valores='{{ (it.valores_cota.get(m.cota) or [])|tojson }}'><td><strong>{{ 'Dureza' if m.cota == 'Hardness' else m.cota }}</strong></td>
-        {% for campo in ['esp_min','esp_max','enc_min','enc_max','fora','medidas'] %}
+      <tr data-cota="{{ m.cota }}" data-valores='{{ (it.valores_cota.get(m.cota) or [])|tojson }}'
+          data-enc-min="{{ m.enc_min if m.enc_min is not none else '' }}" data-enc-max="{{ m.enc_max if m.enc_max is not none else '' }}">
+        <td><strong>{{ 'Dureza' if m.cota == 'Hardness' else m.cota }}</strong></td>
+        {% for campo in ['esp_min','esp_max'] %}
         {% set ajust = campo in m.ajustados %}
         <td class="num">{% if edita_med %}<input name="{{ m.cota }}_{{ campo }}" value="{{ vnum(m[campo]) }}" inputmode="decimal" size="6"
-              data-campo="{{ campo }}" data-antes="{{ vnum(m[campo]) }}" class="q-med-campo{{ ' q-ajustado' if ajust }}"
+              data-campo="{{ campo }}" class="q-med-campo{{ ' q-ajustado' if ajust }}"
               {% if ajust %}title="Ajustado à mão. Lido dos PDFs: {{ vnum(m.auto[campo]) or '—' }}"{% endif %} placeholder="—">
           {% else %}<span class="{{ 'q-ajustado' if ajust }}">{{ vnum(m[campo]) or '—' }}</span>{% endif %}</td>
         {% endfor %}
+        <td class="num">{{ vnum(m.enc_min) or '—' }}</td>
+        <td class="num">{{ vnum(m.enc_max) or '—' }}</td>
+        <td class="num q-med-fora">{{ m.fora if m.fora is not none else '—' }}</td>
+        <td class="num">{{ m.medidas if m.medidas is not none else '—' }}</td>
         {% set pf = qld.pct_fora(m) %}
         <td class="num q-med-pct">{{ (pf * 100)|num(1) ~ '%' if pf is not none else '—' }}</td>
         <td class="q-med-res">{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}</td></tr>
@@ -185,7 +191,7 @@
   </table></div>
   {% if edita_med %}
   <div class="acoes">
-    <button class="btn primario" name="acao" value="medidas">Salvar medidas</button>
+    <button class="btn primario" name="acao" value="medidas">Salvar faixa especificada</button>
     {% if it.medicoes|selectattr('ajustados')|list %}
     <button class="btn" name="acao" value="medidas_pdf" onclick="return confirm('Desfazer os ajustes manuais e voltar aos valores lidos dos PDFs?')">Voltar aos valores dos PDFs</button>
     {% endif %}
@@ -242,33 +248,29 @@
 {% endblock %}
 {% block scripts %}
 <script>
-// v5.46: % de peças fora recalculada na hora quando a faixa especificada é editada (com os valores peça a peça dos PDFs)
+// v5.46/5.50: peças fora e % recalculadas na hora quando a faixa especificada é editada (valores peça a peça dos PDFs)
 (function () {
   const f = document.getElementById('q-medidas');
   if (!f) return;
   const num = (t) => { t = (t || '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
   f.querySelectorAll('tr[data-cota]').forEach((tr) => {
     const valores = JSON.parse(tr.dataset.valores || '[]');
-    const campo = (c) => tr.querySelector(`[data-campo="${c}"]`);
-    if (!campo('esp_min')) return;
-    let foraManual = campo('fora').classList.contains('q-ajustado');
-    campo('fora').addEventListener('input', () => { foraManual = true; atualizar(); });
-    campo('medidas').addEventListener('input', atualizar);
-    ['esp_min', 'esp_max', 'enc_min', 'enc_max'].forEach((c) => campo(c).addEventListener('input', () => {
-      if (!foraManual && valores.length) {
-        const mn = num(campo('esp_min').value), mx = num(campo('esp_max').value);
-        campo('fora').value = valores.filter((v) => (mn !== null && v < mn - 1e-9) || (mx !== null && v > mx + 1e-9)).length;
-      }
-      atualizar();
-    }));
+    const mn_ = tr.querySelector('[data-campo="esp_min"]'), mx_ = tr.querySelector('[data-campo="esp_max"]');
+    if (!mn_) return;
+    const achados = [num(tr.dataset.encMin), num(tr.dataset.encMax)].filter((v) => v !== null);
     function atualizar() {
-      const fo = num(campo('fora').value), me = num(campo('medidas').value);
-      tr.querySelector('.q-med-pct').textContent = (fo !== null && me) ? (fo / me * 100).toFixed(1).replace('.', ',') + '%' : '—';
-      const mn = num(campo('esp_min').value), mx = num(campo('esp_max').value);
-      const achados = [num(campo('enc_min').value), num(campo('enc_max').value)].filter((v) => v !== null);
-      const ruim = (fo || 0) > 0 || achados.some((v) => (mn !== null && v < mn) || (mx !== null && v > mx));
+      const mn = num(mn_.value), mx = num(mx_.value);
+      const fora = (v) => (mn !== null && v < mn - 1e-9) || (mx !== null && v > mx + 1e-9);
+      let nf = null;
+      if (valores.length) {
+        nf = valores.filter(fora).length;
+        tr.querySelector('.q-med-fora').textContent = nf;
+        tr.querySelector('.q-med-pct').textContent = (nf / valores.length * 100).toFixed(1).replace('.', ',') + '%';
+      }
+      const ruim = (nf || 0) > 0 || achados.some(fora);
       tr.querySelector('.q-med-res').innerHTML = ruim ? '<span class="q-sit q-pendente">fora</span>' : '<span class="q-sit q-ok">OK</span>';
     }
+    mn_.addEventListener('input', atualizar); mx_.addEventListener('input', atualizar);
   });
 })();
 </script>

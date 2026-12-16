@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.49"
+VERSAO = "5.50"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -9975,6 +9975,9 @@ def q_item(r, produto, eventos=None, historico=False):
                          key=lambda f: (f.get("caminho") or f["nome"] or "").lower())
     rcq = q_rcq(r["id"], produto)
     meds, medidas_qtd, avisos_med = qld.agregar_medicoes([x["dados"] for x in rcq], q_ajustes_cotas(r["id"], produto))
+    for x in rcq:  # v5.50: PDF cujas peças não foram lidas: peças fora/medidas ficam "—" (com o motivo para quem olha)
+        if x["dados"].get("motivo_pecas"):
+            avisos_med.append(f"Relatório de medição {x['nome']}: {x['dados']['motivo_pecas']} (peças fora e medidas ficam \"—\")")
     # v5.46: valores peça a peça por cota (para a tela recalcular a % fora enquanto a faixa é editada)
     valores_cota = {m["cota"]: [v for x in rcq for v in (x["dados"]["cotas"].get(m["cota"]) or {}).get("valores") or []]
                     for m in meds if rcq and all((x["dados"]["cotas"].get(m["cota"]) or {}).get("valores") for x in rcq
@@ -10760,6 +10763,7 @@ def qualidade_item(iid, produto):
                 db.commit()
                 flash("Tabela de medidas voltou aos valores lidos dos PDFs.", "ok")
                 return volta
+            # v5.50: só a faixa especificada é editável; encontrado mín./máx., peças fora e medidas vêm das peças dos PDFs
             auto = {m["cota"]: m["auto"] for m in it["medicoes"]}
             erros, gravados = [], 0
             for cota in qld.COTAS:
@@ -10767,43 +10771,30 @@ def qualidade_item(iid, produto):
                     continue
                 vals = {}
                 for campo in qld.CAMPOS_AJUSTE:
-                    txt = (request.form.get(f"{cota}_{campo}") or "").strip().replace(".", "").replace(",", ".") \
-                        if campo in ("fora", "medidas") else (request.form.get(f"{cota}_{campo}") or "").strip().replace(",", ".")
-                    if txt == "":
-                        vals[campo] = None
-                        continue
+                    bruto = (request.form.get(f"{cota}_{campo}") or "").strip()
                     try:
-                        vals[campo] = int(float(txt)) if campo in ("fora", "medidas") else float(txt)
+                        vals[campo] = float(bruto.replace(",", ".")) if bruto else None
                     except ValueError:
-                        erros.append(f"Cota {cota}: valor inválido \"{request.form.get(f'{cota}_{campo}')}\"")
+                        erros.append(f"Cota {cota}: valor inválido \"{bruto}\"")
                         vals[campo] = None
-                a = auto.get(cota) or {k: None for k in qld.CAMPOS_AJUSTE}
-                atual = next((m for m in it["medicoes"] if m["cota"] == cota), {})
-                dif = {k: v for k, v in vals.items() if k not in ("fora", "medidas") and v is not None
-                       and (a.get(k) is None or abs(v - a[k]) > 1e-9)}
-                # peças fora/medidas: só é ajuste manual se o número foi mudado (ou já era manual); senão segue o cálculo
-                # peça a peça com a faixa em uso — mudar o mínimo/máximo aceitável refaz a % automaticamente
-                for k in ("fora", "medidas"):
-                    v, antes = vals.get(k), atual.get(k)
-                    if v is None:
-                        continue
-                    if (antes is None or v != antes) or k in (atual.get("ajustados") or []):
-                        if a.get(k) is None or v != a.get(k) or k in (atual.get("ajustados") or []):
-                            dif[k] = v
-                if dif.get("fora") is not None and (vals.get("medidas") or a.get("medidas") or 0) < dif["fora"]:
-                    erros.append(f"Cota {cota}: peças fora maior que as peças medidas")
-                    dif.pop("fora")
+                a = auto.get(cota) or {}
+                dif = {k: v for k, v in vals.items() if v is not None and (a.get(k) is None or abs(v - a[k]) > 1e-9)}
+                if vals.get("esp_min") is not None and vals.get("esp_max") is not None and vals["esp_min"] > vals["esp_max"]:
+                    erros.append(f"Cota {cota}: especificado mínimo maior que o máximo (não salvo)")
+                    gravados += db.execute("SELECT COUNT(*) FROM qualidade_cotas_ajuste WHERE invoice_id = ? AND produto = ?"
+                                           " AND cota = ?", (iid, produto, cota)).fetchone()[0]
+                    continue
                 db.execute("DELETE FROM qualidade_cotas_ajuste WHERE invoice_id = ? AND produto = ? AND cota = ?", (iid, produto, cota))
                 if dif:
-                    db.execute("INSERT INTO qualidade_cotas_ajuste (invoice_id, produto, cota, esp_min, esp_max, enc_min, enc_max, fora,"
-                               " medidas, ajustado_por, ajustado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                               (iid, produto, cota, *(dif.get(k) for k in qld.CAMPOS_AJUSTE), g.usuario["id"], agora()))
+                    db.execute("INSERT INTO qualidade_cotas_ajuste (invoice_id, produto, cota, esp_min, esp_max, ajustado_por,"
+                               " ajustado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               (iid, produto, cota, dif.get("esp_min"), dif.get("esp_max"), g.usuario["id"], agora()))
                     gravados += 1
             db.commit()
             for e in erros:
                 flash(e, "erro")
-            flash(f"Medidas salvas ({gravados} cota(s) com valor ajustado à mão)." if gravados else
-                  "Medidas salvas: todas iguais às lidas dos PDFs.", "ok")
+            flash(f"Faixa especificada salva ({gravados} cota(s) com faixa ajustada à mão); peças fora recalculadas." if gravados else
+                  "Faixa especificada salva: igual à dos PDFs.", "ok")
             return volta
         if acao == "rcq":
             feitos, erros = 0, []

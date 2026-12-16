@@ -130,7 +130,7 @@ def _num_br(s):
     return float(s.replace(".", "").replace(",", "."))
 
 
-LEITURA_RCQ = 2  # v5.46: versão da leitura (2 = também os valores de cada peça, para a % fora por cota)
+LEITURA_RCQ = 3  # v5.50: leitura mais robusta e com o motivo quando não lê as peças; v5.46: versão da leitura (2 = também os valores de cada peça, para a % fora por cota)
 
 
 def _fragmentos(leitor):
@@ -146,33 +146,50 @@ def _fragmentos(leitor):
     return out
 
 
-def _ler_pecas(leitor, medidas):
-    """Valores de cada peça por cota: {cota: [valores]}. medidas = cotas com valor no resumo (ordem do PDF: A..K, Hardness).
-    Cada linha de peça começa com o número da peça; os números seguintes ocupam as cotas medidas, a partir da coluna mais
-    próxima de onde cada trecho começa. Devolve None se não for possível ler com segurança."""
-    frag = _fragmentos(leitor)
+_NUM_PECA = re.compile(r"(?<![\w,.])-?\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\w,])|(?<![\w,.])-?\d+(?:,\d+)?(?![\w,.])")
+
+
+def _pecas_posicao(frag, medidas):
+    """Estratégia 1: posição de cada trecho de texto na página (colunas pelos títulos a … k e Dureza)."""
     colx = {}
-    for _n, _y, x, t in frag:  # títulos das colunas: a b c … k
-        if t in COTAS_PDF and t.upper() not in colx:
-            colx[t.upper()] = x
-    dur = [x for _n, _y, x, t in frag if t == "Dureza"]
+    for _n, _y, x, t in frag:  # títulos das colunas: a b c … k (separados ou num trecho só)
+        partes = t.split()
+        if partes and all(p_ in COTAS_PDF for p_ in partes):
+            if len(partes) == 1:
+                colx.setdefault(partes[0].upper(), x)
+    tol = [(x, t) for _n, _y, x, t in frag if re.fullmatch(r"\d+(?:,\d+)?", t)]
+    dur = [x for _n, _y, x, t in frag if t.strip().lower().startswith("dureza")]
     if dur:
         colx["Hardness"] = dur[0]
-    if any(c not in colx for c in medidas):
-        return None
-    pos = [(c, colx[c]) for c in medidas]
+    elif "K" in colx and tol:  # sem o título: valor isolado à direita da coluna k (linha de tolerância)
+        direita = [x for x, _t in tol if x > colx["K"] + 10]
+        if direita:
+            colx["Hardness"] = min(direita)
+    falta = [c for c in medidas if c not in colx]
+    if falta:
+        return None, "colunas não encontradas no PDF (" + ", ".join(falta) + ")"
+    pos = sorted(((c, colx[c]) for c in medidas), key=lambda p_: p_[1])
     linhas = {}
     for n, y, x, t in frag:  # agrupa por linha (mesma página, y a menos de 1,5 pt)
         chave = next((k for k in linhas if k[0] == n and abs(k[1] - y) < 1.5), (n, y))
         linhas.setdefault(chave, []).append((x, t))
     valores = {c: [] for c in medidas}
+    n_linhas = 0
     for chave in sorted(linhas, key=lambda k: (k[0], -k[1])):
         trechos = sorted(linhas[chave])
-        if not trechos or not re.fullmatch(r"\d{1,4}", trechos[0][1]) or trechos[0][0] > colx[medidas[0]] - 15:
+        if not trechos:
+            continue
+        x0, t0 = trechos[0]
+        m = re.match(r"(\d{1,4})(\s+.*)?$", t0)
+        if not m or x0 > pos[0][1] - 10:
             continue  # não é linha de peça (o número da peça fica à esquerda da primeira cota)
+        if m.group(2):  # número da peça e valores no mesmo trecho
+            trechos[0] = (x0 + 12, m.group(2).strip())
+        else:
+            trechos = trechos[1:]
         lidos = {}
-        for x, t in trechos[1:]:
-            nums = [_num_br(v) for v in re.findall(r"(?<![\w,])-?\d+(?:\.\d{3})*,\d+(?![\w,])|(?<![\w,])\d+(?![\w,])", t)]
+        for x, t in trechos:
+            nums = [_num_br(v) for v in _NUM_PECA.findall(t)]
             if not nums:
                 continue
             i = min(range(len(pos)), key=lambda k: abs(pos[k][1] - x))
@@ -180,12 +197,71 @@ def _ler_pecas(leitor, medidas):
                 i -= 1
             for v in nums:
                 if i >= len(pos):
-                    return None
+                    break
                 lidos[pos[i][0]] = v
                 i += 1
+        if lidos:
+            n_linhas += 1
         for c, v in lidos.items():
             valores[c].append(v)
-    return valores if any(valores.values()) else None
+    if not n_linhas:
+        return None, "linhas das peças não encontradas"
+    return valores, None
+
+
+def _pecas_texto(layout, medidas):
+    """Estratégia 2: texto do PDF linha a linha, entre a primeira tolerância e o último "Máximo" (resumo do encontrado;
+    vale também com várias páginas). Só linhas de peça com um valor para cada cota medida, na ordem (ou sem a dureza)."""
+    linhas = [x.strip() for x in layout.splitlines()]
+    ini = next((k for k, x in enumerate(linhas) if re.match(r"M[íi]nimo\b", x)), None)
+    fim = max((k for k, x in enumerate(linhas) if re.match(r"M[áa]ximo\b", x)), default=None)
+    if ini is None or fim is None or fim <= ini:
+        return None, "linhas das peças não encontradas"
+    valores = {c: [] for c in medidas}
+    for s_ in linhas[ini + 1:fim]:
+        m = re.match(r"(\d{1,4})\s+(.*)$", s_)
+        if not m:
+            continue
+        nums = [_num_br(v) for v in _NUM_PECA.findall(m.group(2))]
+        if len(nums) == len(medidas):
+            for c, v in zip(medidas, nums):
+                valores[c].append(v)
+        elif len(nums) == len(medidas) - 1 and medidas[-1] == "Hardness":
+            for c, v in zip(medidas[:-1], nums):  # dureza medida só em algumas peças (amostra)
+                valores[c].append(v)
+    return (valores, None) if any(valores.values()) else (None, "linhas das peças não encontradas")
+
+
+def _ler_pecas(leitor, layout, cotas):
+    """Valores de cada peça por cota, conferidos cota a cota com o resumo do PDF (menor e maior têm que bater).
+    Devolve ({cota: [valores]} só das cotas conferidas, motivo das que ficaram de fora ou None)."""
+    medidas = list(cotas)
+
+    def confere(vals, c):
+        v = cotas[c]
+        return bool(vals and vals.get(c)) and abs(min(vals[c]) - (v["enc_min"] or 0)) < 0.006 \
+            and abs(max(vals[c]) - (v["enc_max"] or 0)) < 0.006
+    try:
+        pos, motivo1 = _pecas_posicao(_fragmentos(leitor), medidas)
+    except Exception as e:  # noqa: BLE001 — qualquer formato inesperado só deixa a leitura por peça de fora
+        pos, motivo1 = None, f"erro na leitura por posição ({type(e).__name__})"
+    try:
+        txt, motivo2 = _pecas_texto(layout, medidas)
+    except Exception as e:  # noqa: BLE001
+        txt, motivo2 = None, f"erro na leitura do texto ({type(e).__name__})"
+    saida, faltam = {}, []
+    for c in medidas:
+        if confere(pos, c):
+            saida[c] = pos[c]
+        elif confere(txt, c):
+            saida[c] = txt[c]
+        else:
+            faltam.append(c)
+    motivo = None
+    if faltam:
+        detalhe = motivo1 or motivo2 or "o menor e o maior valor das peças não batem com o resumo do PDF"
+        motivo = f"valores peça a peça não lidos para {', '.join('Dureza' if c == 'Hardness' else c for c in faltam)}: {detalhe}"
+    return saida, motivo
 
 
 def ler_rcq(conteudo):
@@ -237,16 +313,12 @@ def ler_rcq(conteudo):
         if fmin is None and fmax is None:
             continue
         cotas["Hardness" if rot == "dureza" else rot.upper()] = {"esp_min": emin, "esp_max": emax, "enc_min": fmin, "enc_max": fmax}
-    # v5.46: valores peça a peça, conferidos com o resumo (menor e maior de cada cota têm que bater); senão ficam de fora
-    try:
-        pecas = _ler_pecas(leitor, list(cotas))
-    except Exception:
-        pecas = None
-    if pecas and all(pecas.get(c) and abs(min(pecas[c]) - (v["enc_min"] or 0)) < 1e-6 and abs(max(pecas[c]) - (v["enc_max"] or 0)) < 1e-6
-                     for c, v in cotas.items()):
-        for c, v in cotas.items():
+    # v5.46/5.50: valores peça a peça, conferidos cota a cota com o resumo (menor e maior têm que bater)
+    pecas, motivo_pecas = _ler_pecas(leitor, layout, cotas)
+    for c, v in cotas.items():
+        if c in pecas:
             v["valores"] = pecas[c]
-    return {"leitura": LEITURA_RCQ, "codigo": codigo.strip(), "descricao": descricao.strip(), "fatura": campo("Fatura"), "lote": campo("Lote").split()[0] if campo("Lote") else "",
+    return {"leitura": LEITURA_RCQ, "motivo_pecas": motivo_pecas, "codigo": codigo.strip(), "descricao": descricao.strip(), "fatura": campo("Fatura"), "lote": campo("Lote").split()[0] if campo("Lote") else "",
             "sequencia": seq.group(1) if seq else "", "qtd": _num_br(qtd.group(1)) if qtd else None,
             "amostra": campo("Amostra"), "data": f"{data.group(3)}-{data.group(2)}-{data.group(1)}" if data else None, "cotas": cotas}
 
@@ -255,7 +327,7 @@ def fora_da_faixa(v, emin, emax):
     return (emin is not None and v < emin - 1e-9) or (emax is not None and v > emax + 1e-9)
 
 
-CAMPOS_AJUSTE = ("esp_min", "esp_max", "enc_min", "enc_max", "fora", "medidas")
+CAMPOS_AJUSTE = ("esp_min", "esp_max")  # v5.50: só a faixa especificada é editável; o resto vem das peças medidas
 
 
 def agregar_medicoes(relatorios, ajustes=None):
@@ -280,23 +352,15 @@ def agregar_medicoes(relatorios, ajustes=None):
                "enc_max": max(maxs) if maxs else None, "fora": None, "medidas": None}
         auto = dict(lin)
         aj = {k: v for k, v in (ajustes.get(cota) or {}).items() if k in CAMPOS_AJUSTE and v is not None}
-        lin.update({k: v for k, v in aj.items() if k in ("esp_min", "esp_max", "enc_min", "enc_max")})
+        lin.update(aj)
         if all(v.get("valores") for v in vals):  # peça a peça, comparado com a especificação em uso (ajustada ou não)
             todos = [x for v in vals for x in v["valores"]]
             lin["medidas"] = auto["medidas"] = len(todos)
             lin["fora"] = sum(1 for x in todos if fora_da_faixa(x, lin["esp_min"], lin["esp_max"]))
             auto["fora"] = sum(1 for x in todos if fora_da_faixa(x, auto["esp_min"], auto["esp_max"]))
-        lin.update({k: int(v) for k, v in aj.items() if k in ("fora", "medidas")})
         lin["ajustados"] = sorted(aj)
         lin["auto"] = auto
         linhas.append(lin)
-    for cota, aj in ajustes.items():  # cota só informada à mão (nenhum PDF traz)
-        if cota in COTAS and not any(x["cota"] == cota for x in linhas) and any(aj.get(k) is not None for k in CAMPOS_AJUSTE):
-            lin = {"cota": cota, **{k: aj.get(k) for k in CAMPOS_AJUSTE}, "ajustados": sorted(k for k in CAMPOS_AJUSTE if aj.get(k) is not None),
-                   "auto": {k: None for k in CAMPOS_AJUSTE}}
-            for k in ("fora", "medidas"):
-                lin[k] = int(lin[k]) if lin[k] is not None else None
-            linhas.append(lin)
     linhas.sort(key=lambda x: COTAS.index(x["cota"]))
     qtds = [r["qtd"] for r in relatorios if r.get("qtd")]
     return linhas, (sum(qtds) if qtds else None), avisos

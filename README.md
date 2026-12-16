@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.49)
+# Controle de Invoices e Descontos (v5.50)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -434,6 +434,8 @@ v5.47: **Gráfico de colunas com a tendência de A no relatório de qualidade** 
 v5.48: **Recorrência de defeitos no relatório de qualidade** — no histórico do item (abaixo do gráfico de colunas), o PDF mostra a tabela "Defect recurrence": cada defeito encontrado no lote atual e a porcentagem de peças inspecionadas com esse defeito em cada lote, do 5º invoice anterior até o atual (que fica destacado na última coluna). "–" = defeito não encontrado no lote; as células ficam mais vermelhas quanto maior a porcentagem. Os defeitos ocultados de cada invoice não entram, e lotes mais antigos que os 5 anteriores nunca aparecem.
 
 v5.49: **Aguardando retirada no aeroporto** — na aba Importação, um invoice desembaraçado que ainda não tem a data programada de chegada aparece com o status "Aguardando retirada no aeroporto" (com "sem previsão de entrega" ao lado). Com a data preenchida, volta a "Desembaraçado — em transporte para a Quinelato".
+
+v5.50: **Medições peça a peça** — na tela do item do relatório de qualidade, a tabela de medições só deixa editar o especificado mínimo e máximo. Encontrado mín./máx., peças fora, peças medidas e % fora são calculados pelo sistema a partir da medida de cada peça nos relatórios de medição (RCQ) e aparecem só para consulta; ao mudar a faixa especificada, as peças fora e o % são recalculados na hora (na tela, no PDF e no envio). A leitura peça a peça ficou mais robusta (relatórios com várias páginas, colunas desalinhadas, dureza medida só em parte das peças) e, quando um PDF não pode ser lido peça a peça, a tela mostra o motivo. Os PDFs já enviados são relidos automaticamente.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
