@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.55"
+VERSAO = "5.56"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -7148,6 +7148,9 @@ def sistema():
                            anexos_qtd=uso[0], anexos_bytes=uso[1], contagem_invoices=contagem_invoices,
                            rede_mapeamentos=config("rede_mapeamentos", ""),
                            pasta_fotos=pasta_fotos_rede(), pasta_fotos_acesso=bool(pasta_fotos_servidor()),
+                           pastas_rede_usuario=config("pastas_rede_usuario") or "",
+                           usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'importacao', 'cqr')"
+                                                            " ORDER BY nome").fetchall(),
                            pastas_fotos_pendentes=pastas_fotos_pendentes(),
                            pasta_invoices=pasta_invoices_rede(), pasta_invoices_acesso=bool(pasta_invoices_servidor()),
                            pastas_pendentes=pastas_rede_pendentes(),
@@ -9791,7 +9794,7 @@ def criar_pastas_no_servidor(ids=None):
 def aviso_pastas_rede():
     """Aviso do topo da página (Importação e Engenharia): pastas que o navegador precisa criar.
     v5.43: dois grupos, a pasta dos invoices (medições) e a das fotos (com uma subpasta por código de item)."""
-    if not g.usuario or g.usuario["perfil"] not in ("importacao", "admin"):
+    if not g.usuario or not responsavel_pastas_rede():
         return None
     grupos = []
     if pasta_invoices_rede() and not pasta_invoices_servidor():
@@ -9810,11 +9813,23 @@ def aviso_pastas_rede():
 app.jinja_env.globals["aviso_pastas_rede"] = aviso_pastas_rede
 
 
+def responsavel_pastas_rede(usuario=None):
+    """v5.56: só o navegador do usuário escolhido em Sistema cria as pastas da rede (nem todos têm acesso à pasta).
+    Sem escolha: qualquer usuário da Engenharia de Processos (admin)."""
+    u = usuario or g.usuario
+    if not u:
+        return False
+    escolhido = config("pastas_rede_usuario")
+    if escolhido and str(escolhido).isdigit():
+        return u["id"] == int(escolhido)
+    return u["perfil"] == "admin"
+
+
 @app.route("/pastas-rede/criadas", methods=["POST"])
 @login_obrigatorio
 def pastas_rede_criadas():
     """O navegador avisa quais pastas criou: {id: [nome da pasta do fornecedor, nome da pasta do invoice]}."""
-    if not pode("importacao"):
+    if not responsavel_pastas_rede():
         abort(403)
     try:
         feitas = json.loads(request.form.get("feitas") or "{}")
@@ -9838,6 +9853,13 @@ def pastas_rede_criadas():
 @app.route("/sistema/pasta-invoices", methods=["POST"])
 @somente_admin
 def sistema_pasta_invoices():
+    if request.form.get("acao") == "responsavel":  # v5.56: de quem é o navegador que cria as pastas
+        v = request.form.get("usuario", "").strip()
+        ok = v.isdigit() and get_db().execute("SELECT 1 FROM usuarios WHERE id = ?", (int(v),)).fetchone()
+        salvar_config("pastas_rede_usuario", v if ok else None)
+        get_db().commit()
+        flash("Responsável pela criação das pastas salvo.", "ok")
+        return redirect(url_for("sistema") + "#rede")
     if request.form.get("acao") == "fotos":  # v5.43: pasta das fotos dos defeitos
         v = normalizar_caminho(request.form.get("pasta", ""))
         if v and not RE_CAMINHO_REDE.match(v.rstrip("\\") + "\\x"):

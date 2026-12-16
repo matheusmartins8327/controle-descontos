@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.55)
+# Controle de Invoices e Descontos (v5.56)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -446,6 +446,8 @@ v5.53: **Relatórios de qualidade só dos próximos invoices** — a aba Relató
 v5.54: **Novo fluxo dos relatórios de qualidade** — 1) **Envio para aprovação**: o CQR liga as fotos aos defeitos, confere fotos e medições, revisa o relatório (inclusive os textos em inglês) e clica em "Enviar para aprovação" (na tela do item ou marcando vários itens na tela do invoice); 2) **Pendente de aprovação**: a Engenharia de Processos aprova ou devolve ao CQR com a justificativa, e o CQR corrige e envia de novo; 3) **Enviado**: os aprovados aguardam o envio ao fornecedor (o envio automático diário continua desativado; por enquanto, marque como enviado). Fora do fluxo, a coluna **Aguardando dados** diz o que falta em cada item: relatório de medição e/ou inspeção de recebimento (extrato do Agregador MEGA). Item que não terá medição pode ser marcado pelo CQR como "sem relatório de medição". A última coluna conta os itens que não geram relatório. Dados mudados depois da aprovação fazem o item voltar a "Pendente de aprovação".
 
 v5.55: **Pastas da rede criadas automaticamente** — ao registrar a data real de chegada, as pastas Fornecedor › Invoice (medições) e Fornecedor › Invoice › Códigos (fotos) são criadas sozinhas: pelo servidor, quando ele enxerga a rede, ou pelo navegador de quem estiver usando o sistema (Chrome/Edge), sem aviso, quando a pasta da rede já foi autorizada nele. O aviso com o botão só aparece quando falta autorizar; basta autorizar uma vez escolhendo "Permitir em todas as visitas". Pastas que já existem (mesmo com maiúsculas/minúsculas ou espaços diferentes) são reaproveitadas, nunca duplicadas.
+
+v5.56: **Um único responsável pela criação das pastas** — em Sistema › Pastas dos invoices na rede, escolha o usuário cujo navegador cria as pastas (nem todos têm acesso à pasta da rede). Só ele vê o aviso e só o navegador dele cria as pastas, automaticamente, assim que abre o sistema. Sem escolha, vale qualquer usuário da Engenharia de Processos; a Importação deixa de ver o aviso.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
