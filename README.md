@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.44)
+# Controle de Invoices e Descontos (v5.45)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -424,6 +424,8 @@ v5.42: **Pasta do invoice criada na rede na chegada** — quando a data real de 
 v5.43: **Pasta das fotos na rede e leitura das duas pastas nos Relatórios de qualidade** — além da pasta dos invoices (*Fornecedor › Invoice*, onde o CQR salva os relatórios de medição RCQ 43), o sistema cria uma segunda estrutura para as fotos dos defeitos: *Fornecedor › Invoice › Código do item*, com uma subpasta para cada código cadastrado no invoice. Ela é configurada em **Sistema → Pastas dos invoices na rede → Pasta das fotos dos defeitos** e criada no mesmo momento e pelo mesmo aviso "Criar agora" da pasta do invoice. Na aba Relatórios de qualidade, os botões **Ler as medições** e **Ler as fotos** leem as duas pastas: no Chrome ou no Edge a pasta é escolhida só na primeira vez e fica lembrada; nos outros navegadores, escolhe-se a pasta a cada leitura. Só os arquivos novos ou alterados são enviados, e as fotos são reduzidas antes do envio. As fotos podem ter qualquer nome; elas aparecem na tela do item em **"Fotos da pasta da rede ainda não usadas"**, e quem monta o relatório escolhe o defeito de cada foto e clica em "Usar no relatório" (dá para trocar o defeito ou "Tirar do relatório" depois). Foto da pasta sem defeito não vai ao fornecedor e não trava a aprovação. Foto alterada na pasta troca a imagem e mantém o defeito; foto apagada no sistema não volta. Só são carregadas fotos de invoices com relatórios de qualidade em andamento. A pasta das medições passa a ser a própria pasta dos invoices (o campo separado da v5.38 saiu do Sistema).
 
 v5.44: ao **criar um usuário** (ou trocar a senha dele em Usuários), o administrador pode definir uma senha de qualquer tamanho; o mínimo de 8 caracteres saiu dessa tela. A senha inicial continua obrigatória ao criar o usuário.
+
+v5.45: **Soma das quantidades no invoice** — na tabela de itens do invoice, a linha "Valor total do invoice" mostra também a soma das quantidades, na coluna Quantidade. As taxas extras (linhas sem código) não entram nessa soma.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
