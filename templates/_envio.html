@@ -8,7 +8,7 @@
 {%- endmacro %}
 
 {% macro envio_parceiros(r, voltar) %}
-{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+{% if g.usuario.perfil in ('importacao', 'admin', 'engenharia') and not r.cancelado_em %}
 <div class="envio-parceiros">
   {% for quem, campo, rotulo, _curto in PARCEIROS %}
   {% set nome = r[campo] %}{% set em = r[quem ~ '_enviado_em'] %}
@@ -34,7 +34,7 @@
 
 {# v5.19: versão compacta para a linha do invoice na aba Importação (campos ligados a formulários ocultos) #}
 {% macro envio_chips(r) %}
-{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+{% if g.usuario.perfil in ('importacao', 'admin', 'engenharia') and not r.cancelado_em %}
 <span class="envio-chips">
   {% for quem, campo, _rotulo, curto in PARCEIROS %}
   {% set nome = r[campo] %}{% set em = r[quem ~ '_enviado_em'] %}
@@ -56,7 +56,7 @@
 {% endmacro %}
 
 {% macro envio_forms(r, voltar) %}
-{% if g.usuario.perfil in ('importacao', 'admin') and not r.cancelado_em %}
+{% if g.usuario.perfil in ('importacao', 'admin', 'engenharia') and not r.cancelado_em %}
 {% for quem, _c, _r, _cu in PARCEIROS %}<form id="f-envio-{{ quem }}-{{ r.id }}" method="post" action="{{ url_for('envio_parceiro', id=r.id, quem=quem) }}" class="oculto">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ voltar }}"></form>
 <form id="f-nome-{{ quem }}-{{ r.id }}" method="post" action="{{ url_for('parceiro_nome', id=r.id, quem=quem) }}" class="oculto">

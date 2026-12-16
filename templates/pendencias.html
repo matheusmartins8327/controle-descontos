@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block titulo %}Pendências{% endblock %}
 {% block conteudo %}
+{% set setor_usuario = 'admin' if g.usuario.perfil == 'engenharia' else g.usuario.perfil %}
 <h1>Pendências</h1>
 <p class="sub">Pendências de todos os setores. As do seu setor aparecem no topo; cada setor só preenche as informações da sua parte.</p>
 
 <section class="fluxo cards-pend">
   {% for k, nome in SETORES.items() %}
-  <div class="fluxo-etapa {{ 'sel' if g.usuario.perfil == k }}"><span class="n">{{ por_setor[k] }} <small>pendência{{ 's' if por_setor[k] != 1 }}</small></span><span class="rot">{{ nome }}</span></div>
+  <div class="fluxo-etapa {{ 'sel' if setor_usuario == k }}"><span class="n">{{ por_setor[k] }} <small>pendência{{ 's' if por_setor[k] != 1 }}</small></span><span class="rot">{{ nome }}</span></div>
   {% endfor %}
   <div class="fluxo-etapa {{ 'alerta-card' if vencidas }}"><span class="n">{{ vencidas }} <small>vencida{{ 's' if vencidas != 1 }}</small></span><span class="rot">Vencidas</span><small>{{ atencao }} vencem em até 7 dias ou precisam de correção</small></div>
 </section>
@@ -19,7 +20,7 @@
   <div class="rolagem">
   <table class="tabela-filtro" data-rotulo="pendências">
     <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="lista">O que fazer</th><th data-filtro="lista">Setor</th><th data-filtro="texto" data-tipo="data">Data</th><th class="num" data-filtro="lista" data-tipo="numero">Valor</th><th data-filtro="nenhum"></th></tr></thead>
-    {% for grupo, titulo in [(minhas, 'Minhas pendências · ' ~ SETORES.get(g.usuario.perfil, '')), (outras, 'Pendências de outros setores' if minhas or g.usuario.perfil in SETORES else 'Pendências dos setores')] if grupo %}
+    {% for grupo, titulo in [(minhas, 'Minhas pendências · ' ~ SETORES.get(setor_usuario, '')), (outras, 'Pendências de outros setores' if minhas or setor_usuario in SETORES else 'Pendências dos setores')] if grupo %}
     <tbody class="grupo-pend {{ 'outras' if grupo is sameas outras }}">
       <tr class="titulo-grupo"><th colspan="7">{{ titulo }} <span class="cont">{{ grupo|length }}</span></th></tr>
     {% for p in grupo %}

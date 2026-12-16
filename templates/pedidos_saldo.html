@@ -7,7 +7,7 @@
   <a class="btn pequeno" href="{{ url_for('pedidos_saldo', fmt='xlsx') }}">Excel</a>
   <a class="btn pequeno" href="{{ url_for('pedidos_saldo', fmt='pdf') }}">PDF</a></h1>
 <p class="sub">Um item por pedido, ordenado pela data de entrega. É nessa ordem que os invoices consomem o saldo.</p>
-{{ aviso_consumo(ativos, g.usuario.perfil == 'admin') }}
+{{ aviso_consumo(ativos, eh_engenharia()) }}
 <section class="bloco">
   {% if linhas %}
   <div class="rolagem">

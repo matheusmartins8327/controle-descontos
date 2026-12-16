@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.57)
+# Controle de Invoices e Descontos (v5.58)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -450,6 +450,8 @@ v5.55: **Pastas da rede criadas automaticamente** — ao registrar a data real d
 v5.56: **Um único responsável pela criação das pastas** — em Sistema › Pastas dos invoices na rede, escolha o usuário cujo navegador cria as pastas (nem todos têm acesso à pasta da rede). Só ele vê o aviso e só o navegador dele cria as pastas, automaticamente, assim que abre o sistema. Sem escolha, vale qualquer usuário da Engenharia de Processos; a Importação deixa de ver o aviso.
 
 v5.57: **Trocar de conta** — no menu da conta (canto superior direito) aparece a lista das contas que já entraram neste navegador: um clique entra na outra conta sem digitar a senha de novo. **+ Adicionar outra conta** abre a tela de entrada mantendo as contas já salvas; o **×** ao lado de uma conta a esquece neste navegador. A tela de entrada também mostra as contas salvas. Por segurança: **Sair** tira a conta atual da lista (para entrar nela de novo, só com a senha); **Sair de todas as contas** esquece todas; a conta salva deixa de valer quando a senha é trocada (inclusive quando o administrador a redefine), quando o usuário é desativado ou depois de 30 dias sem entrar nela pela senha. Ficam salvas até 5 contas por navegador. Use só em computador de uso pessoal.
+
+v5.58: novo perfil **Engenharia de Processos** no cadastro de usuários (Administração → Usuários). Ele faz tudo o que era do setor da Engenharia: inspeções e importação da planilha do MEGA, reclassificações, descontos e versões do relatório ao fornecedor, descontos avulsos, liberação/bloqueio do pagamento após a HAWB, cancelamento de invoices, pedidos de compra (ativar consumo, excluir), correções em lançamentos e aprovação dos relatórios de qualidade. Recebe as pendências e os e-mails do setor da Engenharia (junto com o Administrador) e vê "Minhas pendências" da Engenharia. Ficam **só com o Administrador**: Usuários, Sistema, E-mails automáticos, Carga de histórico, "Tratar como histórico" e excluir invoices. Os usuários atuais não mudam: para separar, crie a sua conta com o perfil Engenharia de Processos e deixe a conta de administrador só para a administração.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

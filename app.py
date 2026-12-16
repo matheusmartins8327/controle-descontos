@@ -58,13 +58,14 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.57"
+VERSAO = "5.58"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
 # ---------------------------------------------------------------------------
 PERFIS = {
     "admin": "Administrador",
+    "engenharia": "Engenharia de Processos",  # v5.58: tudo da Engenharia, sem Usuários/Sistema/E-mails/Carga de histórico
     "importacao": "Importação",
     "financeiro": "Financeiro",
     "consulta": "Consulta (somente leitura)",
@@ -1062,6 +1063,25 @@ def login_obrigatorio(view):
     return wrapper
 
 
+PERFIS_ENGENHARIA = ("admin", "engenharia")
+
+
+def eh_engenharia(u=None):
+    """v5.58: Engenharia de Processos = perfil "engenharia" ou o Administrador (que continua podendo tudo)."""
+    u = u if u is not None else g.get("usuario")
+    return u is not None and u["perfil"] in PERFIS_ENGENHARIA
+
+
+def somente_engenharia(view):
+    @wraps(view)
+    @login_obrigatorio
+    def wrapper(*args, **kwargs):
+        if not eh_engenharia():
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapper
+
+
 def somente_admin(view):
     @wraps(view)
     @login_obrigatorio
@@ -1074,7 +1094,11 @@ def somente_admin(view):
 
 def pode(perfil_necessario):
     """Administrador pode executar qualquer etapa."""
-    return g.usuario is not None and g.usuario["perfil"] in ("admin", perfil_necessario)
+    if g.usuario is None:
+        return False
+    if g.usuario["perfil"] == "engenharia":  # v5.58: a Engenharia faz o que era do setor "admin" e da qualidade (CQR)
+        return perfil_necessario in ("admin", "engenharia", "cqr")
+    return g.usuario["perfil"] in ("admin", perfil_necessario)
 
 
 ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
@@ -1527,7 +1551,7 @@ def gravar_deducao(did, iid, numero_destino, valor, moeda, origem_txt):
 
 app.jinja_env.globals.update(
     ANEXO_MAX_MB=ANEXO_MAX_MB,
-    csrf_token=lambda: csrf_token(), PERFIS=PERFIS, SETORES=SETORES, MOEDAS=MOEDAS, CONDICOES=CONDICOES, SITUACOES=SITUACOES,
+    csrf_token=lambda: csrf_token(), eh_engenharia=lambda: eh_engenharia(), PERFIS=PERFIS, SETORES=SETORES, MOEDAS=MOEDAS, CONDICOES=CONDICOES, SITUACOES=SITUACOES,
     CAMPOS_ETAPA=CAMPOS_ETAPA, TITULO_ETAPA=TITULO_ETAPA, SITUACOES_EXIGENCIA=SITUACOES_EXIGENCIA, OPCOES_EXIGENCIA=OPCOES_EXIGENCIA, CAMPOS_EXIGENCIA=CAMPOS_EXIGENCIA, ORDEM_LOGISTICA=ORDEM_LOGISTICA, CORES_CANAL=CORES_CANAL,
     STATUS_DESCONTO=STATUS_DESCONTO, TIPOS_PAGAMENTO=TIPOS_PAGAMENTO,
     pode=lambda perfil: pode(perfil), qualidade_ativa=lambda: qualidade_ativa(), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
@@ -1822,6 +1846,8 @@ def listar_pendencias(invoices, perfil=None, pagamentos_futuros=False):
     pagamentos_futuros=True mantém todos (resumo semanal do Financeiro por e-mail)."""
     perfil = perfil or g.usuario["perfil"]
     adm = imp = fin = True
+    if perfil == "engenharia":  # v5.58: o setor da Engenharia nas pendências continua sendo "admin"
+        perfil = "admin"
     ver_envio = perfil in ("importacao", "admin")  # v5.18: pendências de envio ao agente/despachante
     pend = []
 
@@ -2919,7 +2945,7 @@ def envio_parceiro(id, quem):
     Não trava o processo; sem a marcação fica pendência da Importação."""
     if quem not in PARCEIROS_ENVIO:
         abort(404)
-    if g.usuario["perfil"] not in ("importacao", "admin"):
+    if g.usuario["perfil"] not in ("importacao", "admin", "engenharia"):
         abort(403)
     r = carregar_invoice(id)
     campo_nome, rotulo = PARCEIROS_ENVIO[quem]
@@ -2947,7 +2973,7 @@ def parceiro_nome(id, quem):
     e tela do invoice). Grava no cadastro do invoice, como se fosse corrigido no formulário."""
     if quem not in PARCEIROS_ENVIO:
         abort(404)
-    if g.usuario["perfil"] not in ("importacao", "admin"):
+    if g.usuario["perfil"] not in ("importacao", "admin", "engenharia"):
         abort(403)
     r = carregar_invoice(id)
     if r["cancelado_em"]:
@@ -3589,7 +3615,7 @@ def deducao_avulsa_acao(xid, acao):
 
 
 @app.route("/descontos/avulsos", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_avulso_novo():
     """A Engenharia de Processos cadastra um desconto avulso para um fornecedor (sem invoice), com justificativa."""
     f = request.form
@@ -3619,7 +3645,7 @@ def desconto_avulso_novo():
 
 
 @app.route("/descontos/avulsos/<int:aid>/encerrar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_avulso_encerrar(aid):
     """Cancela o saldo ainda não deduzido (as deduções já feitas continuam no histórico)."""
     db = get_db()
@@ -3648,7 +3674,7 @@ def segurado_possivel(r, valor_final):
 
 
 @app.route("/invoices/<int:id>/inspecao", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def invoice_inspecao(id):
     r = carregar_invoice(id)
     volta = redirect(url_for("invoice_detalhe", id=id) + "#inspecao")
@@ -3747,7 +3773,7 @@ def alterar_status_desconto(r, d, status):
 
 
 @app.route("/descontos/<int:did>/status", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_status(did):
     d = get_db().execute("SELECT * FROM descontos WHERE id = ?", (did,)).fetchone()
     if d is None:
@@ -3766,7 +3792,7 @@ def desconto_status(did):
 
 
 @app.route("/descontos/<int:did>/revalidar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_revalidar(did):
     db = get_db()
     d = db.execute("SELECT * FROM descontos WHERE id = ?", (did,)).fetchone()
@@ -4132,7 +4158,7 @@ def sistema_tratar_historico():
 
 
 @app.route("/invoices/<int:id>/cancelar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def invoice_cancelar(id):
     r = carregar_invoice(id)
     motivo = request.form.get("motivo", "").strip()
@@ -4357,7 +4383,7 @@ def religar_grupos():
 def fornecedores_mega():
     """Relação entre o nome do fornecedor no MEGA e no sistema."""
     db = get_db()
-    admin = g.usuario["perfil"] == "admin"
+    admin = eh_engenharia()
     if request.method == "POST":
         if not admin:
             abort(403)
@@ -4581,7 +4607,7 @@ def inspecoes():
     lista.sort(key=lambda r: r["data"], reverse=True)
     importacoes = db.execute("SELECT m.*, u.nome AS usuario FROM inspecao_importacoes m LEFT JOIN usuarios u"
                              " ON u.id = m.criado_por ORDER BY m.id DESC LIMIT 5").fetchall()
-    return render_template("inspecoes.html", lista=lista, importacoes=importacoes, admin=g.usuario["perfil"] == "admin",
+    return render_template("inspecoes.html", lista=lista, importacoes=importacoes, admin=eh_engenharia(),
                            pendentes_total=len(set().union(*[r["pendentes"] for r in lista])) if lista else 0)
 
 
@@ -4633,7 +4659,7 @@ def eventos_excluidos_na_base(regras):
 
 
 @app.route("/inspecoes/regras", methods=["GET", "POST"])
-@somente_admin
+@somente_engenharia
 def inspecoes_regras():
     """Regras de exclusão (o que não entra na base) e limpeza dos eventos já importados que batem com elas."""
     from collections import Counter
@@ -4690,7 +4716,7 @@ def inspecoes_regras():
 
 
 @app.route("/inspecoes/importar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def inspecoes_importar():
     arq = request.files.get("arquivo")
     if not arq or not arq.filename.lower().endswith((".xlsx", ".xlsm")):
@@ -4751,7 +4777,7 @@ def carregar_previa(token):
 
 
 @app.route("/inspecoes/importar/<token>", methods=["GET", "POST"])
-@somente_admin
+@somente_engenharia
 def inspecoes_previa(token):
     dados, caminho = carregar_previa(token)
     if dados is None:
@@ -4855,7 +4881,7 @@ def inspecao_grupo(grupo):
     return render_template("inspecao_grupo.html", grupo=grupo, eventos=linhas, r=r, por_item=por_item, totais=totais,
                            total=sum(totais.values()), pendentes=pendentes, e0=eventos[0], grupos_def=list(grupos_def.values()),
                            calc=calc, versoes=versoes, reclass=reclass, ajustes_hist=ajustes_hist, falhas_conhecidas=falhas_conhecidas(grupo),
-                           versao_json=lambda v: json.loads(v["linhas"]), admin=g.usuario["perfil"] == "admin")
+                           versao_json=lambda v: json.loads(v["linhas"]), admin=eh_engenharia())
 
 
 # ---------------------------------------------------------------------------
@@ -5088,7 +5114,7 @@ def mensagem_reclass(feitos, pecas, para, erro, comentario=None):
 
 
 @app.route("/inspecoes/<path:grupo>/conferir-vinculo", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def inspecao_conferir_vinculo(grupo):
     """v4.83: confere na hora se os eventos ligados ao invoice batem com ele (NF ou número)."""
     iid = int(grupo[4:]) if grupo.startswith("inv:") and grupo[4:].isdigit() else None
@@ -5110,7 +5136,7 @@ def inspecao_conferir_vinculo(grupo):
 
 
 @app.route("/inspecoes/<path:grupo>/reclassificar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def inspecao_reclassificar(grupo):
     """Reclassificação em lote (eventos marcados) ou parcial (parte da quantidade de um evento), sempre com motivo."""
     db = get_db()
@@ -5181,7 +5207,7 @@ def inspecoes_base():
     conferir_vinculos_uma_vez()
     if religar_grupos():  # v4.85: NF ou número cadastrados depois da importação
         db.commit()
-    admin = g.usuario["perfil"] == "admin"
+    admin = eh_engenharia()
     if request.method == "POST":
         if not admin:
             abort(403)
@@ -5295,7 +5321,7 @@ def inspecoes_base_xlsx():
 
 
 @app.route("/invoices/<int:id>/desconto-ajuste", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_ajuste(id):
     """Ajuste do % de C/D de um item ou do invoice inteiro (vazio = volta à política), sempre com motivo."""
     r = carregar_invoice(id)
@@ -5324,7 +5350,7 @@ def desconto_ajuste(id):
 
 
 @app.route("/invoices/<int:id>/desconto-versao", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_versao(id):
     """Salva uma versão do cálculo (a 1ª vai para o fornecedor; as seguintes são revisões, com motivo).
     Se o inspecionado não bate com o invoice, pede confirmação antes."""
@@ -5358,7 +5384,7 @@ def desconto_versao(id):
 
 
 @app.route("/invoices/<int:id>/versoes/<int:versao>/excluir", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def desconto_versao_excluir(id, versao):
     """v4.70: apaga a última versão do desconto (ex.: revisão feita como teste). Se ela já tinha sido registrada/enviada,
     desfaz o efeito no desconto do invoice: revisão → o desconto volta ao valor anterior; versão 1 → o desconto é apagado
@@ -5580,7 +5606,7 @@ def aplicar_versao_no_desconto(r, v, conteudo, nome):
 
 
 @app.route("/invoices/<int:id>/relatorio/<int:versao>", methods=["GET", "POST"])
-@somente_admin
+@somente_engenharia
 def relatorio_fornecedor(id, versao):
     """Prévia do Excel e do e-mail ao fornecedor; o envio só acontece depois da validação na prévia."""
     r = carregar_invoice(id)
@@ -5711,7 +5737,7 @@ def relatorio_fornecedor(id, versao):
 @login_obrigatorio
 def politicas_desconto():
     db = get_db()
-    admin = g.usuario["perfil"] == "admin"
+    admin = eh_engenharia()
     if request.method == "POST":
         if not admin:
             abort(403)
@@ -5762,7 +5788,7 @@ def traducoes():
     """Glossário PT -> EN por termo. Os termos pendentes (usados nos eventos e ainda sem tradução) ficam no topo."""
     from collections import Counter
     db = get_db()
-    admin = g.usuario["perfil"] == "admin"
+    admin = eh_engenharia()
     if request.method == "POST":
         if not admin:
             abort(403)
@@ -5927,7 +5953,7 @@ def fornecedor_config(fid):
             abort(403)
         acao = request.form.get("acao")
         if acao == "sem_desconto":  # v4.81: só a Engenharia de Processos
-            if g.usuario["perfil"] != "admin":
+            if not eh_engenharia():
                 abort(403)
             ligar = 1 if request.form.get("sem_desconto") == "1" else 0
             if ligar != (f["sem_desconto"] or 0):
@@ -5993,7 +6019,7 @@ def fornecedor_config(fid):
         if f["sem_desconto_por"] else None
     return render_template("fornecedor_config.html", f=f, condicao=condicao_fornecedor(fid),
                            lembretes=lembretes_ativos(fid), historico=historico, pode_editar=pode_editar,
-                           admin=g.usuario["perfil"] == "admin", quem_sd=quem_sd["nome"] if quem_sd else None)
+                           admin=eh_engenharia(), quem_sd=quem_sd["nome"] if quem_sd else None)
 
 
 @app.route("/api/fornecedor-info")
@@ -7263,7 +7289,7 @@ def sistema():
                            rede_mapeamentos=config("rede_mapeamentos", ""),
                            pasta_fotos=pasta_fotos_rede(), pasta_fotos_acesso=bool(pasta_fotos_servidor()),
                            pastas_rede_usuario=config("pastas_rede_usuario") or "",
-                           usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'importacao', 'cqr')"
+                           usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'engenharia', 'importacao', 'cqr')"
                                                             " ORDER BY nome").fetchall(),
                            pastas_fotos_pendentes=pastas_fotos_pendentes(),
                            pasta_invoices=pasta_invoices_rede(), pasta_invoices_acesso=bool(pasta_invoices_servidor()),
@@ -7552,7 +7578,7 @@ def lancamento_excluir(lid):
     l = db.execute("SELECT * FROM lancamentos WHERE id = ?", (lid,)).fetchone()
     if l is None:
         abort(404)
-    if l["lancado_erp"] and g.usuario["perfil"] != "admin":
+    if l["lancado_erp"] and not eh_engenharia():
         flash("Este custo já foi lançado no MEGA pelo Financeiro: para excluí-lo, peça ao Financeiro para desmarcar "
               "o lançamento no MEGA antes (assim o ajuste no MEGA não se perde).", "erro")
         return voltar_lancamentos(l["invoice_id"])
@@ -7651,7 +7677,7 @@ app.jinja_env.filters["tamanho"] = fmt_tamanho
 
 def pode_anexar():
     """Importação, Financeiro e Administrador podem anexar arquivos aos lançamentos."""
-    return g.usuario is not None and g.usuario["perfil"] in ("admin", "importacao", "financeiro")
+    return g.usuario is not None and g.usuario["perfil"] in ("admin", "engenharia", "importacao", "financeiro")
 
 
 def remover_arquivos(anexos):
@@ -8039,7 +8065,7 @@ def invoice_assinado_anexar(id):
 
 
 @app.route("/invoices/<int:id>/liberar-pagamento", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def pagamento_liberar(id):
     """A Engenharia de Processos libera ao Financeiro o pagamento das parcelas após a HAWB."""
     r = carregar_invoice(id)
@@ -8058,7 +8084,7 @@ def pagamento_liberar(id):
 
 
 @app.route("/invoices/<int:id>/bloquear-pagamento", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def pagamento_bloquear(id):
     """Desfaz a liberação (o pagamento após a HAWB volta a ficar bloqueado)."""
     r = carregar_invoice(id)
@@ -8170,7 +8196,7 @@ def arquivo_excluir(aid):
               "Para corrigir, anexe a versão certa na edição da inspeção ou numa revalidação.", "erro")
         return voltar()
     else:
-        permitido = g.usuario["perfil"] == "admin" or (pode_anexar() and a["enviado_por"] == g.usuario["id"])
+        permitido = eh_engenharia() or (pode_anexar() and a["enviado_por"] == g.usuario["id"])
     if not permitido:
         flash({"lancamento": "Só quem anexou o arquivo (ou o Administrador) pode excluí-lo.",
                "duimp": "Só a Importação pode excluir a DUIMP.",
@@ -8253,7 +8279,7 @@ def lancamentos_avisar(id):
                   "automaticamente. Veja a aba E-mails.", "erro")
     else:
         flash(f"E-mail não enviado: {erro}" + (" Peça ao Administrador para configurar a aba E-mails."
-                                                if g.usuario["perfil"] != "admin" else ""), "erro")
+                                                if not eh_engenharia() else ""), "erro")
     return voltar_lancamentos(id)
 
 
@@ -8355,8 +8381,9 @@ def lista_emails(texto):
 def emails_do_setor(perfil):
     if not perfil:
         return ""
+    perfis = PERFIS_ENGENHARIA if perfil == "admin" else (perfil,)  # v5.58: setor da Engenharia = admin + engenharia
     return ", ".join(u["email"] for u in get_db().execute(
-        "SELECT email FROM usuarios WHERE ativo = 1 AND perfil = ? ORDER BY nome", (perfil,)))
+        f"SELECT email FROM usuarios WHERE ativo = 1 AND perfil IN ({','.join('?' * len(perfis))}) ORDER BY nome", perfis))
 
 
 def config_fluxos():
@@ -9936,7 +9963,7 @@ def responsavel_pastas_rede(usuario=None):
     escolhido = config("pastas_rede_usuario")
     if escolhido and str(escolhido).isdigit():
         return u["id"] == int(escolhido)
-    return u["perfil"] == "admin"
+    return eh_engenharia(u)
 
 
 @app.route("/pastas-rede/criadas", methods=["POST"])
@@ -10749,7 +10776,7 @@ def qualidade():
             if r["id"] in ativos:
                 lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
     return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
-                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"),
+                           admin=eh_engenharia(), pode_fotos=pode("cqr"),
                            pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},
                            pasta_servidor={"medicoes": bool(q_pasta_servidor("medicoes")), "fotos": bool(q_pasta_servidor("fotos"))},
                            pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"
@@ -10763,7 +10790,7 @@ def qualidade_invoice(iid):
     itens, cont = q_resumo_invoice(r)
     itens.sort(key=lambda it: qld.ORDEM_SITUACOES.index(it["situacao"]))
     return render_template("qualidade_invoice.html", r=r, itens=itens, cont=cont, qld=qld,
-                           admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"))
+                           admin=eh_engenharia(), pode_fotos=pode("cqr"))
 
 
 @app.route("/qualidade/<int:iid>/medicoes", methods=["POST"])
@@ -10793,7 +10820,7 @@ def qualidade_rcq_invoice(iid):
 def qualidade_aprovar_lote(iid):
     """Itens marcados na tela do invoice: o CQR envia para aprovação (v5.54) e a Engenharia de Processos aprova."""
     submeter = request.form.get("acao") == "submeter"
-    if not (pode("cqr") if submeter else g.usuario["perfil"] == "admin"):
+    if not (pode("cqr") if submeter else eh_engenharia()):
         abort(403)
     r = carregar_invoice(iid)
     escolhidos = set(request.form.getlist("produto"))
@@ -10824,7 +10851,7 @@ def qualidade_item(iid, produto):
     r = carregar_invoice(iid)
     produto = qld.norm_produto(produto)
     db = get_db()
-    admin = g.usuario["perfil"] == "admin"
+    admin = eh_engenharia()
     volta = redirect(url_for("qualidade_item", iid=iid, produto=produto))
     acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "medidas", "medidas_pdf", "fotos_lote",
                  "submeter", "dispensar_medicao", "exigir_medicao", "textos")
@@ -11374,11 +11401,11 @@ def pedidos():
                           " WHERE fp.fornecedor_id IS NOT NULL OR f.id IN (SELECT fornecedor_id FROM pedidos)"
                           " ORDER BY f.nome").fetchall()
     return render_template("pedidos.html", lista=lista, cont=cont, saldo_moeda=saldo_moeda, ativos=ativos,
-                           controle=controle, pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
+                           controle=controle, pode_editar=pode("importacao"), admin=eh_engenharia())
 
 
 @app.route("/pedidos/fornecedor/<int:fid>/desativar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def pedidos_desativar(fid):
     db = get_db()
     f = db.execute("SELECT nome FROM fornecedores WHERE id = ?", (fid,)).fetchone()
@@ -11577,7 +11604,7 @@ def pedido_detalhe(id):
                          " WHERE e.pedido_id = ? ORDER BY e.id", (id,)).fetchall()
     return render_template("pedido_detalhe.html", p=p, eventos=eventos,
                            ativos=ativos_com_nome(db, saldos["ativos"], p["fornecedor_id"]),
-                           pode_editar=pode("importacao"), admin=g.usuario["perfil"] == "admin")
+                           pode_editar=pode("importacao"), admin=eh_engenharia())
 
 
 @app.route("/pedidos/<int:id>/cancelar", methods=["POST"])
@@ -11604,7 +11631,7 @@ def pedido_cancelar(id):
 
 
 @app.route("/pedidos/<int:id>/excluir", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def pedido_excluir(id):
     """Para corrigir um pedido publicado por engano: apaga o pedido e libera o número."""
     db = get_db()
@@ -11852,7 +11879,7 @@ def pedidos_matriz(fmt=None):
         abort(404)
     return render_template("pedidos_matriz.html", opcoes=opcoes, nome=nome, m=m, fonte=fonte, transito=transito,
                            escolhido=escolhido, ult=mega_ultima_importacao(db), pode_editar=pode("importacao"),
-                           admin=g.usuario["perfil"] == "admin",
+                           admin=eh_engenharia(),
                            ocultos=sorted(json.loads(config("pedidos_mega_ocultos") or "[]")))
 
 
@@ -11883,7 +11910,7 @@ def pedido_prazo_inicial():
 
 
 @app.route("/pedidos/mega/ocultar", methods=["POST"])
-@somente_admin
+@somente_engenharia
 def pedidos_mega_ocultar():
     nome = " ".join((request.form.get("nome") or "").split())
     lista = json.loads(config("pedidos_mega_ocultos") or "[]")
@@ -12014,7 +12041,7 @@ def pedidos_mega_previa(token):
 
 
 @app.route("/pedidos/fornecedor/<int:fid>/ativar", methods=["GET", "POST"])
-@somente_admin
+@somente_engenharia
 def pedidos_ativar(fid):
     """Ativa o controle de saldo de um fornecedor. Os pedidos em aberto dele no extrato do MEGA que ainda não estão no
     sistema são trazidos (saldo ainda não embarcado, sem preço), com a data inicial de entrega como prazo."""

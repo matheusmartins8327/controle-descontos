@@ -16,7 +16,7 @@
   <h2>Descontos avulsos <small>· sem invoice de origem</small></h2>
   <p class="sub">Descontos para um fornecedor que não nasceram da inspeção de um invoice. Aparecem para a Importação na janela de descontos
     ao cadastrar o próximo invoice do fornecedor (mesma moeda) e ficam aqui com todo o histórico de deduções.</p>
-  {% if g.usuario.perfil == 'admin' %}
+  {% if eh_engenharia() %}
   <details class="avulso-novo" {{ 'open' if not avulsos }}>
     <summary class="btn primario pequeno">+ Novo desconto avulso</summary>
     <form method="post" action="{{ url_for('desconto_avulso_novo') }}" class="grade">
@@ -45,7 +45,7 @@
         <td>{% if a.encerrado_em %}<span class="ciencia">Encerrado</span><small class="bloco-linha">{{ a.encerrado_por_nome or '—' }} em {{ a.encerrado_em|data }}: {{ a.encerrado_motivo }}</small>
           {% elif a.saldo <= 0.005 %}<span class="ciencia c-ok">Totalmente deduzido</span>
           {% else %}<span class="ciencia c-pendente">Disponível</span>
-            {% if g.usuario.perfil == 'admin' %}<details class="admin-desfazer"><summary>Encerrar saldo</summary>
+            {% if eh_engenharia() %}<details class="admin-desfazer"><summary>Encerrar saldo</summary>
               <form method="post" action="{{ url_for('desconto_avulso_encerrar', aid=a.id) }}" class="linha-mini" onsubmit="return confirm('Encerrar o saldo deste desconto avulso? Ele deixa de aparecer para dedução.')">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="motivo" placeholder="Motivo *" required>
                 <button class="btn pequeno perigo">Encerrar</button></form></details>{% endif %}

@@ -5,7 +5,7 @@
 {% block conteudo %}
 {% set m = r.moeda %}
 {% set ativo = not r.cancelado_em %}
-{% set admin = g.usuario.perfil == 'admin' %}
+{% set admin = eh_engenharia() %}
 {% set imp = pode('importacao') and ativo %}
 {% set fin = pode('financeiro') and ativo %}
 {% set d = r.desconto %}
@@ -605,7 +605,7 @@
 
 {% if admin %}
 <section class="bloco admin" id="admin">
-  <h2>Ações do administrador</h2>
+  <h2>Ações da Engenharia de Processos{{ ' e do administrador' if g.usuario.perfil == 'admin' }}</h2>
   {% if ativo and not r.pagamentos and not r.deducoes_recebidas and not d %}
   <form method="post" action="{{ url_for('invoice_cancelar', id=r.id) }}" onsubmit="return confirm('Cancelar este invoice?')" class="linha-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -613,6 +613,7 @@
     <button class="btn perigo">Cancelar invoice</button>
   </form>
   {% endif %}
+  {% if g.usuario.perfil == 'admin' %}{# v5.58: tratar como histórico e excluir ficam só com o Administrador #}
   <form method="post" action="{{ url_for('invoice_historico', id=r.id) }}" class="linha-form"
         onsubmit="return confirm('{{ 'Voltar este invoice ao fluxo normal (com pendências e etapas logísticas)?' if r.historico else 'Tratar este invoice como histórico? Ele deixa de gerar pendências e as etapas até a chegada são puladas.' }}')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="{{ 'desmarcar' if r.historico else 'marcar' }}">
@@ -636,6 +637,7 @@
       <button class="btn perigo">Excluir invoice</button>
     </form>
   </details>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

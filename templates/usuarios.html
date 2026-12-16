@@ -28,11 +28,11 @@
     <tbody>
       <tr><td>Criação do invoice (itens, condição de pagamento, deduções de descontos aprovados)</td><td>{{ PERFIS['importacao'] }}</td></tr>
       <tr><td>Coleta, embarque, desembaraço, canal e chegada</td><td>{{ PERFIS['importacao'] }}</td></tr>
-      <tr><td>Inspeção, desconto, aprovação do fornecedor e revalidação</td><td>{{ PERFIS['admin'] }} (Engenharia de Processos)</td></tr>
+      <tr><td>Inspeção, desconto, aprovação do fornecedor e revalidação</td><td>{{ PERFIS['engenharia'] }}</td></tr>
       <tr><td>Banco de débito, pagamentos, liberação do valor segurado e Swifts</td><td>{{ PERFIS['financeiro'] }}</td></tr>
       <tr><td>Fotos dos defeitos encontrados na inspeção e medições (aba Relatórios de Qualidade)</td><td>{{ PERFIS['cqr'] }}</td></tr>
     </tbody>
   </table>
-  <p class="sub">O Administrador pode executar qualquer etapa, cancelar invoices e gerenciar usuários. O perfil Consulta apenas visualiza. O perfil CQR só vê a aba Relatórios de Qualidade.</p>
+  <p class="sub">O perfil Engenharia de Processos faz tudo do seu setor (inspeção, descontos, liberações, cancelamento de invoices, pedidos e aprovação dos relatórios de qualidade). O Administrador pode tudo isso e também executar qualquer etapa, gerenciar usuários, Sistema, E-mails automáticos, Carga de histórico e excluir invoices. O perfil Consulta apenas visualiza. O perfil CQR só vê a aba Relatórios de Qualidade.</p>
 </section>
 {% endblock %}
