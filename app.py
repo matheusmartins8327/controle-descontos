@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.43"
+VERSAO = "5.44"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5921,10 +5921,8 @@ def usuario_form(id=None):
             erros.append("Informe nome e e-mail.")
         if perfil not in PERFIS:
             erros.append("Perfil inválido.")
-        if u is None and len(senha) < 8:
-            erros.append("Defina uma senha inicial com no mínimo 8 caracteres.")
-        if u is not None and senha and len(senha) < 8:
-            erros.append("A nova senha deve ter no mínimo 8 caracteres.")
+        if u is None and not senha:  # v5.44: sem tamanho mínimo para a senha definida pelo administrador
+            erros.append("Defina uma senha inicial.")
         # limite de usuários ativos
         ativos = total_usuarios_ativos()
         passara_a_ativo = ativo and (u is None or not u["ativo"])

@@ -13,8 +13,8 @@
     <label>Situação
       <select name="ativo"><option value="1" {{ 'selected' if u.ativo|string == '1' }}>Ativo</option><option value="0" {{ 'selected' if u.ativo|string == '0' }}>Inativo</option></select>
     </label>
-    <label>{{ 'Nova senha (deixe em branco para manter)' if id else 'Senha inicial * (mín. 8 caracteres)' }}
-      <input name="senha" type="password" minlength="8" {{ '' if id else 'required' }} autocomplete="new-password"></label>
+    <label>{{ 'Nova senha (deixe em branco para manter)' if id else 'Senha inicial *' }}
+      <input name="senha" type="password" {{ '' if id else 'required' }} autocomplete="new-password"></label>
     <div class="acoes">
       <button class="btn primario">Salvar</button>
       <a class="btn link" href="{{ url_for('usuarios') }}">Voltar</a>
