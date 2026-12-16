@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.52"
+VERSAO = "5.53"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -784,9 +784,14 @@ def init_db():
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
                           ("pasta_rede_pendente", "INTEGER"), ("pasta_rede_criada_em", "TEXT"), ("pasta_rede_caminho", "TEXT"),
-                          ("pasta_fotos_criada_em", "TEXT"), ("pasta_fotos_caminho", "TEXT")):
+                          ("pasta_fotos_criada_em", "TEXT"), ("pasta_fotos_caminho", "TEXT"), ("chegada_registrada_em", "TEXT")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
+        # v5.53: momento em que a data real de chegada foi preenchida (vale para qualquer tela que grave a data). Só os
+        # invoices com chegada registrada a partir da v5.53 entram nos relatórios de qualidade.
+        db.execute("CREATE TRIGGER IF NOT EXISTS inv_chegada_registrada AFTER UPDATE OF data_chegada ON invoices"
+                   " WHEN OLD.data_chegada IS NULL AND NEW.data_chegada IS NOT NULL AND NEW.chegada_registrada_em IS NULL"
+                   " BEGIN UPDATE invoices SET chegada_registrada_em = datetime('now') WHERE id = NEW.id; END")
         # versão 4.71: invoices com relatório de inspeção já enviado/registrado: fim da inspeção = última REPORT DATE
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v471_fim_inspecao'").fetchone() is None:
             db.execute("UPDATE invoices SET data_fim_inspecao = (SELECT MAX(substr(e.report_date, 1, 10)) FROM inspecao_eventos e"
@@ -10123,7 +10128,10 @@ def q_invoices_ativos():
                                      " AND (aprovado_em IS NOT NULL OR devolvido_em IS NOT NULL)")}
     ids |= {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM inspecao_eventos WHERE invoice_id IS NOT NULL"
                                      " AND substr(COALESCE(report_date, data_inclusao, ''), 1, 10) >= ?", (limite,))}
-    return ids
+    # v5.53: só os invoices com a data real de chegada registrada a partir da v5.53 (os anteriores ficam de fora)
+    novos = {x[0] for x in db.execute("SELECT id FROM invoices WHERE chegada_registrada_em IS NOT NULL"
+                                      " AND COALESCE(historico, 0) = 0 AND cancelado_em IS NULL")}
+    return ids & novos
 
 
 def q_resumo_invoice(r):
@@ -10577,7 +10585,8 @@ def qualidade():
     db = get_db()
     lista = []
     if todos:
-        ids = {x[0] for x in db.execute("SELECT DISTINCT invoice_id FROM inspecao_eventos WHERE invoice_id IS NOT NULL")}
+        ids = {x[0] for x in db.execute("SELECT DISTINCT e.invoice_id FROM inspecao_eventos e JOIN invoices i ON i.id = e.invoice_id"
+                                        " WHERE i.chegada_registrada_em IS NOT NULL AND COALESCE(i.historico, 0) = 0")}
         ids |= q_invoices_ativos()
         for r in todos_invoices():
             if r["id"] in ids:

@@ -11,6 +11,8 @@
   {% if todos %}<a class="btn" href="{{ url_for('qualidade') }}">Só os invoices em andamento</a>
   {% else %}<a class="btn" href="{{ url_for('qualidade', todos=1) }}">Todos os invoices com inspeção</a>{% endif %}
 </div>
+<p class="sub"><small>Aparecem aqui só os invoices com a data real de chegada na fábrica registrada a partir da versão 5.53
+  (os invoices que já tinham chegado antes ficam de fora).</small></p>
 <p class="sub"><small>Envio diário automático dos relatórios aprovados aos fornecedores: <strong>desativado</strong> (previsto para uma
   próxima versão). Por enquanto, baixe os PDFs aprovados e marque cada item como enviado.</small></p>
 
