@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Qualidade · {{ it.produto }} · {{ r.numero }}{% endblock %}
-{% macro escolha_defeito(sufixo, atual=None) %}
-  <select name="defeito" class="q-defeito" data-sufixo="{{ sufixo }}" required>
+{% macro escolha_defeito(sufixo, atual=None, nome='defeito', obrigatorio=True) %}
+  <select name="{{ nome }}" class="q-defeito" data-sufixo="{{ sufixo }}" {{ 'required' if obrigatorio }}>
     <option value="">— escolha o defeito —</option>
     {% for grupo, lst in opcoes %}<optgroup label="{{ grupo }}">
       {% for d in lst %}<option value="{{ d.chave }}" {{ 'selected' if atual == d.chave }}>{{ d.texto }}{% if d.en %} · {{ d.en }}{% endif %}</option>{% endfor %}
@@ -9,7 +9,7 @@
     <option value="novo">✎ Não está na lista: escrever o defeito</option>
   </select>
   <span class="q-novo" id="novo-{{ sufixo }}" hidden>
-    <input name="novo_nome" placeholder="Defeito como no MEGA (ex.: AFIAÇÃO)" maxlength="80" autocomplete="off">
+    <input name="{{ 'novo_nome' if nome == 'defeito' else nome ~ '_novo' }}" placeholder="Defeito como no MEGA (ex.: AFIAÇÃO)" maxlength="80" autocomplete="off">
     <span class="q-parecidos"></span>
   </span>
 {% endmacro %}
@@ -71,23 +71,24 @@
   {% set pode_ligar = pode_fotos and (admin or it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
   <h3>Fotos da pasta da rede ainda não usadas ({{ it.fotos_pasta|length }})</h3>
   <p class="sub"><small>Fotos da pasta <em>Fornecedor › Invoice › {{ it.produto }}</em>. Escolha o defeito de cada foto que deve ir ao
-    relatório; as outras ficam aqui e não vão ao fornecedor.</small></p>
+    relatório e clique em "Usar as fotos escolhidas no relatório"; as fotos sem defeito ficam aqui e não vão ao fornecedor.</small></p>
+  {% if pode_ligar %}<form method="post" id="q-fotos-lote"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
   <div class="q-fotos">
     {% for f in it.fotos_pasta %}
     <figure class="q-foto q-foto-livre">
       <a href="{{ url_for('qualidade_foto', id=f.id) }}" target="_blank"><img src="{{ url_for('qualidade_foto', id=f.id) }}" alt="Foto {{ f.nome }}" loading="lazy"></a>
       <figcaption>
-        <small>{{ f.nome }}</small>
-        {% if pode_ligar %}
-        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ f.id }}">
-          {{ escolha_defeito('p' ~ f.id) }}
-          <button class="btn pequeno primario" name="acao" value="foto_defeito">Usar no relatório</button>
-        </form>
-        {% endif %}
+        <small title="{{ f.caminho or f.nome }}">{{ (f.caminho.split('/')[3:]|join(' / ')) if f.caminho and f.caminho.count('/') >= 3 else f.nome }}</small>
+        {% if pode_ligar %}{{ escolha_defeito('p' ~ f.id, nome='defeito_' ~ f.id, obrigatorio=False) }}{% endif %}
       </figcaption>
     </figure>
     {% endfor %}
   </div>
+  {% if pode_ligar %}
+  <div class="acoes"><button class="btn primario" name="acao" value="fotos_lote">Usar as fotos escolhidas no relatório</button>
+    <span class="sub q-lote-conta"></span></div>
+  </form>
+  {% endif %}
   {% endif %}
 </section>
 
@@ -155,17 +156,42 @@
     </tbody>
     {% if it.rcq|length > 1 %}<tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>{{ it.medidas_qtd|qtd if it.medidas_qtd else '—' }}</strong></td><td colspan="3"></td></tr></tfoot>{% endif %}
   </table></div>
+  {% set edita_med = pode_fotos and (admin or it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
+  {% macro vnum(v) %}{{ ('%g'|format(v)).replace('.', ',') if v is not none else '' }}{% endmacro %}
   <h3>Vai ao fornecedor (menor e maior valor encontrado em todos os relatórios)</h3>
-  <div class="rolagem"><table>
-    <thead><tr><th>Cota</th><th class="num">Especificado mín.</th><th class="num">Especificado máx.</th><th class="num">Encontrado mín.</th><th class="num">Encontrado máx.</th><th></th></tr></thead>
+  <p class="sub"><small>Peças fora = peças medidas com a cota fora da faixa especificada (contadas peça a peça nos PDFs). Os valores
+    podem ser corrigidos à mão; mudar a faixa especificada refaz a contagem de peças fora. Campo ajustado à mão fica destacado
+    (o valor lido do PDF aparece ao passar o mouse).</small></p>
+  <form method="post" id="q-medidas">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="rolagem"><table class="q-medidas">
+    <thead><tr><th>Cota</th><th class="num">Especificado mín.</th><th class="num">Especificado máx.</th><th class="num">Encontrado mín.</th>
+      <th class="num">Encontrado máx.</th><th class="num">Peças fora</th><th class="num">Peças medidas</th><th class="num">% fora</th><th></th></tr></thead>
     <tbody>
     {% for m in it.medicoes %}
-      <tr><td><strong>{{ 'Dureza' if m.cota == 'Hardness' else m.cota }}</strong></td>
-        {% for campo in ['esp_min','esp_max','enc_min','enc_max'] %}<td class="num">{{ ('%g'|format(m[campo])).replace('.', ',') if m[campo] is not none else '—' }}</td>{% endfor %}
-        <td>{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}</td></tr>
+      <tr data-cota="{{ m.cota }}" data-valores='{{ (it.valores_cota.get(m.cota) or [])|tojson }}'><td><strong>{{ 'Dureza' if m.cota == 'Hardness' else m.cota }}</strong></td>
+        {% for campo in ['esp_min','esp_max','enc_min','enc_max','fora','medidas'] %}
+        {% set ajust = campo in m.ajustados %}
+        <td class="num">{% if edita_med %}<input name="{{ m.cota }}_{{ campo }}" value="{{ vnum(m[campo]) }}" inputmode="decimal" size="6"
+              data-campo="{{ campo }}" data-antes="{{ vnum(m[campo]) }}" class="q-med-campo{{ ' q-ajustado' if ajust }}"
+              {% if ajust %}title="Ajustado à mão. Lido dos PDFs: {{ vnum(m.auto[campo]) or '—' }}"{% endif %} placeholder="—">
+          {% else %}<span class="{{ 'q-ajustado' if ajust }}">{{ vnum(m[campo]) or '—' }}</span>{% endif %}</td>
+        {% endfor %}
+        {% set pf = qld.pct_fora(m) %}
+        <td class="num q-med-pct">{{ (pf * 100)|num(1) ~ '%' if pf is not none else '—' }}</td>
+        <td class="q-med-res">{% if qld.medicao_fora(m) %}<span class="q-sit q-pendente">fora</span>{% else %}<span class="q-sit q-ok">OK</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  {% if edita_med %}
+  <div class="acoes">
+    <button class="btn primario" name="acao" value="medidas">Salvar medidas</button>
+    {% if it.medicoes|selectattr('ajustados')|list %}
+    <button class="btn" name="acao" value="medidas_pdf" onclick="return confirm('Desfazer os ajustes manuais e voltar aos valores lidos dos PDFs?')">Voltar aos valores dos PDFs</button>
+    {% endif %}
+  </div>
+  {% endif %}
+  </form>
   {% else %}<p class="vazio">Nenhum relatório de medição enviado.</p>{% endif %}
 </section>
 
@@ -216,6 +242,38 @@
 {% endblock %}
 {% block scripts %}
 <script>
+// v5.46: % de peças fora recalculada na hora quando a faixa especificada é editada (com os valores peça a peça dos PDFs)
+(function () {
+  const f = document.getElementById('q-medidas');
+  if (!f) return;
+  const num = (t) => { t = (t || '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
+  f.querySelectorAll('tr[data-cota]').forEach((tr) => {
+    const valores = JSON.parse(tr.dataset.valores || '[]');
+    const campo = (c) => tr.querySelector(`[data-campo="${c}"]`);
+    if (!campo('esp_min')) return;
+    let foraManual = campo('fora').classList.contains('q-ajustado');
+    campo('fora').addEventListener('input', () => { foraManual = true; atualizar(); });
+    campo('medidas').addEventListener('input', atualizar);
+    ['esp_min', 'esp_max', 'enc_min', 'enc_max'].forEach((c) => campo(c).addEventListener('input', () => {
+      if (!foraManual && valores.length) {
+        const mn = num(campo('esp_min').value), mx = num(campo('esp_max').value);
+        campo('fora').value = valores.filter((v) => (mn !== null && v < mn - 1e-9) || (mx !== null && v > mx + 1e-9)).length;
+      }
+      atualizar();
+    }));
+    function atualizar() {
+      const fo = num(campo('fora').value), me = num(campo('medidas').value);
+      tr.querySelector('.q-med-pct').textContent = (fo !== null && me) ? (fo / me * 100).toFixed(1).replace('.', ',') + '%' : '—';
+      const mn = num(campo('esp_min').value), mx = num(campo('esp_max').value);
+      const achados = [num(campo('enc_min').value), num(campo('enc_max').value)].filter((v) => v !== null);
+      const ruim = (fo || 0) > 0 || achados.some((v) => (mn !== null && v < mn) || (mx !== null && v > mx));
+      tr.querySelector('.q-med-res').innerHTML = ruim ? '<span class="q-sit q-pendente">fora</span>' : '<span class="q-sit q-ok">OK</span>';
+    }
+  });
+})();
+</script>
+
+<script>
 (function () {
   const defeitos = {{ lista_js|tojson }};
   const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -240,6 +298,15 @@
       }
       return [melhor, d];
     }).filter(x => x[0] >= 0.6).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
+  }
+  const lote = document.getElementById('q-fotos-lote');
+  if (lote) {  // v5.46: quantas fotos já têm defeito escolhido (salvas todas de uma vez)
+    const conta = lote.querySelector('.q-lote-conta');
+    const atualizar = () => {
+      const n = [...lote.querySelectorAll('select.q-defeito')].filter(s => s.value).length;
+      conta.textContent = n ? `${n} foto(s) com defeito escolhido` : 'Escolha o defeito das fotos que vão ao relatório';
+    };
+    lote.addEventListener('change', atualizar); atualizar();
   }
   document.querySelectorAll('select.q-defeito').forEach(sel => {
     const caixa = document.getElementById('novo-' + sel.dataset.sufixo);

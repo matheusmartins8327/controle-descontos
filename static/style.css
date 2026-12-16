@@ -1130,3 +1130,7 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .q-pasta h3 { margin: .2rem 0 .3rem; }
 .q-foto-livre { opacity: .92; border-style: dashed; }
 .q-foto-livre select { max-width: 100%; }
+
+/* v5.46: tabela de medidas editável */
+.q-medidas input { width: 5.5rem; text-align: right; }
+.q-ajustado { background: #fff4d6; border-color: #e0a800 !important; font-weight: 600; }

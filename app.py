@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.45"
+VERSAO = "5.46"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -568,6 +568,13 @@ CREATE TABLE IF NOT EXISTS qualidade_ocultos (
 CREATE TABLE IF NOT EXISTS qualidade_medicoes (
     invoice_id INTEGER NOT NULL, produto TEXT NOT NULL, cota TEXT NOT NULL, ordem INTEGER,
     esp_min REAL, esp_max REAL, enc_min REAL, enc_max REAL,
+    PRIMARY KEY (invoice_id, produto, cota)
+);
+-- versão 5.46: ajuste manual da tabela de medidas do relatório de qualidade (vazio = valor lido dos PDFs RCQ 43)
+CREATE TABLE IF NOT EXISTS qualidade_cotas_ajuste (
+    invoice_id INTEGER NOT NULL, produto TEXT NOT NULL, cota TEXT NOT NULL,
+    esp_min REAL, esp_max REAL, enc_min REAL, enc_max REAL, fora INTEGER, medidas INTEGER,
+    ajustado_por INTEGER REFERENCES usuarios(id), ajustado_em TEXT NOT NULL,
     PRIMARY KEY (invoice_id, produto, cota)
 );
 -- versão 4.92: defeitos = termos do MEGA (ocultos por termo) e medições lidas dos PDFs "RCQ 43" (vários por item)
@@ -9926,8 +9933,23 @@ def q_rcq(iid, produto):
                               " WHERE x.invoice_id = ? AND x.produto = ? ORDER BY x.data, x.sequencia", (iid, produto)):
         d = dict(x)
         d["dados"] = json.loads(x["dados"])
+        if d["dados"].get("leitura") != qld.LEITURA_RCQ:  # v5.46: PDF lido antes: lê de novo para ter os valores peça a peça
+            try:
+                with open(os.path.join(ARQUIVOS_DIR, x["arquivo"]), "rb") as fh:
+                    novo = qld.ler_rcq(fh.read())
+                get_db().execute("UPDATE qualidade_rcq SET dados = ? WHERE id = ?", (json.dumps(novo), x["id"]))
+                get_db().commit()
+                d["dados"] = novo
+            except (OSError, ValueError):
+                pass
         lst.append(d)
     return lst
+
+
+def q_ajustes_cotas(iid, produto):
+    """{cota: {campo: valor}} dos ajustes manuais da tabela de medidas (v5.46)."""
+    return {x["cota"]: {k: x[k] for k in qld.CAMPOS_AJUSTE} | {"por": x["ajustado_por"], "em": x["ajustado_em"]}
+            for x in get_db().execute("SELECT * FROM qualidade_cotas_ajuste WHERE invoice_id = ? AND produto = ?", (iid, produto))}
 
 
 def q_item(r, produto, eventos=None, historico=False):
@@ -9949,7 +9971,11 @@ def q_item(r, produto, eventos=None, historico=False):
     fotos_pasta = sorted((f for f in todas_fotos if not f["termo"] and f.get("origem") == "pasta"),
                          key=lambda f: (f.get("caminho") or f["nome"] or "").lower())
     rcq = q_rcq(r["id"], produto)
-    meds, medidas_qtd, avisos_med = qld.agregar_medicoes([x["dados"] for x in rcq])
+    meds, medidas_qtd, avisos_med = qld.agregar_medicoes([x["dados"] for x in rcq], q_ajustes_cotas(r["id"], produto))
+    # v5.46: valores peça a peça por cota (para a tela recalcular a % fora enquanto a faixa é editada)
+    valores_cota = {m["cota"]: [v for x in rcq for v in (x["dados"]["cotas"].get(m["cota"]) or {}).get("valores") or []]
+                    for m in meds if rcq and all((x["dados"]["cotas"].get(m["cota"]) or {}).get("valores") for x in rcq
+                                                 if m["cota"] in x["dados"]["cotas"])}
     rel = q_rel_linha(r["id"], produto)
     item_inv = next((x for x in r["itens"] if qld.norm_produto(x["codigo"]) == produto), None)
     descricao_inv = (item_inv["item"] or "").strip() if item_inv else ""
@@ -10018,7 +10044,7 @@ def q_item(r, produto, eventos=None, historico=False):
            "descricao_mega": evs[0]["descricao"] if evs else "", "eventos": len(evs), "c": c, "bruto": bruto,
            "termos": termos, "termos_ord": sorted(termos, key=lambda k: termos[k].lower()), "ocultos": ocultos,
            "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
-           "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
+           "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora,
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
     if historico:
@@ -10616,7 +10642,7 @@ def qualidade_item(iid, produto):
     db = get_db()
     admin = g.usuario["perfil"] == "admin"
     volta = redirect(url_for("qualidade_item", iid=iid, produto=produto))
-    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "corrigido")
+    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "corrigido", "medidas", "medidas_pdf", "fotos_lote")
     if request.method == "POST":
         acao = request.form.get("acao")
         it = q_item(r, produto)
@@ -10696,6 +10722,81 @@ def qualidade_item(iid, produto):
             db.execute("UPDATE qualidade_fotos SET termo = ?, termo_texto = ? WHERE id = ?", (termo, texto, f["id"]))
             db.commit()
             flash(f"Foto ligada ao defeito \"{texto}\"." if da_pasta and not f["termo"] else f"Defeito da foto alterado para \"{texto}\".", "ok")
+            return volta
+        if acao == "fotos_lote":  # v5.46: liga de uma vez as fotos da pasta aos defeitos escolhidos
+            if travado and not admin:
+                flash("O relatório já foi aprovado: só a Engenharia de Processos pode mudar as fotos.", "erro")
+                return volta
+            ligadas, erros = 0, []
+            for f in it["fotos_pasta"]:
+                escolha = request.form.get(f"defeito_{f['id']}") or ""
+                if not escolha:
+                    continue
+                termo, texto, erro = q_escolher_defeito({"defeito": escolha, "novo_nome": request.form.get(f"defeito_{f['id']}_novo")})
+                if erro:
+                    erros.append(f"{f['nome']}: {erro}")
+                    continue
+                db.execute("UPDATE qualidade_fotos SET termo = ?, termo_texto = ? WHERE id = ?", (termo, texto, f["id"]))
+                ligadas += 1
+            db.commit()
+            for e in erros:
+                flash(e, "erro")
+            flash(f"{ligadas} foto(s) ligada(s) aos defeitos e incluída(s) no relatório." if ligadas else
+                  "Nenhuma foto com defeito escolhido.", "ok" if ligadas else "erro")
+            return volta
+        if acao in ("medidas", "medidas_pdf"):  # v5.46: tabela de medidas editável (o que difere dos PDFs fica como ajuste)
+            if travado and not admin:
+                flash("O relatório já foi aprovado: só a Engenharia de Processos pode mudar as medidas.", "erro")
+                return volta
+            if acao == "medidas_pdf":
+                db.execute("DELETE FROM qualidade_cotas_ajuste WHERE invoice_id = ? AND produto = ?", (iid, produto))
+                db.commit()
+                flash("Tabela de medidas voltou aos valores lidos dos PDFs.", "ok")
+                return volta
+            auto = {m["cota"]: m["auto"] for m in it["medicoes"]}
+            erros, gravados = [], 0
+            for cota in qld.COTAS:
+                if f"{cota}_esp_min" not in request.form:
+                    continue
+                vals = {}
+                for campo in qld.CAMPOS_AJUSTE:
+                    txt = (request.form.get(f"{cota}_{campo}") or "").strip().replace(".", "").replace(",", ".") \
+                        if campo in ("fora", "medidas") else (request.form.get(f"{cota}_{campo}") or "").strip().replace(",", ".")
+                    if txt == "":
+                        vals[campo] = None
+                        continue
+                    try:
+                        vals[campo] = int(float(txt)) if campo in ("fora", "medidas") else float(txt)
+                    except ValueError:
+                        erros.append(f"Cota {cota}: valor inválido \"{request.form.get(f'{cota}_{campo}')}\"")
+                        vals[campo] = None
+                a = auto.get(cota) or {k: None for k in qld.CAMPOS_AJUSTE}
+                atual = next((m for m in it["medicoes"] if m["cota"] == cota), {})
+                dif = {k: v for k, v in vals.items() if k not in ("fora", "medidas") and v is not None
+                       and (a.get(k) is None or abs(v - a[k]) > 1e-9)}
+                # peças fora/medidas: só é ajuste manual se o número foi mudado (ou já era manual); senão segue o cálculo
+                # peça a peça com a faixa em uso — mudar o mínimo/máximo aceitável refaz a % automaticamente
+                for k in ("fora", "medidas"):
+                    v, antes = vals.get(k), atual.get(k)
+                    if v is None:
+                        continue
+                    if (antes is None or v != antes) or k in (atual.get("ajustados") or []):
+                        if a.get(k) is None or v != a.get(k) or k in (atual.get("ajustados") or []):
+                            dif[k] = v
+                if dif.get("fora") is not None and (vals.get("medidas") or a.get("medidas") or 0) < dif["fora"]:
+                    erros.append(f"Cota {cota}: peças fora maior que as peças medidas")
+                    dif.pop("fora")
+                db.execute("DELETE FROM qualidade_cotas_ajuste WHERE invoice_id = ? AND produto = ? AND cota = ?", (iid, produto, cota))
+                if dif:
+                    db.execute("INSERT INTO qualidade_cotas_ajuste (invoice_id, produto, cota, esp_min, esp_max, enc_min, enc_max, fora,"
+                               " medidas, ajustado_por, ajustado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               (iid, produto, cota, *(dif.get(k) for k in qld.CAMPOS_AJUSTE), g.usuario["id"], agora()))
+                    gravados += 1
+            db.commit()
+            for e in erros:
+                flash(e, "erro")
+            flash(f"Medidas salvas ({gravados} cota(s) com valor ajustado à mão)." if gravados else
+                  "Medidas salvas: todas iguais às lidas dos PDFs.", "ok")
             return volta
         if acao == "rcq":
             feitos, erros = 0, []

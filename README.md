@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.45)
+# Controle de Invoices e Descontos (v5.46)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -426,6 +426,8 @@ v5.43: **Pasta das fotos na rede e leitura das duas pastas nos Relatórios de qu
 v5.44: ao **criar um usuário** (ou trocar a senha dele em Usuários), o administrador pode definir uma senha de qualquer tamanho; o mínimo de 8 caracteres saiu dessa tela. A senha inicial continua obrigatória ao criar o usuário.
 
 v5.45: **Soma das quantidades no invoice** — na tabela de itens do invoice, a linha "Valor total do invoice" mostra também a soma das quantidades, na coluna Quantidade. As taxas extras (linhas sem código) não entram nessa soma.
+
+v5.46: **Relatório de qualidade: % de peças fora por cota, medidas editáveis e fotos ligadas de uma vez** — o sistema passa a ler cada peça dos PDFs de medição (RCQ 43) e mostra, por cota, quantas das peças medidas ficaram fora da faixa especificada (ex.: cota E com 4 de 20 peças fora = 20%). A leitura é conferida com o resumo de máximo e mínimo do PDF; se não bater, a % fica "—". O PDF ao fornecedor ganhou a coluna "Parts out of spec". Na tela do item, a tabela "Vai ao fornecedor" ficou editável (especificado mín./máx., encontrado mín./máx., peças fora e peças medidas): mudar a faixa especificada refaz na hora a contagem de peças fora; o que for mudado à mão fica destacado e o botão "Voltar aos valores dos PDFs" desfaz os ajustes. As fotos da pasta da rede ainda não usadas agora têm um único botão, "Usar as fotos escolhidas no relatório", que salva o defeito de todas de uma vez. Os PDFs de medição já cadastrados são lidos de novo sozinhos; relatórios aprovados que têm medições ficam "Desatualizados" e precisam ser aprovados de novo, porque passam a mostrar a nova coluna.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
