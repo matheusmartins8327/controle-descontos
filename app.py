@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.65"
+VERSAO = "5.66"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1134,6 +1134,36 @@ def restringir_engenharia():
     return None
 
 
+# v5.66: o Financeiro não vê as abas Processos de importação, Pedidos de compra, Fornecedores, Descontos e inspeções
+# e Relatórios de qualidade (o invoice em si, aberto pelo Painel, Pendências ou Fluxo, continua acessível)
+ENDPOINTS_SEM_FINANCEIRO = {
+    "importacao", "importacao_grupo", "importacao_notas", "importacao_salvar",
+    "pedidos", "pedido_novo", "pedido_previa", "pedido_detalhe", "pedido_cancelar", "pedido_excluir", "pedido_prazo_inicial",
+    "pedidos_saldo", "pedidos_matriz", "pedidos_ativar", "pedidos_desativar", "pedidos_mega_importar",
+    "pedidos_mega_ocultar", "pedidos_mega_previa",
+    "fornecedores", "fornecedor_config", "fornecedores_mega",
+    "descontos", "inspecoes", "inspecoes_base", "inspecoes_base_xlsx", "inspecoes_importar", "inspecoes_previa",
+    "inspecoes_regras", "inspecao_grupo", "inspecao_conferir_vinculo", "inspecao_reclassificar", "politicas_desconto",
+    "traducoes",
+}
+
+
+def bloqueado_financeiro(endpoint):
+    return bool(g.usuario is not None and g.usuario["perfil"] == "financeiro"
+                and (endpoint in ENDPOINTS_SEM_FINANCEIRO or (endpoint or "").startswith("qualidade")))
+
+
+app.jinja_env.globals["bloqueado_financeiro"] = bloqueado_financeiro
+
+
+@app.before_request
+def restringir_financeiro():
+    if bloqueado_financeiro(request.endpoint):
+        flash("Esta aba não está disponível para o perfil Financeiro.", "erro")
+        return redirect(url_for("painel"))
+    return None
+
+
 # v5.60: na aba Relatórios cada setor vê só a sua área; Administrador e Consulta veem todas
 AREAS_RELATORIO = {
     "importacao": ["relatorios", "relatorio_itens", "relatorio_canal", "relatorio_mensal", "relatorio_semanal"],
@@ -2065,7 +2095,7 @@ def painel():
         r["progresso"] = progresso_fluxo(r)
         r["fator"], r["fator_final"] = fator_resumido(r["id"], r) if r["situacao"] != "CANCELADO" else (None, False)
     alertas_imp = rimp.alertas(processos_importacao(invoices), hj)  # v4.66
-    return render_template("painel.html", alertas_pedidos=alertas_pedidos_painel(), invoices=lista, contagem=contagem, fornecedores=fornecedores, alertas_imp=alertas_imp,
+    return render_template("painel.html", alertas_pedidos=[] if bloqueado_financeiro("pedidos") else alertas_pedidos_painel(), invoices=lista, contagem=contagem, fornecedores=fornecedores, alertas_imp=alertas_imp,
                            filtro_sit=filtro_sit, filtro_forn=filtro_forn, filtro_moeda=filtro_moeda, busca=busca,
                            hoje=hj, ETAPAS_PAINEL=ETAPAS_PAINEL)
 
