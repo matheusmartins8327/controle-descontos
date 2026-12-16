@@ -25,9 +25,10 @@
     const textos = [];
     let tudoOk = true;
     for (const gr of grupos) {
-      const nomeGrupo = gr.tipo === "fotos" ? "fotos" : "invoices";
+      const nomeGrupo = gr.tipo === "fotos" ? "das fotos" : "dos invoices";
       const raiz = raizes[gr.tipo];
-      if (!raiz) { textos.push(`Pasta dos ${nomeGrupo}: nada criado.`); tudoOk = false; continue; }
+      if (gr.feito) continue;
+      if (!raiz) { tudoOk = false; continue; }  // ainda falta autorizar esta pasta (próximo clique)
       const feitas = {}, erros = [];
       for (const p of gr.pendentes) {
         try {
@@ -45,8 +46,8 @@
       corpo.append("feitas", JSON.stringify(feitas));
       const resp = await fetch(caixa.dataset.url, { method: "POST", body: corpo });
       if (!resp.ok) erros.push("o sistema não registrou as pastas criadas");
-      textos.push(`Pasta dos ${nomeGrupo}: ${Object.keys(feitas).length} pronta(s).` + (erros.length ? " Não foi possível criar: " + erros.join("; ") : ""));
-      if (erros.length) tudoOk = false;
+      textos.push(`Pasta ${nomeGrupo}: ${Object.keys(feitas).length} pronta(s).` + (erros.length ? " Não foi possível criar: " + erros.join("; ") : ""));
+      if (erros.length) tudoOk = false; else gr.feito = true;
     }
     return { textos, tudoOk };
   }
@@ -58,26 +59,38 @@
 
   async function automatico() {
     if (!PR || !PR.suportado) return mostrar("Este navegador não cria pastas sozinho: use o Chrome ou o Edge.");
-    const raizes = {};
-    for (const gr of grupos) {
-      const h = await PR.raizSemPedir(gr.tipo, "readwrite");
-      if (!h || (gr.raiz_nome && h.name.toLowerCase() !== gr.raiz_nome.toLowerCase())) return mostrar();
-      raizes[gr.tipo] = h;
-    }
     try {
-      const r = await criar(raizes);
-      if (r.tudoOk) {  // criado sem perguntar nada: só uma confirmação discreta, que some sozinha
+      const falta = await proximaSemAutorizacao();
+      if (!Object.keys(raizesOk).length) return mostrar();
+      const r = await criar(raizesOk);
+      if (!falta && r.tudoOk) {  // criado sem perguntar nada: só uma confirmação discreta, que some sozinha
         caixa.innerHTML = "";
         caixa.className = "flash ok aviso-pastas";
         caixa.textContent = "Pastas criadas automaticamente na rede. " + r.textos.join(" ");
         caixa.hidden = false;
         setTimeout(() => caixa.remove(), 4000);
       } else {
+        if (falta) botao.textContent = `Autorizar a pasta ${nomes[falta.tipo]}`;
         mostrar(r.textos.join(" "));
       }
     } catch (e) {
       mostrar("Erro ao criar as pastas automaticamente: " + e.message);
     }
+  }
+
+  const nomes = { invoices: "dos invoices", fotos: "das fotos" };
+  const raizesOk = {};
+
+  // v5.63: o navegador só deixa pedir UMA autorização por clique; por isso cada clique autoriza uma pasta
+  // (a que ainda falta) e cria o que já pode; o botão passa a indicar a próxima pasta a autorizar.
+  async function proximaSemAutorizacao() {
+    for (const gr of grupos) {
+      if (gr.feito || raizesOk[gr.tipo]) continue;
+      const h = await PR.raizSemPedir(gr.tipo, "readwrite");
+      if (h && !(gr.raiz_nome && h.name.toLowerCase() !== gr.raiz_nome.toLowerCase())) { raizesOk[gr.tipo] = h; continue; }
+      return gr;
+    }
+    return null;
   }
 
   botao.addEventListener("click", async () => {
@@ -87,14 +100,21 @@
     }
     botao.disabled = true;
     try {
-      const raizes = {};
-      for (const gr of grupos) {
+      const gr = grupos.find((x) => !x.feito && !raizesOk[x.tipo]);
+      if (gr) {  // primeira coisa do clique: o pedido de autorização (usa o gesto do usuário)
         const h = await PR.obterRaiz(gr.tipo, gr.raiz_nome, "readwrite");
-        if (h) raizes[gr.tipo] = h;
+        if (h) raizesOk[gr.tipo] = h;
       }
-      const r = await criar(raizes);
+      await proximaSemAutorizacao();
+      const r = await criar(raizesOk);
+      const falta = await proximaSemAutorizacao();
       saida.textContent = r.textos.join(" ");
-      if (r.tudoOk) setTimeout(() => caixa.remove(), 2500);
+      if (falta) {
+        botao.textContent = `Autorizar a pasta ${nomes[falta.tipo]}`;
+        saida.textContent += ` Falta autorizar a pasta ${nomes[falta.tipo]} (${falta.raiz}): clique no botão.`;
+      } else if (r.tudoOk) {
+        setTimeout(() => caixa.remove(), 2500);
+      }
     } catch (e) {
       saida.textContent = e.name === "AbortError" ? "Nenhuma pasta escolhida." : "Erro: " + e.message;
     } finally {

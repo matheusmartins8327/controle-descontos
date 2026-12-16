@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.62)
+# Controle de Invoices e Descontos (v5.63)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -460,6 +460,8 @@ v5.60: na aba **Relatórios**, cada setor vê só a sua área: **Importação** 
 v5.61: a **Engenharia de Processos** também pode **instalar as atualizações do sistema**: no menu lateral, em Administração, aparece **Atualizar sistema**, com o mesmo botão **"Verificar e instalar atualização"** da tela Sistema (backup automático do banco antes, e o sistema reinicia sozinho). O restante da tela Sistema continua só com o Administrador.
 
 v5.62: **Pastas de novo depois de apagar a data de chegada** — antes, se a pasta já tinha sido criada uma vez, apagar a data real de chegada (e a pasta na rede) e preencher a data de novo não pedia a pasta outra vez. Agora, toda vez que a data é preenchida de novo, as pastas voltam a ser pedidas (as que ainda existirem são reaproveitadas, sem duplicar); apagar a data cancela o pedido da pasta ainda não criada. Na atualização, os invoices com chegada registrada a partir da v5.53 pedem as pastas de novo uma vez.
+
+v5.63: **Autorização das duas pastas da rede** — o navegador só aceita um pedido de autorização por clique, então o segundo pedido (pasta das fotos) dava o erro "User activation is required to request permissions". Agora cada clique autoriza uma pasta: o primeiro autoriza a dos invoices e já cria as pastas dela; o botão passa a "Autorizar a pasta das fotos" para o segundo clique. Pasta já autorizada não é perguntada de novo, e o que já está autorizado é criado automaticamente mesmo que a outra pasta ainda falte.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

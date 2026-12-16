@@ -32,13 +32,15 @@ window.PastasRede = (function () {
   async function obterRaiz(tipo, esperado, modo, trocar) {
     const chave = CHAVES[tipo];
     let h = trocar ? null : await ler(chave);
+    if (h && (await h.queryPermission({ mode: modo })) === "granted") return h;  // já autorizada: não pergunta
     if (h && (await h.requestPermission({ mode: modo })) === "granted") return h;
     h = await window.showDirectoryPicker({ id: chave, mode: modo });
     if (esperado && h.name.toLowerCase() !== esperado.toLowerCase()
         && !confirm(`A pasta escolhida é "${h.name}", mas a configurada no sistema é "${esperado}". Usar mesmo assim?`)) {
       return null;
     }
-    if ((await h.requestPermission({ mode: modo })) !== "granted") return null;
+    if ((await h.queryPermission({ mode: modo })) !== "granted"
+        && (await h.requestPermission({ mode: modo })) !== "granted") return null;
     await guardar(chave, h);
     return h;
   }
