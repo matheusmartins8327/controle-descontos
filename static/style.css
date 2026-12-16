@@ -1134,3 +1134,4 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 /* v5.46: tabela de medidas editável */
 .q-medidas input { width: 5.5rem; text-align: right; }
 .q-ajustado { background: #fff4d6; border-color: #e0a800 !important; font-weight: 600; }
+.aviso-pastas[hidden] { display: none; }

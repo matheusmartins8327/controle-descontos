@@ -42,9 +42,16 @@ window.PastasRede = (function () {
     await guardar(chave, h);
     return h;
   }
+  // v5.55: pasta lembrada que já tem permissão (sem perguntar nada ao usuário); null se precisar de autorização
+  async function raizSemPedir(tipo, modo) {
+    const h = await ler(CHAVES[tipo]);
+    try {
+      return h && (await h.queryPermission({ mode: modo })) === "granted" ? h : null;
+    } catch (e) { return null; }
+  }
   async function nomeLembrado(tipo) {
     const h = await ler(CHAVES[tipo]);
     return h ? h.name : null;
   }
-  return { obterRaiz, nomeLembrado, suportado: !!window.showDirectoryPicker };
+  return { obterRaiz, raizSemPedir, nomeLembrado, suportado: !!window.showDirectoryPicker };
 })();

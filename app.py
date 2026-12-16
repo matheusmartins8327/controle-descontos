@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.54"
+VERSAO = "5.55"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -9699,7 +9699,7 @@ def marcar_pasta_criada(iid, fornecedor, numero, quem):
 def _subpasta(base, nome):
     """Pasta 'nome' dentro de 'base': reaproveita a existente (sem diferenciar maiúsculas) ou cria."""
     for x in os.listdir(base):
-        if x.lower() == nome.lower() and os.path.isdir(os.path.join(base, x)):
+        if x.strip().lower() == nome.strip().lower() and os.path.isdir(os.path.join(base, x)):
             return os.path.join(base, x), x
     os.makedirs(os.path.join(base, nome), exist_ok=True)
     return os.path.join(base, nome), nome

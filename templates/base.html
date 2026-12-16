@@ -125,13 +125,15 @@
     {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
   {% endwith %}
   {% if g.usuario %}{% set apr = aviso_pastas_rede() %}{% if apr %}
-  <div class="flash aviso-box aviso-pastas" data-url="{{ url_for('pastas_rede_criadas') }}"
+  <div class="flash aviso-box aviso-pastas" data-url="{{ url_for('pastas_rede_criadas') }}" hidden
        data-csrf="{{ csrf_token() }}" data-grupos='{{ apr.grupos|tojson }}'>
-    <strong>{{ apr.total }} pasta(s) a criar na rede</strong>
+    <strong>{{ apr.total }} pasta(s) a criar na rede</strong> — as pastas são criadas automaticamente quando este navegador
+    tem acesso autorizado à pasta da rede. Autorize uma vez (no Chrome/Edge, escolha "Permitir em todas as visitas") e as
+    próximas serão criadas sem este aviso.
     {% for gr in apr.grupos %}<br>{{ 'Invoices' if gr.tipo == 'invoices' else 'Fotos (com as subpastas dos códigos dos itens)' }}:
     {% for p in gr.pendentes[:5] %}{{ p.pasta_fornecedor }} › {{ p.pasta_invoice }}{{ ', ' if not loop.last }}{% endfor %}{{ '…' if gr.pendentes|length > 5 }}
     em {{ gr.raiz }}.{% endfor %}
-    <br><button type="button" class="btn pequeno primario" id="criar-pastas-rede">Criar agora</button>
+    <br><button type="button" class="btn pequeno primario" id="criar-pastas-rede">Autorizar e criar agora</button>
     <span class="resultado-pastas"></span>
   </div>
   <script src="{{ url_for('static', filename='pastas_comum.js') }}?v={{ VERSAO }}"></script>

@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.54)
+# Controle de Invoices e Descontos (v5.55)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -444,6 +444,8 @@ v5.52: **PDF ao fornecedor sem a quantidade medida** — na inspeção dimension
 v5.53: **Relatórios de qualidade só dos próximos invoices** — a aba Relatórios de qualidade (inclusive "Todos os invoices com inspeção"), as pendências de qualidade e a leitura das pastas da rede passam a considerar só os invoices cuja data real de chegada na fábrica for registrada a partir desta versão (por qualquer tela). Invoices que já tinham chegado, os de histórico e os cancelados ficam de fora.
 
 v5.54: **Novo fluxo dos relatórios de qualidade** — 1) **Envio para aprovação**: o CQR liga as fotos aos defeitos, confere fotos e medições, revisa o relatório (inclusive os textos em inglês) e clica em "Enviar para aprovação" (na tela do item ou marcando vários itens na tela do invoice); 2) **Pendente de aprovação**: a Engenharia de Processos aprova ou devolve ao CQR com a justificativa, e o CQR corrige e envia de novo; 3) **Enviado**: os aprovados aguardam o envio ao fornecedor (o envio automático diário continua desativado; por enquanto, marque como enviado). Fora do fluxo, a coluna **Aguardando dados** diz o que falta em cada item: relatório de medição e/ou inspeção de recebimento (extrato do Agregador MEGA). Item que não terá medição pode ser marcado pelo CQR como "sem relatório de medição". A última coluna conta os itens que não geram relatório. Dados mudados depois da aprovação fazem o item voltar a "Pendente de aprovação".
+
+v5.55: **Pastas da rede criadas automaticamente** — ao registrar a data real de chegada, as pastas Fornecedor › Invoice (medições) e Fornecedor › Invoice › Códigos (fotos) são criadas sozinhas: pelo servidor, quando ele enxerga a rede, ou pelo navegador de quem estiver usando o sistema (Chrome/Edge), sem aviso, quando a pasta da rede já foi autorizada nele. O aviso com o botão só aparece quando falta autorizar; basta autorizar uma vez escolhendo "Permitir em todas as visitas". Pastas que já existem (mesmo com maiúsculas/minúsculas ou espaços diferentes) são reaproveitadas, nunca duplicadas.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
