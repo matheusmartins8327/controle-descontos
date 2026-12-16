@@ -48,20 +48,47 @@
         <strong>{{ f.termo_texto or 'Sem defeito (escolha)' }}</strong>
         {% if f.termo and glos.get(f.termo) %}<br><small>{{ glos[f.termo] }}</small>{% endif %}
         {% if it.eventos and f.termo and f.termo not in it.termos %}<br><span class="q-sit q-pendente">não está no MEGA deste item</span>{% endif %}
-        <br><small>{{ f.usuario or '—' }} · {{ f.enviado_em|data }}</small>
-        {% if pode_fotos and (admin or (f.enviado_por == g.usuario.id and it.situacao not in (qld.APROVADO, qld.ENVIADO))) %}
+        <br><small>{% if f.origem == 'pasta' %}Pasta da rede: {{ f.nome }}{% else %}{{ f.usuario or '—' }} · {{ f.enviado_em|data }}{% endif %}</small>
+        {% if pode_fotos and (admin or ((f.enviado_por == g.usuario.id or f.origem == 'pasta') and it.situacao not in (qld.APROVADO, qld.ENVIADO))) %}
         <details><summary>Alterar</summary>
           <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ f.id }}">
             {{ escolha_defeito('f' ~ f.id, f.termo) }}
             <button class="btn pequeno" name="acao" value="foto_defeito">Trocar o defeito</button>
+            {% if f.origem == 'pasta' %}
+            <button class="btn pequeno" name="acao" value="foto_desvincular" formnovalidate>Tirar do relatório</button>
+            {% else %}
             <button class="btn pequeno perigo" name="acao" value="foto_apagar" formnovalidate onclick="return confirm('Apagar esta foto?')">Apagar</button>
+            {% endif %}
           </form></details>
         {% endif %}
       </figcaption>
     </figure>
     {% endfor %}
   </div>
-  {% else %}<p class="vazio">Nenhuma foto enviada.</p>{% endif %}
+  {% else %}<p class="vazio">Nenhuma foto no relatório{{ ' (escolha abaixo entre as fotos da pasta)' if it.fotos_pasta }}.</p>{% endif %}
+
+  {% if it.fotos_pasta %}
+  {% set pode_ligar = pode_fotos and (admin or it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
+  <h3>Fotos da pasta da rede ainda não usadas ({{ it.fotos_pasta|length }})</h3>
+  <p class="sub"><small>Fotos da pasta <em>Fornecedor › Invoice › {{ it.produto }}</em>. Escolha o defeito de cada foto que deve ir ao
+    relatório; as outras ficam aqui e não vão ao fornecedor.</small></p>
+  <div class="q-fotos">
+    {% for f in it.fotos_pasta %}
+    <figure class="q-foto q-foto-livre">
+      <a href="{{ url_for('qualidade_foto', id=f.id) }}" target="_blank"><img src="{{ url_for('qualidade_foto', id=f.id) }}" alt="Foto {{ f.nome }}" loading="lazy"></a>
+      <figcaption>
+        <small>{{ f.nome }}</small>
+        {% if pode_ligar %}
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ f.id }}">
+          {{ escolha_defeito('p' ~ f.id) }}
+          <button class="btn pequeno primario" name="acao" value="foto_defeito">Usar no relatório</button>
+        </form>
+        {% endif %}
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="bloco">

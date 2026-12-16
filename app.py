@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.42"
+VERSAO = "5.43"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -727,6 +727,13 @@ def init_db():
         if "termo" not in {r[1] for r in db.execute("PRAGMA table_info(qualidade_fotos)")}:
             db.execute("ALTER TABLE qualidade_fotos ADD COLUMN termo TEXT")
             db.execute("ALTER TABLE qualidade_fotos ADD COLUMN termo_texto TEXT")
+        # versão 5.43: fotos lidas da pasta da rede (origem = 'pasta'; sem defeito = ainda não usada no relatório)
+        col_fotos = {r[1] for r in db.execute("PRAGMA table_info(qualidade_fotos)")}
+        for col in ("origem", "caminho"):
+            if col not in col_fotos:
+                db.execute(f"ALTER TABLE qualidade_fotos ADD COLUMN {col} TEXT")
+        if "foto_id" not in {r[1] for r in db.execute("PRAGMA table_info(qualidade_pasta)")}:
+            db.execute("ALTER TABLE qualidade_pasta ADD COLUMN foto_id INTEGER")
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v492_termos'").fetchone() is None:
             nomes = {d[0]: d[1] for d in db.execute("SELECT id, nome_pt FROM qualidade_defeitos")}
             for fid, did in db.execute("SELECT id, defeito_id FROM qualidade_fotos WHERE termo IS NULL AND defeito_id IS NOT NULL").fetchall():
@@ -769,7 +776,8 @@ def init_db():
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
-                          ("pasta_rede_pendente", "INTEGER"), ("pasta_rede_criada_em", "TEXT"), ("pasta_rede_caminho", "TEXT")):
+                          ("pasta_rede_pendente", "INTEGER"), ("pasta_rede_criada_em", "TEXT"), ("pasta_rede_caminho", "TEXT"),
+                          ("pasta_fotos_criada_em", "TEXT"), ("pasta_fotos_caminho", "TEXT")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
         # versão 4.71: invoices com relatório de inspeção já enviado/registrado: fim da inspeção = última REPORT DATE
@@ -7123,7 +7131,8 @@ def sistema():
     return render_template("sistema.html", usa_git=usa_git, commit=commit, backups=backups, uso_backups=uso_backups(),
                            anexos_qtd=uso[0], anexos_bytes=uso[1], contagem_invoices=contagem_invoices,
                            rede_mapeamentos=config("rede_mapeamentos", ""),
-                           qualidade_pasta=config("qualidade_pasta_medicoes") or "",
+                           pasta_fotos=pasta_fotos_rede(), pasta_fotos_acesso=bool(pasta_fotos_servidor()),
+                           pastas_fotos_pendentes=pastas_fotos_pendentes(),
                            pasta_invoices=pasta_invoices_rede(), pasta_invoices_acesso=bool(pasta_invoices_servidor()),
                            pastas_pendentes=pastas_rede_pendentes(),
                            rede_ultima=json.loads(config("rede_ultima_verificacao") or "null"),
@@ -7136,11 +7145,6 @@ def sistema():
 @somente_admin
 def sistema_qualidade():
     """v5.12: liga ou desliga os Relatórios de qualidade por item."""
-    if "pasta" in request.form:  # v5.38: caminho da pasta das medições na rede
-        salvar_config("qualidade_pasta_medicoes", request.form.get("pasta", "").strip() or None)
-        get_db().commit()
-        flash("Pasta das medições salva.", "ok")
-        return redirect(url_for("sistema") + "#qualidade")
     ligar = request.form.get("ativo") == "1"
     salvar_config("qualidade_ativo", "1" if ligar else "0")
     get_db().commit()
@@ -9685,8 +9689,70 @@ def _subpasta(base, nome):
     return os.path.join(base, nome), nome
 
 
+# v5.43: segunda estrutura, a das fotos dos defeitos: <pasta das fotos> \\ Fornecedor \\ Invoice \\ Código do item.
+# Criada junto com a dos invoices (mesmo gatilho: chegada preenchida), com uma subpasta por código de item do invoice.
+def pasta_fotos_rede():
+    return (config("pasta_fotos_rede") or "").strip().rstrip("\\")
+
+
+def pasta_fotos_servidor():
+    cfg = pasta_fotos_rede()
+    if not cfg:
+        return None
+    local = cfg if os.path.isdir(cfg) else caminho_no_servidor(cfg)[0]
+    return local if local and os.path.isdir(local) else None
+
+
+def pastas_fotos_pendentes():
+    """Invoices que já pediram a pasta dos invoices (chegada preenchida) e ainda não têm a pasta das fotos."""
+    if not pasta_fotos_rede():
+        return []
+    db = get_db()
+    out = []
+    for x in db.execute(
+            "SELECT i.id, i.numero, f.nome AS fornecedor FROM invoices i JOIN fornecedores f ON f.id = i.fornecedor_id"
+            " WHERE (i.pasta_rede_pendente = 1 OR i.pasta_rede_criada_em IS NOT NULL) AND i.pasta_fotos_criada_em IS NULL"
+            " AND i.cancelado_em IS NULL AND COALESCE(i.historico, 0) = 0 ORDER BY f.nome, i.numero"):
+        codigos = [c[0] for c in db.execute("SELECT DISTINCT codigo FROM invoice_itens WHERE invoice_id = ? AND TRIM(COALESCE(codigo, '')) != ''"
+                                            " ORDER BY codigo", (x["id"],))]
+        out.append({"id": x["id"], "numero": x["numero"], "fornecedor": x["fornecedor"],
+                    "pasta_fornecedor": nome_pasta_seguro(x["fornecedor"]), "pasta_invoice": nome_pasta_seguro(x["numero"]),
+                    "subpastas": list(dict.fromkeys(nome_pasta_seguro(qld.norm_produto(c)) for c in codigos))})
+    return out
+
+
+def marcar_pasta_fotos_criada(iid, fornecedor, numero, quem):
+    caminho = f"{pasta_fotos_rede()}\\{fornecedor}\\{numero}"
+    get_db().execute("UPDATE invoices SET pasta_fotos_criada_em = ?, pasta_fotos_caminho = ? WHERE id = ?", (agora(), caminho, iid))
+    registrar_evento(iid, "Pasta das fotos do invoice criada na rede", f"{caminho} ({quem})")
+
+
+def criar_pastas_fotos_no_servidor(ids=None):
+    raiz = pasta_fotos_servidor()
+    if not raiz:
+        return None
+    feitas = 0
+    for p in pastas_fotos_pendentes():
+        if ids is not None and p["id"] not in ids:
+            continue
+        try:
+            dir_forn, nome_forn = _subpasta(raiz, p["pasta_fornecedor"])
+            dir_inv, nome_inv = _subpasta(dir_forn, p["pasta_invoice"])
+            for sub in p["subpastas"]:
+                _subpasta(dir_inv, sub)
+        except OSError:
+            app.logger.exception("Não foi possível criar a pasta das fotos do invoice %s", p["numero"])
+            continue
+        marcar_pasta_fotos_criada(p["id"], nome_forn, nome_inv, "criada pelo servidor")
+        feitas += 1
+    get_db().commit()
+    return feitas
+
+
 def criar_pastas_no_servidor(ids=None):
-    """Cria as pastas pendentes quando o servidor enxerga a rede. Devolve quantas criou (None = sem acesso)."""
+    """Cria as pastas pendentes quando o servidor enxerga a rede. Devolve quantas criou (None = sem acesso).
+    v5.43: cria também as pastas das fotos (se configuradas e acessíveis)."""
+    criar_pastas_fotos_no_servidor(ids)
     raiz = pasta_invoices_servidor()
     if not raiz:
         return None
@@ -9707,14 +9773,22 @@ def criar_pastas_no_servidor(ids=None):
 
 
 def aviso_pastas_rede():
-    """Aviso do topo da página (Importação e Engenharia): pastas de invoice que o navegador precisa criar."""
-    if not g.usuario or g.usuario["perfil"] not in ("importacao", "admin") or not pasta_invoices_rede():
+    """Aviso do topo da página (Importação e Engenharia): pastas que o navegador precisa criar.
+    v5.43: dois grupos, a pasta dos invoices (medições) e a das fotos (com uma subpasta por código de item)."""
+    if not g.usuario or g.usuario["perfil"] not in ("importacao", "admin"):
         return None
-    if pasta_invoices_servidor():
-        return None  # o servidor cria sozinho
-    pend = pastas_rede_pendentes()
-    return {"pendentes": pend, "raiz": pasta_invoices_rede(),
-            "raiz_nome": pasta_invoices_rede().split("\\")[-1]} if pend else None
+    grupos = []
+    if pasta_invoices_rede() and not pasta_invoices_servidor():
+        pend = pastas_rede_pendentes()
+        if pend:
+            grupos.append({"tipo": "invoices", "titulo": "invoice", "raiz": pasta_invoices_rede(),
+                           "raiz_nome": pasta_invoices_rede().split("\\")[-1], "pendentes": pend})
+    if pasta_fotos_rede() and not pasta_fotos_servidor():
+        pend = pastas_fotos_pendentes()
+        if pend:
+            grupos.append({"tipo": "fotos", "titulo": "fotos", "raiz": pasta_fotos_rede(),
+                           "raiz_nome": pasta_fotos_rede().split("\\")[-1], "pendentes": pend})
+    return {"grupos": grupos, "total": sum(len(x["pendentes"]) for x in grupos)} if grupos else None
 
 
 app.jinja_env.globals["aviso_pastas_rede"] = aviso_pastas_rede
@@ -9730,14 +9804,16 @@ def pastas_rede_criadas():
         feitas = json.loads(request.form.get("feitas") or "{}")
     except ValueError:
         abort(400)
-    pend = {p["id"]: p for p in pastas_rede_pendentes()}
+    fotos = request.form.get("tipo") == "fotos"  # v5.43
+    pend = {p["id"]: p for p in (pastas_fotos_pendentes() if fotos else pastas_rede_pendentes())}
+    marcar = marcar_pasta_fotos_criada if fotos else marcar_pasta_criada
     n = 0
     for iid, nomes in feitas.items():
         p = pend.get(int(iid)) if str(iid).isdigit() else None
         if not p or not isinstance(nomes, list) or len(nomes) != 2:
             continue
-        marcar_pasta_criada(p["id"], nome_pasta_seguro(nomes[0]), nome_pasta_seguro(nomes[1]),
-                            f"criada pelo navegador de {g.usuario['nome']}")
+        marcar(p["id"], nome_pasta_seguro(nomes[0]), nome_pasta_seguro(nomes[1]),
+               f"criada pelo navegador de {g.usuario['nome']}")
         n += 1
     get_db().commit()
     return jsonify({"marcadas": n})
@@ -9746,6 +9822,17 @@ def pastas_rede_criadas():
 @app.route("/sistema/pasta-invoices", methods=["POST"])
 @somente_admin
 def sistema_pasta_invoices():
+    if request.form.get("acao") == "fotos":  # v5.43: pasta das fotos dos defeitos
+        v = normalizar_caminho(request.form.get("pasta", ""))
+        if v and not RE_CAMINHO_REDE.match(v.rstrip("\\") + "\\x"):
+            flash(f"Caminho inválido: {v}. Use, por exemplo, \\\\servidor\\Qualidade\\Fotos ou Z:\\Qualidade\\Fotos.", "erro")
+        else:
+            salvar_config("pasta_fotos_rede", v.rstrip("\\") or None)
+            get_db().commit()
+            flash("Pasta das fotos salva." if v else "Pasta das fotos desligada.", "ok")
+            if v:
+                criar_pastas_fotos_no_servidor()
+        return redirect(url_for("sistema") + "#rede")
     if request.form.get("acao") == "criar":
         n = criar_pastas_no_servidor()
         flash("O servidor não tem acesso à pasta dos invoices: as pastas são criadas pelo navegador (aviso no topo da "
@@ -9856,9 +9943,13 @@ def q_item(r, produto, eventos=None, historico=False):
     c = qld.contar(evs, ocultos)
     bruto = qld.contar(evs)
     termos = qld.termos_do_item(evs)
-    fotos = [dict(f) for f in db.execute(
+    todas_fotos = [dict(f) for f in db.execute(
         "SELECT f.*, u.nome AS usuario FROM qualidade_fotos f LEFT JOIN usuarios u ON u.id = f.enviado_por"
         " WHERE f.invoice_id = ? AND f.produto = ? ORDER BY f.id", (r["id"], produto))]
+    # v5.43: fotos da pasta da rede ainda sem defeito ficam à parte (não vão ao relatório nem travam a aprovação)
+    fotos = [f for f in todas_fotos if f["termo"] or f.get("origem") != "pasta"]
+    fotos_pasta = sorted((f for f in todas_fotos if not f["termo"] and f.get("origem") == "pasta"),
+                         key=lambda f: (f.get("caminho") or f["nome"] or "").lower())
     rcq = q_rcq(r["id"], produto)
     meds, medidas_qtd, avisos_med = qld.agregar_medicoes([x["dados"] for x in rcq])
     rel = q_rel_linha(r["id"], produto)
@@ -9902,7 +9993,7 @@ def q_item(r, produto, eventos=None, historico=False):
     assinatura = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
 
     if not evs:
-        situacao = qld.AGUARDANDO if (fotos or rcq) else qld.SEM_INSPECAO
+        situacao = qld.AGUARDANDO if (todas_fotos or rcq) else qld.SEM_INSPECAO
     elif r.get("sem_desconto_fornecedor") and not (rel and rel["enviado_em"]):
         # v5.11: fornecedor "Sem desconto" não recebe relatório de qualidade (o que já foi enviado continua no histórico)
         situacao = qld.SEM_DESCONTO
@@ -9928,7 +10019,7 @@ def q_item(r, produto, eventos=None, historico=False):
     res = {"produto": produto, "descricao": descricao, "descricao_inv": descricao_inv,
            "descricao_mega": evs[0]["descricao"] if evs else "", "eventos": len(evs), "c": c, "bruto": bruto,
            "termos": termos, "termos_ord": sorted(termos, key=lambda k: termos[k].lower()), "ocultos": ocultos,
-           "sem_traducao": sem_traducao, "fotos": fotos, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
+           "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
            "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora,
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
@@ -10169,23 +10260,60 @@ def q_codigo_do_nome(nome):
     return qld.norm_produto(base.split("-")[0])
 
 
-def q_registrar_pasta(chave, tamanho, modificado, situacao, mensagem, iid=None, produto=None, rcq_id=None):
+def q_registrar_pasta(chave, tamanho, modificado, situacao, mensagem, iid=None, produto=None, rcq_id=None, foto_id=None):
     get_db().execute(
-        "INSERT INTO qualidade_pasta (caminho, tamanho, modificado, situacao, mensagem, invoice_id, produto, rcq_id, lido_por, lido_em)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(caminho) DO UPDATE SET tamanho = excluded.tamanho,"
+        "INSERT INTO qualidade_pasta (caminho, tamanho, modificado, situacao, mensagem, invoice_id, produto, rcq_id, foto_id,"
+        " lido_por, lido_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(caminho) DO UPDATE SET tamanho = excluded.tamanho,"
         " modificado = excluded.modificado, situacao = excluded.situacao, mensagem = excluded.mensagem,"
-        " invoice_id = excluded.invoice_id, produto = excluded.produto, rcq_id = excluded.rcq_id,"
+        " invoice_id = excluded.invoice_id, produto = excluded.produto, rcq_id = excluded.rcq_id, foto_id = excluded.foto_id,"
         " lido_por = excluded.lido_por, lido_em = excluded.lido_em",
-        (chave, tamanho, modificado, situacao, mensagem, iid, produto, rcq_id, g.usuario["id"], agora()))
+        (chave, tamanho, modificado, situacao, mensagem, iid, produto, rcq_id, foto_id, g.usuario["id"], agora()))
 
 
-def q_pasta_precisa(caminho, tamanho, modificado):
-    """Antes de enviar o arquivo: (precisa ler?, chave, resultado para mostrar quando não precisa)."""
+PREFIXO_FOTOS = "fotos|"  # v5.43: registro das fotos na mesma tabela das medições (chave com prefixo)
+
+
+def q_foto_localizar(caminho):
+    """Foto em …/Fornecedor/Invoice/Código do item/[…/]foto. Devolve (chave, invoice, produto, erro)."""
     chave, inv, erro = q_localizar(caminho)
+    if erro:
+        return chave, None, None, erro
+    partes = chave.split("/")
+    ext = partes[-1].rsplit(".", 1)[-1].lower() if "." in partes[-1] else ""
+    if ext not in qld.EXTENSOES_FOTO:
+        return chave, inv, None, "formato de imagem não aceito (use JPG, PNG ou WEBP)"
+    if len(partes) < 4:
+        return chave, inv, None, "a foto precisa estar na pasta do código do item (Fornecedor › Invoice › Código)"
+    if "r" not in g.setdefault("q_inv_cache", {}).get(inv["id"], {}):
+        g.q_inv_cache[inv["id"]] = {"r": carregar_invoice(inv["id"])}
+    produtos = q_produtos(g.q_inv_cache[inv["id"]]["r"])
+    alvo = q_alnum(partes[2])
+    produto = next((p_ for p_ in produtos if q_alnum(p_) == alvo), None)
+    if not produto:
+        return chave, inv, None, f"a pasta \"{partes[2]}\" não é o código de um item do invoice {inv['numero']}"
+    return chave, inv, produto, None
+
+
+def q_pasta_precisa(caminho, tamanho, modificado, tipo="medicoes"):
+    """Antes de enviar o arquivo: (precisa ler?, chave, resultado para mostrar quando não precisa)."""
+    if tipo == "fotos":
+        chave, inv, _produto, erro = q_foto_localizar(caminho)
+        if not erro and inv["id"] not in q_invoices_ativos_cache():
+            erro = "invoice sem relatórios de qualidade em andamento: a foto não é carregada"
+            return False, chave, {"caminho": chave, "situacao": "FORA", "mensagem": erro}
+        chave = PREFIXO_FOTOS + chave
+    else:
+        chave, inv, erro = q_localizar(caminho)
     if erro:
         return False, chave, {"caminho": caminho, "situacao": "ERRO", "mensagem": erro}
     reg = get_db().execute("SELECT * FROM qualidade_pasta WHERE caminho = ?", (chave,)).fetchone()
     if reg and reg["tamanho"] == tamanho and reg["modificado"] == modificado and reg["situacao"] != "ERRO":
+        if tipo == "fotos":
+            if reg["situacao"] == "IMPORTADO" and not get_db().execute("SELECT 1 FROM qualidade_fotos WHERE id = ?", (reg["foto_id"],)).fetchone():
+                return True, chave, None
+            return False, chave, {"caminho": chave[len(PREFIXO_FOTOS):], "situacao": "JA_LIDO", "mensagem": reg["mensagem"] or "",
+                                  "produto": reg["produto"], "link": url_for("qualidade_item", iid=reg["invoice_id"], produto=reg["produto"])
+                                  if reg["situacao"] == "IMPORTADO" else None}
         if reg["situacao"] == "IMPORTADO" and not get_db().execute("SELECT 1 FROM qualidade_rcq WHERE id = ?", (reg["rcq_id"],)).fetchone():
             return True, chave, None  # a medição sumiu do sistema (invoice apagado): lê de novo
         return False, chave, {"caminho": chave, "situacao": "JA_LIDO", "mensagem": reg["mensagem"] or "", "produto": reg["produto"],
@@ -10256,13 +10384,63 @@ def q_importar_da_pasta(caminho, conteudo, tamanho, modificado):
     return res
 
 
-def q_pasta_servidor():
-    """Caminho da pasta das medições no servidor, quando o servidor enxerga a rede (Sistema → mapeamento); senão None."""
-    cfg = (config("qualidade_pasta_medicoes") or "").strip()
-    if not cfg:
-        return None
-    local = cfg if os.path.isdir(cfg) else caminho_no_servidor(cfg)[0]
-    return local if local and os.path.isdir(local) else None
+def q_invoices_ativos_cache():
+    if "q_ativos" not in g:
+        g.q_ativos = q_invoices_ativos()
+    return g.q_ativos
+
+
+def q_importar_foto_da_pasta(caminho, conteudo, tamanho, modificado):
+    """v5.43: foto da pasta das fotos (Fornecedor/Invoice/Código/foto). Entra sem defeito: só vai ao relatório quando
+    quem monta o relatório liga a foto a um defeito. Arquivo alterado troca a imagem e mantém o defeito escolhido."""
+    chave, inv, produto, erro = q_foto_localizar(caminho)
+    res = {"caminho": chave, "situacao": "ERRO", "mensagem": erro, "produto": produto, "link": None}
+    reg_chave = PREFIXO_FOTOS + chave
+    if erro:
+        if inv:
+            q_registrar_pasta(reg_chave, tamanho, modificado, "ERRO", erro, inv["id"])
+        return res
+    if len(conteudo) > MAX_FOTO_MB * 1024 * 1024:
+        res["mensagem"] = f"foto maior que {MAX_FOTO_MB} MB"
+        q_registrar_pasta(reg_chave, tamanho, modificado, "ERRO", res["mensagem"], inv["id"], produto)
+        return res
+    try:
+        conteudo, ext = qld.reduzir_foto(conteudo)
+    except Exception:
+        res["mensagem"] = "não foi possível abrir a imagem"
+        q_registrar_pasta(reg_chave, tamanho, modificado, "ERRO", res["mensagem"], inv["id"], produto)
+        return res
+    db = get_db()
+    os.makedirs(ARQUIVOS_DIR, exist_ok=True)
+    gravado = f"qualidade-{inv['id']}-{secrets.token_hex(8)}.{ext}"
+    with open(os.path.join(ARQUIVOS_DIR, gravado), "wb") as saida:
+        saida.write(conteudo)
+    reg = db.execute("SELECT * FROM qualidade_pasta WHERE caminho = ?", (reg_chave,)).fetchone()
+    anterior = db.execute("SELECT * FROM qualidade_fotos WHERE id = ?", (reg["foto_id"],)).fetchone() if reg and reg["foto_id"] else None
+    nome = os.path.basename(chave)[:120]
+    if anterior:
+        db.execute("UPDATE qualidade_fotos SET arquivo = ?, tamanho = ?, nome = ?, enviado_em = ? WHERE id = ?",
+                   (gravado, len(conteudo), nome, agora(), anterior["id"]))
+        try:
+            os.remove(os.path.join(ARQUIVOS_DIR, anterior["arquivo"]))
+        except OSError:
+            pass
+        fid, msg = anterior["id"], "foto atualizada (o arquivo mudou)"
+    else:
+        fid = db.execute("INSERT INTO qualidade_fotos (invoice_id, produto, termo, termo_texto, nome, arquivo, tamanho, enviado_por,"
+                         " enviado_em, origem, caminho) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, 'pasta', ?)",
+                         (inv["id"], produto, nome, gravado, len(conteudo), g.usuario["id"], agora(), chave)).lastrowid
+        msg = "foto disponível para o relatório do item"
+    q_registrar_pasta(reg_chave, tamanho, modificado, "IMPORTADO", msg, inv["id"], produto, foto_id=fid)
+    res.update(situacao="IMPORTADO", mensagem=msg, link=url_for("qualidade_item", iid=inv["id"], produto=produto))
+    return res
+
+
+def q_pasta_servidor(tipo="medicoes"):
+    """Caminho da pasta (medições = a pasta dos invoices; fotos = a pasta das fotos) no servidor, quando ele enxerga a rede."""
+    if tipo == "fotos":
+        return pasta_fotos_servidor()
+    return pasta_invoices_servidor()
 
 
 @app.route("/qualidade/pasta/conferir", methods=["POST"])
@@ -10275,13 +10453,17 @@ def qualidade_pasta_conferir():
         lista = json.loads(request.form.get("lista") or "[]")
     except ValueError:
         abort(400)
+    tipo = "fotos" if request.form.get("tipo") == "fotos" else "medicoes"
     enviar, prontos, outros = [], [], 0
     for a in lista:
         caminho = str(a.get("caminho") or "")
-        if not caminho.lower().endswith(".pdf"):
+        if tipo == "medicoes" and not caminho.lower().endswith(".pdf"):
             outros += 1
             continue
-        precisa, _chave, res = q_pasta_precisa(caminho, a.get("tamanho"), a.get("modificado"))
+        if tipo == "fotos" and caminho.rsplit(".", 1)[-1].lower() not in qld.EXTENSOES_FOTO:
+            outros += 1
+            continue
+        precisa, _chave, res = q_pasta_precisa(caminho, a.get("tamanho"), a.get("modificado"), tipo)
         if precisa:
             enviar.append(caminho)
         else:
@@ -10302,7 +10484,12 @@ def qualidade_pasta_enviar():
         conteudo = a.read()
         caminho = caminhos[i] if i < len(caminhos) else a.filename
         mod = int(modificados[i]) if i < len(modificados) and modificados[i].isdigit() else None
-        resultados.append(q_importar_da_pasta(caminho, conteudo, len(conteudo), mod))
+        tam = request.form.getlist("tamanhos")
+        tam = int(tam[i]) if i < len(tam) and tam[i].isdigit() else len(conteudo)  # tamanho do arquivo original na pasta
+        if request.form.get("tipo") == "fotos":
+            resultados.append(q_importar_foto_da_pasta(caminho, conteudo, tam, mod))
+        else:
+            resultados.append(q_importar_da_pasta(caminho, conteudo, tam, mod))
     get_db().commit()
     return jsonify({"resultados": resultados})
 
@@ -10313,30 +10500,33 @@ def qualidade_pasta_servidor():
     """Quando o servidor enxerga a pasta da rede: lê direto, sem escolher a pasta no navegador."""
     if not pode("cqr"):
         abort(403)
-    raiz = q_pasta_servidor()
+    tipo = "fotos" if request.form.get("tipo") == "fotos" else "medicoes"
+    raiz = q_pasta_servidor(tipo)
     if not raiz:
-        flash("O servidor não tem acesso à pasta das medições: escolha a pasta pelo navegador.", "erro")
+        flash("O servidor não tem acesso à pasta da rede: leia pelo navegador.", "erro")
         return redirect(url_for("qualidade"))
     cont = {}
     erros = []
     for base, _dirs, arquivos in os.walk(raiz):
         for nome in sorted(arquivos):
-            if not nome.lower().endswith(".pdf"):
+            ext = nome.rsplit(".", 1)[-1].lower() if "." in nome else ""
+            if ext not in (qld.EXTENSOES_FOTO if tipo == "fotos" else ("pdf",)):
                 continue
             completo = os.path.join(base, nome)
             rel = os.path.relpath(completo, raiz)
             st = os.stat(completo)
             mod = int(st.st_mtime * 1000)
-            precisa, _chave, res = q_pasta_precisa(rel, st.st_size, mod)
+            precisa, _chave, res = q_pasta_precisa(rel, st.st_size, mod, tipo)
             if precisa:
                 with open(completo, "rb") as fh:
-                    res = q_importar_da_pasta(rel, fh.read(), st.st_size, mod)
+                    res = (q_importar_foto_da_pasta if tipo == "fotos" else q_importar_da_pasta)(rel, fh.read(), st.st_size, mod)
             cont[res["situacao"]] = cont.get(res["situacao"], 0) + 1
             if res["situacao"] == "ERRO":
                 erros.append(f"{res['caminho']}: {res['mensagem']}")
     get_db().commit()
-    flash(f"Pasta lida: {cont.get('IMPORTADO', 0)} PDF(s) novo(s) ou atualizado(s), {cont.get('JA_LIDO', 0)} já lido(s), "
-          f"{cont.get('DUPLICADO', 0)} repetido(s), {cont.get('ERRO', 0)} com problema.", "ok")
+    flash(f"Pasta {'das fotos' if tipo == 'fotos' else 'das medições'} lida: {cont.get('IMPORTADO', 0)} arquivo(s) novo(s) ou "
+          f"atualizado(s), {cont.get('JA_LIDO', 0)} já lido(s), {cont.get('DUPLICADO', 0)} repetido(s), "
+          f"{cont.get('FORA', 0)} de invoices sem relatório em andamento, {cont.get('ERRO', 0)} com problema.", "ok")
     for e in erros[:15]:
         flash(e, "erro")
     return redirect(url_for("qualidade"))
@@ -10361,7 +10551,8 @@ def qualidade():
                 lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
     return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
                            admin=g.usuario["perfil"] == "admin", pode_fotos=pode("cqr"),
-                           pasta_cfg=config("qualidade_pasta_medicoes") or "", pasta_servidor=bool(q_pasta_servidor()),
+                           pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},
+                           pasta_servidor={"medicoes": bool(q_pasta_servidor("medicoes")), "fotos": bool(q_pasta_servidor("fotos"))},
                            pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"
                                                       " ORDER BY lido_em DESC LIMIT 50").fetchall())
 
@@ -10427,7 +10618,7 @@ def qualidade_item(iid, produto):
     db = get_db()
     admin = g.usuario["perfil"] == "admin"
     volta = redirect(url_for("qualidade_item", iid=iid, produto=produto))
-    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "rcq", "rcq_apagar", "corrigido")
+    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "corrigido")
     if request.method == "POST":
         acao = request.form.get("acao")
         it = q_item(r, produto)
@@ -10470,20 +10661,29 @@ def qualidade_item(iid, produto):
             if n:
                 flash(f"{n} foto(s) enviada(s) como \"{texto}\".", "ok")
             return volta
-        if acao in ("foto_defeito", "foto_apagar", "rcq_apagar"):
+        if acao in ("foto_defeito", "foto_apagar", "foto_desvincular", "rcq_apagar"):
             tabela = "qualidade_rcq" if acao == "rcq_apagar" else "qualidade_fotos"
             f = db.execute(f"SELECT * FROM {tabela} WHERE id = ? AND invoice_id = ? AND produto = ?",
                            (request.form.get("id", type=int), iid, produto)).fetchone()
             if f is None:
                 abort(404)
-            if not admin and (f["enviado_por"] != g.usuario["id"] or travado):
+            da_pasta = tabela == "qualidade_fotos" and f["origem"] == "pasta"  # v5.43: quem monta o relatório liga a foto
+            if not admin and ((f["enviado_por"] != g.usuario["id"] and not da_pasta) or travado):
                 flash("Só quem enviou pode mudar o arquivo, e só antes da aprovação do relatório.", "erro")
+                return volta
+            if acao == "foto_desvincular":
+                db.execute("UPDATE qualidade_fotos SET termo = NULL, termo_texto = NULL WHERE id = ?", (f["id"],))
+                db.commit()
+                flash("Foto retirada do relatório (continua disponível nas fotos da pasta).", "ok")
                 return volta
             if acao in ("foto_apagar", "rcq_apagar"):
                 db.execute(f"DELETE FROM {tabela} WHERE id = ?", (f["id"],))
                 if acao == "rcq_apagar":  # v5.38: o PDF que veio da pasta não volta na próxima leitura (só se o arquivo mudar)
                     db.execute("UPDATE qualidade_pasta SET situacao = 'REMOVIDO', mensagem = 'apagado no sistema', rcq_id = NULL"
                                " WHERE rcq_id = ?", (f["id"],))
+                else:  # v5.43: idem para a foto da pasta
+                    db.execute("UPDATE qualidade_pasta SET situacao = 'REMOVIDO', mensagem = 'apagada no sistema', foto_id = NULL"
+                               " WHERE foto_id = ?", (f["id"],))
                 db.commit()
                 try:
                     os.remove(os.path.join(ARQUIVOS_DIR, f["arquivo"]))
@@ -10497,7 +10697,7 @@ def qualidade_item(iid, produto):
                 return volta
             db.execute("UPDATE qualidade_fotos SET termo = ?, termo_texto = ? WHERE id = ?", (termo, texto, f["id"]))
             db.commit()
-            flash(f"Defeito da foto alterado para \"{texto}\".", "ok")
+            flash(f"Foto ligada ao defeito \"{texto}\"." if da_pasta and not f["termo"] else f"Defeito da foto alterado para \"{texto}\".", "ok")
             return volta
         if acao == "rcq":
             feitos, erros = 0, []

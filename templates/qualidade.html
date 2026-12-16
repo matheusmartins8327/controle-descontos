@@ -16,33 +16,46 @@
 
 {% if pode_fotos %}
 <section class="bloco" id="pasta-medicoes">
-  <h2>Medições da pasta da rede</h2>
-  <p class="sub">Organização da pasta: <strong>Fornecedor › Invoice › PDFs de medição (RCQ 43)</strong>. O invoice vem do nome da
-    pasta; o item vem do código no começo do nome do arquivo (ex.: <code>so.710.02-100-148-26003.pdf</code> → SO.710.02), conferido
-    com o código escrito no PDF. Só os PDFs novos ou alterados são lidos; os já lidos são pulados.
-    {% if pasta_cfg %}<br>Pasta: <code>{{ pasta_cfg }}</code>{% endif %}</p>
-  <div class="linha-form">
-    {% if pasta_servidor %}
-    <form method="post" action="{{ url_for('qualidade_pasta_servidor') }}" onsubmit="this.querySelector('button').disabled = true">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn primario">Ler a pasta da rede agora</button>
-    </form>
-    {% endif %}
-    <label class="btn{{ '' if pasta_servidor else ' primario' }}">Escolher a pasta e ler as medições…
-      <input type="file" id="pasta-escolher" webkitdirectory directory multiple style="display:none"></label>
-    <span id="pasta-status" class="sub"></span>
-  </div>
-  <div id="pasta-resultado" hidden>
-    <p id="pasta-resumo"></p>
-    <details id="pasta-detalhes"><summary>Ver arquivo por arquivo</summary>
-      <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Resultado</th><th>Item</th><th>Detalhe</th></tr></thead>
-        <tbody id="pasta-linhas"></tbody></table></div>
-    </details>
+  <h2>Medições e fotos da pasta da rede</h2>
+  <div class="q-pastas">
+    {% for tipo, titulo, raiz_tipo in [('medicoes', 'Relatórios de medição (RCQ 43)', 'invoices'), ('fotos', 'Fotos dos defeitos', 'fotos')] %}
+    <div class="q-pasta" data-tipo="{{ tipo }}" data-raiz-tipo="{{ raiz_tipo }}" data-raiz="{{ (pastas[tipo] or '').split('\\')[-1] }}">
+      <h3>{{ titulo }}</h3>
+      {% if tipo == 'medicoes' %}
+      <p class="sub"><small><strong>Fornecedor › Invoice › PDFs</strong>. O invoice vem do nome da pasta; o item vem do código no começo do
+        nome do arquivo (ex.: <code>so.710.02-100-148-26003.pdf</code> → SO.710.02), conferido com o código escrito no PDF.</small></p>
+      {% else %}
+      <p class="sub"><small><strong>Fornecedor › Invoice › Código do item › fotos</strong> (qualquer nome). Na tela do item, quem monta
+        o relatório liga cada foto ao defeito. Só são carregadas fotos de invoices com relatórios de qualidade em andamento.</small></p>
+      {% endif %}
+      <p class="sub"><small>Pasta: {% if pastas[tipo] %}<code>{{ pastas[tipo] }}</code>{% else %}<em>não configurada em Sistema (escolha qualquer pasta)</em>{% endif %}
+        · <span class="q-pasta-lembrada"></span></small></p>
+      <div class="linha-form">
+        {% if pasta_servidor[tipo] %}
+        <form method="post" action="{{ url_for('qualidade_pasta_servidor') }}" onsubmit="this.querySelector('button').disabled = true">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tipo" value="{{ tipo }}">
+          <button class="btn primario">Ler pelo servidor</button>
+        </form>
+        {% endif %}
+        <button type="button" class="btn{{ '' if pasta_servidor[tipo] else ' primario' }} q-pasta-ler">Ler {{ 'as medições' if tipo == 'medicoes' else 'as fotos' }}</button>
+        <button type="button" class="btn pequeno q-pasta-trocar" style="display:none">Escolher outra pasta</button>
+        <input type="file" class="q-pasta-input" webkitdirectory directory multiple style="display:none">
+        <span class="q-pasta-status sub"></span>
+      </div>
+      <div class="q-pasta-resultado" hidden>
+        <p class="q-pasta-resumo"></p>
+        <details class="q-pasta-detalhes"><summary>Ver arquivo por arquivo</summary>
+          <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Resultado</th><th>Item</th><th>Detalhe</th></tr></thead>
+            <tbody class="q-pasta-linhas"></tbody></table></div>
+        </details>
+      </div>
+    </div>
+    {% endfor %}
   </div>
   {% if pasta_problemas %}
   <details><summary>Arquivos com problema na última leitura ({{ pasta_problemas|length }})</summary>
     <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Problema</th><th>Lido em</th></tr></thead><tbody>
-    {% for p in pasta_problemas %}<tr><td>{{ p.caminho }}</td><td>{{ p.mensagem }}</td><td>{{ (p.lido_em or '')[:16] }}</td></tr>{% endfor %}
+    {% for p in pasta_problemas %}<tr><td>{{ p.caminho.replace('fotos|', 'Fotos: ') }}</td><td>{{ p.mensagem }}</td><td>{{ (p.lido_em or '')[:16] }}</td></tr>{% endfor %}
     </tbody></table></div>
   </details>
   {% endif %}
@@ -88,54 +101,9 @@
 {% endblock %}
 {% block scripts %}
 {% if pode_fotos %}
-<script>
-(function () {
-  const entrada = document.getElementById('pasta-escolher');
-  if (!entrada) return;
-  const status = document.getElementById('pasta-status');
-  const ROTULO = {IMPORTADO: 'Lido', JA_LIDO: 'Já lido antes', DUPLICADO: 'Repetido (ignorado)', ERRO: 'Problema'};
-  const csrf = '{{ csrf_token() }}';
-  function esc(t) { const d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
-  entrada.addEventListener('change', async function () {
-    const arquivos = Array.from(entrada.files || []);
-    if (!arquivos.length) return;
-    const porCaminho = {};
-    const lista = arquivos.map(a => { const c = a.webkitRelativePath || a.name; porCaminho[c] = a;
-      return {caminho: c, tamanho: a.size, modificado: a.lastModified}; });
-    status.textContent = `Conferindo ${arquivos.length} arquivo(s)…`;
-    let dados = new FormData(); dados.append('csrf_token', csrf); dados.append('lista', JSON.stringify(lista));
-    let resp = await fetch('{{ url_for('qualidade_pasta_conferir') }}', {method: 'POST', body: dados});
-    if (!resp.ok) { status.textContent = 'Falha ao conferir a pasta (' + resp.status + ').'; return; }
-    const conf = await resp.json();
-    let resultados = conf.resultados.slice();
-    const enviar = conf.enviar;
-    for (let i = 0; i < enviar.length; i += 8) {
-      status.textContent = `Lendo os PDFs novos: ${Math.min(i + 8, enviar.length)} de ${enviar.length}…`;
-      dados = new FormData(); dados.append('csrf_token', csrf);
-      enviar.slice(i, i + 8).forEach(c => { const a = porCaminho[c];
-        dados.append('arquivos', a, a.name); dados.append('caminhos', c); dados.append('modificados', String(a.lastModified)); });
-      resp = await fetch('{{ url_for('qualidade_pasta_enviar') }}', {method: 'POST', body: dados});
-      if (!resp.ok) { resultados.push({caminho: enviar.slice(i, i + 8).join(', '), situacao: 'ERRO', mensagem: 'falha no envio (' + resp.status + ')'}); continue; }
-      resultados = resultados.concat((await resp.json()).resultados);
-    }
-    const cont = {};
-    resultados.forEach(r => cont[r.situacao] = (cont[r.situacao] || 0) + 1);
-    status.textContent = '';
-    document.getElementById('pasta-resumo').innerHTML =
-      `<strong>${cont.IMPORTADO || 0}</strong> PDF(s) lido(s) agora · ${cont.JA_LIDO || 0} já lido(s) antes · ` +
-      `${cont.DUPLICADO || 0} repetido(s) · <strong>${cont.ERRO || 0}</strong> com problema` +
-      (conf.outros ? ` · ${conf.outros} arquivo(s) que não são PDF ignorado(s)` : '') +
-      ' · <a href="">atualizar a tela</a>';
-    const ordem = {ERRO: 0, IMPORTADO: 1, DUPLICADO: 2, JA_LIDO: 3};
-    resultados.sort((a, b) => (ordem[a.situacao] - ordem[b.situacao]) || a.caminho.localeCompare(b.caminho));
-    document.getElementById('pasta-linhas').innerHTML = resultados.map(r =>
-      `<tr><td>${esc(r.caminho)}</td><td>${esc(ROTULO[r.situacao] || r.situacao)}</td>` +
-      `<td>${r.link ? `<a href="${r.link}">${esc(r.produto)}</a>` : esc(r.produto || '')}</td><td>${esc(r.mensagem)}</td></tr>`).join('');
-    document.getElementById('pasta-resultado').hidden = false;
-    document.getElementById('pasta-detalhes').open = !!(cont.ERRO || cont.IMPORTADO);
-    entrada.value = '';
-  });
-})();
-</script>
+<script src="{{ url_for('static', filename='pastas_comum.js') }}?v={{ VERSAO }}"></script>
+<script>window.QPASTA = {csrf: '{{ csrf_token() }}', conferir: '{{ url_for('qualidade_pasta_conferir') }}',
+  enviar: '{{ url_for('qualidade_pasta_enviar') }}'};</script>
+<script src="{{ url_for('static', filename='qualidade_pasta.js') }}?v={{ VERSAO }}"></script>
 {% endif %}
 {% endblock %}

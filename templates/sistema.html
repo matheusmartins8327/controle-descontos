@@ -46,17 +46,13 @@
     <input type="hidden" name="ativo" value="{{ '0' if qualidade_ativa() else '1' }}">
     <button class="btn">{{ 'Desativar' if qualidade_ativa() else 'Ativar' }} relatórios de qualidade</button>
   </form>
-  <form method="post" action="{{ url_for('sistema_qualidade') }}" class="linha-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Pasta das medições na rede (Fornecedor › Invoice › PDFs)
-      <input name="pasta" value="{{ qualidade_pasta }}" placeholder="\\servidor\pasta\Medições" size="60"></label>
-    <button class="btn">Salvar</button>
-  </form>
-  <p class="sub"><small>Só é usada quando o servidor enxerga a rede (por exemplo, num servidor dentro da empresa).
-    No PythonAnywhere, escolha a pasta pelo navegador na aba Relatórios de qualidade.</small></p>
+  <p class="sub"><small>As medições (PDFs RCQ 43) e as fotos dos defeitos são lidas das pastas configuradas em
+    <a href="#rede">Pastas dos invoices na rede</a>.</small></p>
 </section>
 <section class="bloco" id="rede">
   <h2>Pastas dos invoices na rede</h2>
+  <p class="sub">Duas estruturas: a <strong>pasta dos invoices</strong> (onde o CQR salva os relatórios de medição RCQ 43) e a
+    <strong>pasta das fotos</strong> dos defeitos, que tem também uma subpasta por código de item. Os Relatórios de qualidade leem as duas.</p>
   <p>Quando a <strong>data real de chegada na fábrica</strong> de um invoice é preenchida, o sistema cria a pasta
     <em>Fornecedor › Número do invoice</em> dentro da pasta abaixo. Se ainda não existir a pasta do fornecedor (com o nome
     como cadastrado no sistema), ela também é criada. Caracteres que o Windows não aceita em nomes de pasta (\ / : * ? " &lt; &gt; |) viram "-".
@@ -77,6 +73,21 @@
   <form method="post" action="{{ url_for('sistema_pasta_invoices') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="acao" value="criar"><button class="btn">Criar as pastas pendentes agora</button></form>
   {% endif %}
+  {% endif %}
+  <h3>Pasta das fotos dos defeitos</h3>
+  <p>Criada junto com a do invoice: <em>Fornecedor › Número do invoice › Código do item</em> (uma subpasta para cada código
+    cadastrado no invoice). As fotos podem ter qualquer nome; na tela do item, quem monta o relatório liga cada foto ao defeito.</p>
+  <form method="post" action="{{ url_for('sistema_pasta_invoices') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="fotos">
+    <label class="cresce">Pasta das fotos na rede (vazio = não usar)
+      <input name="pasta" value="{{ pasta_fotos }}" placeholder="\\servidor\Qualidade\Fotos" size="60"></label>
+    <button class="btn">Salvar</button>
+  </form>
+  {% if pasta_fotos %}
+  <p>Situação: {% if pasta_fotos_acesso %}<strong>o servidor enxerga a pasta</strong> e cria as pastas sozinho.
+    {% else %}<strong>o servidor não enxerga a rede</strong>: as pastas são criadas pelo mesmo aviso do topo das páginas
+    (na primeira vez, escolha a pasta <strong>{{ pasta_fotos.split('\\')[-1] }}</strong>).{% endif %}
+    {{ pastas_fotos_pendentes|length }} pasta(s) de fotos a criar{% if pastas_fotos_pendentes %}: {% for p in pastas_fotos_pendentes[:10] %}{{ p.pasta_fornecedor }} › {{ p.pasta_invoice }}{{ ', ' if not loop.last }}{% endfor %}{{ '…' if pastas_fotos_pendentes|length > 10 }}{% endif %}.</p>
   {% endif %}
   <details>
     <summary>Servidor dentro da empresa (Linux): mapeamento da pasta da rede</summary>

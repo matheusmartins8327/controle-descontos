@@ -1,0 +1,50 @@
+// v5.43: pastas da rede escolhidas no navegador (Chrome/Edge), lembradas entre as visitas.
+// "invoices" = pasta dos invoices (relatórios de medição); "fotos" = pasta das fotos dos defeitos.
+window.PastasRede = (function () {
+  const BANCO = "controle-descontos", LOJA = "pastas";
+  const CHAVES = { invoices: "pasta-invoices", fotos: "pasta-fotos" };
+
+  function abrirBanco() {
+    return new Promise((ok, erro) => {
+      const req = indexedDB.open(BANCO, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(LOJA);
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => erro(req.error);
+    });
+  }
+  async function ler(chave) {
+    try {
+      const db = await abrirBanco();
+      return await new Promise((ok) => {
+        const req = db.transaction(LOJA).objectStore(LOJA).get(chave);
+        req.onsuccess = () => ok(req.result || null);
+        req.onerror = () => ok(null);
+      });
+    } catch (e) { return null; }
+  }
+  async function guardar(chave, h) {
+    try {
+      const db = await abrirBanco();
+      db.transaction(LOJA, "readwrite").objectStore(LOJA).put(h, chave);
+    } catch (e) { /* sem memória: pede a pasta de novo na próxima vez */ }
+  }
+  // Pasta lembrada (com permissão) ou escolhida agora. esperado = nome da pasta configurada no sistema.
+  async function obterRaiz(tipo, esperado, modo, trocar) {
+    const chave = CHAVES[tipo];
+    let h = trocar ? null : await ler(chave);
+    if (h && (await h.requestPermission({ mode: modo })) === "granted") return h;
+    h = await window.showDirectoryPicker({ id: chave, mode: modo });
+    if (esperado && h.name.toLowerCase() !== esperado.toLowerCase()
+        && !confirm(`A pasta escolhida é "${h.name}", mas a configurada no sistema é "${esperado}". Usar mesmo assim?`)) {
+      return null;
+    }
+    if ((await h.requestPermission({ mode: modo })) !== "granted") return null;
+    await guardar(chave, h);
+    return h;
+  }
+  async function nomeLembrado(tipo) {
+    const h = await ler(CHAVES[tipo]);
+    return h ? h.name : null;
+  }
+  return { obterRaiz, nomeLembrado, suportado: !!window.showDirectoryPicker };
+})();

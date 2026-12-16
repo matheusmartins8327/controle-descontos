@@ -22,6 +22,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - `qualidade.py`: relatórios de qualidade por item (v4.91/4.92): contagem por termo da falha do MEGA (inglês do glossário),
   leitura dos PDFs de medição "RCQ 43" (`ler_rcq`, `agregar_medicoes`), redução das fotos e PDF em inglês. Rotas `qualidade*` no app.py (perfil `cqr` só acessa essas). v5.38: leitura da pasta Fornecedor/Invoice/PDFs
   (`q_localizar`, `q_importar_da_pasta`, tabela `qualidade_pasta`; navegador com `webkitdirectory` ou direto no servidor).
+  v5.43: medições lidas da pasta dos invoices (`pasta_invoices_rede`); fotos da `pasta_fotos_rede` (Fornecedor/Invoice/Código/foto,
+  `q_importar_foto_da_pasta`, `qualidade_fotos.origem = 'pasta'`, sem termo = não usada); JS `static/pastas_comum.js` (pastas lembradas) e `qualidade_pasta.js`.
 - `pedidos.py` (v5.03/5.04): leitura do Excel do pedido de compra (`ler_pedido`, campos achados pelo rótulo; prévia editável: `ler_form`, `validar`) e consumo do saldo
   (`alocar`, do pedido de entrega mais antiga para o mais novo). No app.py: `calcular_saldos` (calculado na hora, nunca
   gravado), rotas `pedido*`; consumo só depois de ativado (`configuracoes.pedidos_consumo_desde`, invoices criados a partir
