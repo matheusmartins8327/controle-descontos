@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.63"
+VERSAO = "5.64"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10854,6 +10854,13 @@ def qualidade():
         for r in todos_invoices():
             if r["id"] in ativos:
                 lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
+    # v5.64: prazo da inspeção = data real de chegada na fábrica + 60 dias
+    abertos = (qld.AGUARDANDO, qld.PREPARACAO, qld.DEVOLVIDO, qld.PENDENTE, qld.APROVADO)
+    for x in lista:
+        x["prazo"] = somar_dias(x["r"]["data_chegada"], qld.PRAZO_INSPECAO_DIAS) if x["r"]["data_chegada"] else None
+        x["dias"] = (date.fromisoformat(x["prazo"]) - date.fromisoformat(hoje())).days if x["prazo"] else None
+        x["concluido"] = (x["cont"] is not None and any(v for k, v in x["cont"].items() if k != "_faltas")
+                          and not any(x["cont"].get(k) for k in abertos))
     return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
                            admin=eh_engenharia(), pode_fotos=pode("cqr"),
                            pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},

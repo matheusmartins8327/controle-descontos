@@ -72,7 +72,7 @@
   {% if lista %}
   <div class="rolagem">
   <table class="tabela-filtro" data-rotulo="invoices">
-    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="lista">Situação do invoice</th>
+    <thead><tr><th data-filtro="lista">Fornecedor</th><th data-filtro="texto">Invoice</th><th data-filtro="nenhum" data-tipo="numero" title="Data real de chegada na fábrica + {{ qld.PRAZO_INSPECAO_DIAS }} dias">Prazo da inspeção</th>
       {% if not todos %}
       <th data-filtro="nenhum" title="Itens que ainda não têm todos os dados (relatório de medição ou inspeção de recebimento)">Aguardando dados</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="O CQR monta e revisa o relatório e envia para aprovação (inclui os devolvidos)">Enviar para aprovação</th>
@@ -85,7 +85,12 @@
       <tr class="clicavel" onclick="location='{{ url_for('qualidade_invoice', iid=x.r.id) }}'">
         <td>{{ x.r.fornecedor }}</td>
         <td><a href="{{ url_for('qualidade_invoice', iid=x.r.id) }}">{{ x.r.numero }}</a></td>
-        <td>{{ SITUACOES[x.r.situacao][0] if x.r.situacao in SITUACOES else x.r.situacao }}</td>
+        <td data-ordem="{{ x.dias if x.dias is not none else 99999 }}">{% if x.prazo %}{{ x.prazo|data }}
+          {% if x.concluido %}<br><small class="q-sit q-ok">concluída</small>
+          {% elif x.dias < 0 %}<br><small class="q-sit q-pendente" style="background:var(--erro-claro);color:var(--erro)">vencido há {{ -x.dias }} dia(s)</small>
+          {% elif x.dias == 0 %}<br><small class="q-sit q-pendente">vence hoje</small>
+          {% else %}<br><small class="{{ 'q-sit q-pendente' if x.dias <= 7 }}">faltam {{ x.dias }} dia(s)</small>{% endif %}
+          {% else %}—{% endif %}</td>
         {% if not todos %}
         {% set pr = c.get(qld.PREPARACAO, 0) + c.get(qld.DEVOLVIDO, 0) %}
         {% set ap = c.get(qld.PENDENTE, 0) %}

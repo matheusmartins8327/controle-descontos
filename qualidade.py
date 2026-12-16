@@ -34,6 +34,7 @@ SEM_DESCONTO = "Sem relatório (fornecedor sem desconto)"  # v5.11
 ORDEM_SITUACOES = [PREPARACAO, DEVOLVIDO, PENDENTE, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_DESCONTO, SEM_INSPECAO, DESATUALIZADO]
 CLASSE_SITUACAO = {PENDENTE: "q-pendente", DESATUALIZADO: "q-pendente", PREPARACAO: "q-preparo", DEVOLVIDO: "q-preparo",
                    AGUARDANDO: "q-espera", APROVADO: "q-ok", ENVIADO: "q-enviado", SEM_RELATORIO: "q-nada", SEM_DESCONTO: "q-nada", SEM_INSPECAO: "q-nada"}
+PRAZO_INSPECAO_DIAS = 60  # v5.64: prazo da inspeção a partir da data real de chegada na fábrica
 FALTA_MEDICAO = "Relatório de medição"
 FALTA_INSPECAO = "Inspeção de recebimento (Agregador MEGA)"
 
