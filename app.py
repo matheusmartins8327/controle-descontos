@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.59"
+VERSAO = "5.60"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1123,6 +1123,41 @@ def restringir_engenharia():
         flash("A aba Lançamentos Financeiros não está disponível para o perfil Engenharia de Processos.", "erro")
         return redirect(url_for("painel"))
     return None
+
+
+# v5.60: na aba Relatórios cada setor vê só a sua área; Administrador e Consulta veem todas
+AREAS_RELATORIO = {
+    "importacao": ["relatorios", "relatorio_itens", "relatorio_canal", "relatorio_mensal", "relatorio_semanal"],
+    "qualidade": ["relatorio_evolucao", "relatorio_comparativo", "relatorio_matriz", "relatorio_descontos",
+                  "relatorio_reclassificacoes"],
+    "financeiro": ["relatorio_financeiro"],
+}
+AREA_DO_RELATORIO = {ep: area for area, eps in AREAS_RELATORIO.items() for ep in eps}
+AREAS_POR_PERFIL = {"importacao": ["importacao"], "engenharia": ["qualidade"], "financeiro": ["financeiro"]}
+
+
+def areas_relatorio(u=None):
+    """Áreas da aba Relatórios que o usuário vê (Administrador e Consulta: todas; CQR: nenhuma)."""
+    u = u if u is not None else g.get("usuario")
+    if u is None or u["perfil"] == "cqr":
+        return []
+    return AREAS_POR_PERFIL.get(u["perfil"], list(AREAS_RELATORIO))
+
+
+app.jinja_env.globals["areas_relatorio"] = lambda: areas_relatorio()
+
+
+@app.before_request
+def restringir_relatorios():
+    area = AREA_DO_RELATORIO.get(request.endpoint or "")
+    if g.usuario is None or area is None or g.usuario["perfil"] == "cqr":
+        return None
+    minhas = areas_relatorio()
+    if area in minhas:
+        return None
+    if request.view_args and request.view_args.get("fmt"):  # download de outra área
+        abort(403)
+    return redirect(url_for(AREAS_RELATORIO[minhas[0]][0]))
 
 
 @app.before_request

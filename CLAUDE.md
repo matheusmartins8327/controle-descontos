@@ -43,7 +43,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - `criacao_faltando`, `etapa_faltando`, `listar_pendencias` (aba Pendências), `progresso_fluxo` (Painel).
 - Perfis: `admin` (Administrador: pode tudo), `engenharia` (v5.58: Engenharia de Processos sem Usuários/Sistema/E-mails/
   Carga de histórico/excluir invoice), `importacao`, `financeiro`, `consulta`, `cqr`. `pode(perfil)`; `eh_engenharia()` = admin ou
-  engenharia; rotas `@somente_engenharia` × `@somente_admin`. Nas pendências o setor da Engenharia continua com a chave `admin`.
+  engenharia; rotas `@somente_engenharia` × `@somente_admin`. Relatórios por setor (v5.60): `AREAS_RELATORIO`,
+  `areas_relatorio()` (importacao→importação, engenharia→qualidade, financeiro→financeiro; admin/consulta→todas). Nas pendências o setor da Engenharia continua com a chave `admin`.
 - Inspeção: eventos em `inspecao_eventos`, agrupados por `grupo` = `inv:<id>` (ligado ao invoice) ou `xls:<invoice do Excel>`.
   Vínculo pela NF de entrada ou pelo número (`vincular_eventos`, `religar_grupos`, `conferir_vinculos`). A importação semanal
   troca só os eventos no período de laudos do arquivo (`janela_laudos`). Reclassificações em `inspecao_reclass`.

@@ -7,12 +7,13 @@
 ] %}
 {% set ns = namespace(grupo='importacao') %}
 {% for gk, _r, itens in grupos_rel %}{% for k, _rot, _ep in itens %}{% if k == aba %}{% set ns.grupo = gk %}{% endif %}{% endfor %}{% endfor %}
-<h1>Relatórios</h1>
-<nav class="grupos-rel" aria-label="Áreas dos relatórios">
-  {% for gk, rot, itens in grupos_rel %}
+<h1>Relatórios{% if areas_relatorio()|length == 1 %} <small>· {% for gk, rot, _i in grupos_rel if gk == areas_relatorio()[0] %}{{ rot }}{% endfor %}</small>{% endif %}</h1>
+{# v5.60: cada setor vê só a sua área (Administrador e Consulta veem todas) #}
+{% if areas_relatorio()|length > 1 %}<nav class="grupos-rel" aria-label="Áreas dos relatórios">
+  {% for gk, rot, itens in grupos_rel if gk in areas_relatorio() %}
   <a href="{{ url_for(itens[0][2]) }}" class="{{ 'ativo' if ns.grupo == gk }}">{{ rot }}</a>
   {% endfor %}
-</nav>
+</nav>{% endif %}
 {% if ns.grupo == 'qualidade' %}<p class="sub">Descontos e qualidade da inspeção de recebimento, calculados na hora com os dados atuais (tela, Excel e PDF iguais).
   Valores em moedas diferentes nunca são somados. "—" = sem dados suficientes.
   {% if qualidade_ativa() %}Relatórios por item para o fornecedor (fotos do CQR): <a href="{{ url_for('qualidade') }}">Relatórios de Qualidade</a>.{% endif %}</p>
