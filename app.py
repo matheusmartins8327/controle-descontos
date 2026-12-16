@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.61"
+VERSAO = "5.62"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -744,6 +744,14 @@ def init_db():
                 db.execute(f"ALTER TABLE qualidade_fotos ADD COLUMN {col} TEXT")
         if "foto_id" not in {r[1] for r in db.execute("PRAGMA table_info(qualidade_pasta)")}:
             db.execute("ALTER TABLE qualidade_pasta ADD COLUMN foto_id INTEGER")
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v562_pastas_de_novo'").fetchone() is None:
+            # v5.62: pastas apagadas na rede depois de criadas não voltavam; os invoices recentes pedem as pastas de novo
+            # (as que existem são só reaproveitadas)
+            if "chegada_registrada_em" in {r[1] for r in db.execute("PRAGMA table_info(invoices)")}:
+                db.execute("UPDATE invoices SET pasta_rede_pendente = 1, pasta_rede_criada_em = NULL, pasta_rede_caminho = NULL,"
+                           " pasta_fotos_criada_em = NULL, pasta_fotos_caminho = NULL WHERE data_chegada IS NOT NULL"
+                           " AND chegada_registrada_em IS NOT NULL AND COALESCE(historico, 0) = 0 AND cancelado_em IS NULL")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v562_pastas_de_novo', '1')")
         # v5.54: fluxo CQR → aprovação (envio para aprovação) e item sem relatório de medição
         col_rel = {r[1] for r in db.execute("PRAGMA table_info(qualidade_relatorios)")}
         for col, tipo in (("submetido_por", "INTEGER"), ("submetido_em", "TEXT"), ("medicao_dispensada_por", "INTEGER"),
@@ -2915,10 +2923,16 @@ def aplicar_etapa(r, etapa, form):
         db = get_db()
         db.execute(f"UPDATE invoices SET {', '.join(c + ' = ?' for c in novos)} WHERE id = ?", (*novos.values(), id))
         registrar_evento(id, f"Etapa {TITULO_ETAPA[etapa]} atualizada", "; ".join(mudancas))
+        if etapa == "CHEGADA" and not novos["data_chegada"] and r["data_chegada"]:
+            # v5.62: data de chegada apagada: a pasta ainda não criada deixa de ser pedida
+            db.execute("UPDATE invoices SET pasta_rede_pendente = 0 WHERE id = ?", (id,))
         if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
             # v5.42: pasta do invoice na rede (Fornecedor › Invoice), criada pelo servidor ou pelo navegador
-            if not r["historico"] and not r["pasta_rede_criada_em"]:
-                db.execute("UPDATE invoices SET pasta_rede_pendente = 1 WHERE id = ?", (id,))
+            # v5.62: vale também quando a data foi apagada e preenchida de novo (a pasta pode ter sido apagada na rede);
+            # a pasta que ainda existir é reaproveitada, nunca duplicada
+            if not r["historico"]:
+                db.execute("UPDATE invoices SET pasta_rede_pendente = 1, pasta_rede_criada_em = NULL, pasta_rede_caminho = NULL,"
+                           " pasta_fotos_criada_em = NULL, pasta_fotos_caminho = NULL WHERE id = ?", (id,))
             # chegada de um invoice com deduções libera o valor segurado dos invoices de origem
             for x in r["deducoes_recebidas"]:
                 registrar_evento(x["origem_id"], f"Invoice {r['numero']} (com dedução de "
