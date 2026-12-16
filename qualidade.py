@@ -21,18 +21,21 @@ COTAS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "Hardness"]
 
 # situação do relatório de cada item
 AGUARDANDO = "Aguardando dados"
-PREPARACAO = "Em preparação"
+PREPARACAO = "Em preparação (CQR)"
 DEVOLVIDO = "Devolvido ao CQR"
 PENDENTE = "Pendente de aprovação"
-DESATUALIZADO = "Desatualizado"
-APROVADO = "Aprovado"
+DESATUALIZADO = "Desatualizado"  # até a v5.53 (dados mudados depois da aprovação: agora volta a "Pendente de aprovação")
+APROVADO = "Aprovado (aguardando envio)"
 ENVIADO = "Enviado"
 SEM_RELATORIO = "Sem relatório (100% A)"
 SEM_INSPECAO = "Sem inspeção"
 SEM_DESCONTO = "Sem relatório (fornecedor sem desconto)"  # v5.11
-ORDEM_SITUACOES = [PENDENTE, DESATUALIZADO, PREPARACAO, DEVOLVIDO, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_DESCONTO, SEM_INSPECAO]
+# v5.54: fluxo 1) o CQR monta e envia para aprovação, 2) a Engenharia de Processos aprova ou devolve, 3) enviado ao fornecedor
+ORDEM_SITUACOES = [PREPARACAO, DEVOLVIDO, PENDENTE, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_DESCONTO, SEM_INSPECAO, DESATUALIZADO]
 CLASSE_SITUACAO = {PENDENTE: "q-pendente", DESATUALIZADO: "q-pendente", PREPARACAO: "q-preparo", DEVOLVIDO: "q-preparo",
                    AGUARDANDO: "q-espera", APROVADO: "q-ok", ENVIADO: "q-enviado", SEM_RELATORIO: "q-nada", SEM_DESCONTO: "q-nada", SEM_INSPECAO: "q-nada"}
+FALTA_MEDICAO = "Relatório de medição"
+FALTA_INSPECAO = "Inspeção de recebimento (Agregador MEGA)"
 
 
 def norm_produto(p):

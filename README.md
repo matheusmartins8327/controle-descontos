@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.53)
+# Controle de Invoices e Descontos (v5.54)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -442,6 +442,8 @@ v5.51: **Gráfico de colunas do histórico** — no PDF do relatório de qualida
 v5.52: **PDF ao fornecedor sem a quantidade medida** — na inspeção dimensional, a coluna "Parts out of spec" mostra só a porcentagem de peças fora (ex.: 7.7%), sem "(2/26)", e a nota não diz mais quantas peças foram medidas (a tela interna continua mostrando peças fora e medidas). No gráfico de colunas do histórico, abaixo de cada coluna aparece a quantidade total de peças do item no invoice (lotes que só existem na planilha do MEGA usam as peças inspecionadas).
 
 v5.53: **Relatórios de qualidade só dos próximos invoices** — a aba Relatórios de qualidade (inclusive "Todos os invoices com inspeção"), as pendências de qualidade e a leitura das pastas da rede passam a considerar só os invoices cuja data real de chegada na fábrica for registrada a partir desta versão (por qualquer tela). Invoices que já tinham chegado, os de histórico e os cancelados ficam de fora.
+
+v5.54: **Novo fluxo dos relatórios de qualidade** — 1) **Envio para aprovação**: o CQR liga as fotos aos defeitos, confere fotos e medições, revisa o relatório (inclusive os textos em inglês) e clica em "Enviar para aprovação" (na tela do item ou marcando vários itens na tela do invoice); 2) **Pendente de aprovação**: a Engenharia de Processos aprova ou devolve ao CQR com a justificativa, e o CQR corrige e envia de novo; 3) **Enviado**: os aprovados aguardam o envio ao fornecedor (o envio automático diário continua desativado; por enquanto, marque como enviado). Fora do fluxo, a coluna **Aguardando dados** diz o que falta em cada item: relatório de medição e/ou inspeção de recebimento (extrato do Agregador MEGA). Item que não terá medição pode ser marcado pelo CQR como "sem relatório de medição". A última coluna conta os itens que não geram relatório. Dados mudados depois da aprovação fazem o item voltar a "Pendente de aprovação".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

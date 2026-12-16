@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.53"
+VERSAO = "5.54"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -741,6 +741,12 @@ def init_db():
                 db.execute(f"ALTER TABLE qualidade_fotos ADD COLUMN {col} TEXT")
         if "foto_id" not in {r[1] for r in db.execute("PRAGMA table_info(qualidade_pasta)")}:
             db.execute("ALTER TABLE qualidade_pasta ADD COLUMN foto_id INTEGER")
+        # v5.54: fluxo CQR → aprovação (envio para aprovação) e item sem relatório de medição
+        col_rel = {r[1] for r in db.execute("PRAGMA table_info(qualidade_relatorios)")}
+        for col, tipo in (("submetido_por", "INTEGER"), ("submetido_em", "TEXT"), ("medicao_dispensada_por", "INTEGER"),
+                          ("medicao_dispensada_em", "TEXT")):
+            if col not in col_rel:
+                db.execute(f"ALTER TABLE qualidade_relatorios ADD COLUMN {col} {tipo}")
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v492_termos'").fetchone() is None:
             nomes = {d[0]: d[1] for d in db.execute("SELECT id, nome_pt FROM qualidade_defeitos")}
             for fid, did in db.execute("SELECT id, defeito_id FROM qualidade_fotos WHERE termo IS NULL AND defeito_id IS NOT NULL").fetchall():
@@ -1744,13 +1750,10 @@ def listar_pendencias(invoices, perfil=None, pagamentos_futuros=False):
                 add(r, "Aguardando inspeção: registrar a inspeção", "admin", r["data_chegada"])
         # v4.91: relatórios de qualidade por item (aprovação da Engenharia de Processos)
         cq = {} if sem_rel else (qual.get(r["id"]) or {})
-        n_aprovar = cq.get(qld.PENDENTE, 0) + cq.get(qld.DESATUALIZADO, 0)
-        if adm and n_aprovar:
+        n_aprovar = cq.get(qld.PENDENTE, 0)
+        if adm and n_aprovar:  # v5.54: só o que o CQR enviou para aprovação
             add(r, f"Relatórios de qualidade pendentes de aprovação ({n_aprovar} item(ns))", "admin", atencao=True,
                 link=url_for("qualidade_invoice", iid=r["id"]))
-        if adm and cq.get(qld.PREPARACAO):
-            add(r, f"Relatórios de qualidade em preparação ({cq[qld.PREPARACAO]} item(ns) com termo sem tradução ou foto "
-                   "sem defeito)", "admin", link=url_for("qualidade_invoice", iid=r["id"]))
         if r["historico"]:  # v4.51: invoices da carga de histórico não geram (outras) pendências
             continue
         if imp and sit == "CRIACAO":
@@ -10027,36 +10030,46 @@ def q_item(r, produto, eventos=None, historico=False):
              "obs": (rel["obs"] if rel else "") or "", "solucao": qld.pede_solucao(q, c["inspecionado"])}
     assinatura = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
 
+    # v5.54: o que falta para o item poder seguir (coluna "Aguardando dados")
+    faltando = []
     if not evs:
-        situacao = qld.AGUARDANDO if (todas_fotos or rcq) else qld.SEM_INSPECAO
-    elif r.get("sem_desconto_fornecedor") and not (rel and rel["enviado_em"]):
+        faltando.append(qld.FALTA_INSPECAO)
+    if not rcq and not (rel and rel["medicao_dispensada_em"]):
+        faltando.append(qld.FALTA_MEDICAO)
+    if rel and rel["enviado_em"] and evs:
+        situacao = qld.ENVIADO
+        if rel["aprovado_hash"] != assinatura:
+            avisos.append("Os dados mudaram depois do envio ao fornecedor")
+    elif r.get("sem_desconto_fornecedor"):
         # v5.11: fornecedor "Sem desconto" não recebe relatório de qualidade (o que já foi enviado continua no histórico)
         situacao = qld.SEM_DESCONTO
         if gera:
             avisos.append("Fornecedor configurado como \"Sem desconto\": o relatório de qualidade não é enviado e não gera pendência")
+    elif faltando:
+        situacao = qld.AGUARDANDO
     elif not gera:
         situacao = qld.SEM_RELATORIO
         if fotos:
             avisos.append("O item ficou sem não conformidade para o fornecedor: as fotos não serão usadas")
-    elif rel and rel["enviado_em"]:
-        situacao = qld.ENVIADO
-        if rel["aprovado_hash"] != assinatura:
-            avisos.append("Os dados mudaram depois do envio ao fornecedor")
     elif rel and rel["aprovado_em"]:
-        situacao = qld.APROVADO if rel["aprovado_hash"] == assinatura else (qld.PREPARACAO if bloqueios else qld.DESATUALIZADO)
+        situacao = qld.APROVADO if rel["aprovado_hash"] == assinatura else qld.PENDENTE
+        if situacao == qld.PENDENTE:
+            avisos.append("Os dados mudaram depois da aprovação: o relatório precisa ser aprovado de novo")
+    elif rel and rel["submetido_em"]:
+        situacao = qld.PENDENTE
     elif rel and rel["devolvido_em"]:
         situacao = qld.DEVOLVIDO
-    elif bloqueios:
-        situacao = qld.PREPARACAO
     else:
-        situacao = qld.PENDENTE
+        situacao = qld.PREPARACAO
 
     res = {"produto": produto, "descricao": descricao, "descricao_inv": descricao_inv,
            "descricao_mega": evs[0]["descricao"] if evs else "", "eventos": len(evs), "c": c, "bruto": bruto,
            "termos": termos, "termos_ord": sorted(termos, key=lambda k: termos[k].lower()), "ocultos": ocultos,
            "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
            "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
-           "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora,
+           "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora, "faltando": faltando,
+           # bloqueios que o CQR resolve (a tradução dos termos é da Engenharia de Processos e só trava a aprovação)
+           "bloqueios_cqr": [b for b in bloqueios if not b.startswith("Termo(s) sem tradução")],
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
     if historico:
         res["historico"] = q_historico_item(r, produto)
@@ -10137,9 +10150,12 @@ def q_invoices_ativos():
 def q_resumo_invoice(r):
     eventos = q_eventos_invoice(r["id"])
     itens = [q_item(r, p, eventos) for p in q_produtos(r, eventos)]
-    cont = {}
+    cont = {"_faltas": {}}
     for it in itens:
         cont[it["situacao"]] = cont.get(it["situacao"], 0) + 1
+        if it["situacao"] == qld.AGUARDANDO:
+            for f in it["faltando"]:
+                cont["_faltas"][f] = cont["_faltas"].get(f, 0) + 1
     return itens, cont
 
 
@@ -10637,23 +10653,32 @@ def qualidade_rcq_invoice(iid):
 
 
 @app.route("/qualidade/<int:iid>/aprovar", methods=["POST"])
-@somente_admin
+@login_obrigatorio
 def qualidade_aprovar_lote(iid):
+    """Itens marcados na tela do invoice: o CQR envia para aprovação (v5.54) e a Engenharia de Processos aprova."""
+    submeter = request.form.get("acao") == "submeter"
+    if not (pode("cqr") if submeter else g.usuario["perfil"] == "admin"):
+        abort(403)
     r = carregar_invoice(iid)
     escolhidos = set(request.form.getlist("produto"))
     feitos, recusados = 0, []
     eventos = q_eventos_invoice(iid)
     for p in escolhidos:
         it = q_item(r, p, eventos)
-        if it["situacao"] in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO) and not it["bloqueios"]:
+        if submeter and it["situacao"] in (qld.PREPARACAO, qld.DEVOLVIDO) and not it["bloqueios_cqr"]:
+            q_rel_salvar(iid, p, submetido_por=g.usuario["id"], submetido_em=agora(),
+                         devolvido_em=None, devolvido_por=None, devolvido_msg=None)
+            feitos += 1
+        elif not submeter and it["situacao"] == qld.PENDENTE and not it["bloqueios"]:
             q_rel_salvar(iid, p, aprovado_por=g.usuario["id"], aprovado_em=agora(), aprovado_hash=it["hash"],
                          devolvido_em=None, devolvido_por=None, devolvido_msg=None)
             feitos += 1
         else:
             recusados.append(p)
     get_db().commit()
-    flash(f"{feitos} relatório(s) aprovado(s)." + (f" Não aprovados (com pendência ou em outra situação): {', '.join(sorted(recusados))}."
-                                                    if recusados else ""), "ok" if feitos else "erro")
+    verbo = "enviado(s) para aprovação" if submeter else "aprovado(s)"
+    flash(f"{feitos} relatório(s) {verbo}." + (f" Não {verbo.split('(')[0] + 's'} (com pendência ou em outra situação): "
+                                              f"{', '.join(sorted(recusados))}." if recusados else ""), "ok" if feitos else "erro")
     return redirect(url_for("qualidade_invoice", iid=iid))
 
 
@@ -10665,7 +10690,8 @@ def qualidade_item(iid, produto):
     db = get_db()
     admin = g.usuario["perfil"] == "admin"
     volta = redirect(url_for("qualidade_item", iid=iid, produto=produto))
-    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "corrigido", "medidas", "medidas_pdf", "fotos_lote")
+    acoes_cqr = ("foto", "foto_defeito", "foto_apagar", "foto_desvincular", "rcq", "rcq_apagar", "medidas", "medidas_pdf", "fotos_lote",
+                 "submeter", "dispensar_medicao", "exigir_medicao", "textos")
     if request.method == "POST":
         acao = request.form.get("acao")
         it = q_item(r, produto)
@@ -10824,10 +10850,25 @@ def qualidade_item(iid, produto):
             for e in erros:
                 flash(e, "erro")
             return volta
-        if acao == "corrigido":
-            q_rel_salvar(iid, produto, devolvido_em=None, devolvido_por=None, devolvido_msg=None)
+        if acao == "submeter":  # v5.54: o CQR envia o relatório montado e revisado para a aprovação
+            if it["situacao"] not in (qld.PREPARACAO, qld.DEVOLVIDO) or it["bloqueios_cqr"]:
+                flash("Este relatório não pode ser enviado para aprovação agora: "
+                      + ("; ".join(it["bloqueios_cqr"]) or it["situacao"]) + ".", "erro")
+                return volta
+            q_rel_salvar(iid, produto, submetido_por=g.usuario["id"], submetido_em=agora(),
+                         devolvido_em=None, devolvido_por=None, devolvido_msg=None)
             db.commit()
-            flash("Marcado como corrigido: o relatório volta para a aprovação da Engenharia de Processos.", "ok")
+            flash("Relatório enviado para a aprovação da Engenharia de Processos.", "ok")
+            return volta
+        if acao in ("dispensar_medicao", "exigir_medicao"):
+            if travado or it["rcq"]:
+                flash("Não é possível mudar isso agora.", "erro")
+                return volta
+            dispensa = acao == "dispensar_medicao"
+            q_rel_salvar(iid, produto, medicao_dispensada_por=g.usuario["id"] if dispensa else None,
+                         medicao_dispensada_em=agora() if dispensa else None)
+            db.commit()
+            flash("Item marcado como sem relatório de medição." if dispensa else "O item volta a aguardar o relatório de medição.", "ok")
             return volta
         if acao == "ocultar":
             marcados = set(request.form.getlist("oculto")) & set(it["termos"])
@@ -10853,13 +10894,16 @@ def qualidade_item(iid, produto):
                   else "Nenhuma tradução preenchida.", "ok" if n else "erro")
             return volta
         if acao == "textos":
+            if travado and not admin:
+                flash("Relatório já aprovado: os textos só podem ser mudados pela Engenharia de Processos.", "erro")
+                return volta
             q_rel_salvar(iid, produto, descricao_en=" ".join(request.form.get("descricao_en", "").split())[:200] or None,
                          obs=request.form.get("obs", "").strip()[:1500] or None)
             db.commit()
             flash("Textos salvos.", "ok")
             return volta
         if acao == "aprovar":
-            if it["bloqueios"] or it["situacao"] not in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO):
+            if it["bloqueios"] or it["situacao"] != qld.PENDENTE:
                 flash("Este relatório não pode ser aprovado agora: " + ("; ".join(it["bloqueios"]) or it["situacao"]) + ".", "erro")
                 return volta
             q_rel_salvar(iid, produto, aprovado_por=g.usuario["id"], aprovado_em=agora(), aprovado_hash=it["hash"],
@@ -10880,8 +10924,11 @@ def qualidade_item(iid, produto):
             if not msg:
                 flash("Escreva o que o CQR precisa corrigir.", "erro")
                 return volta
+            if it["situacao"] not in (qld.PENDENTE, qld.APROVADO):
+                flash("Só relatórios enviados para aprovação podem ser devolvidos.", "erro")
+                return volta
             q_rel_salvar(iid, produto, devolvido_por=g.usuario["id"], devolvido_em=agora(), devolvido_msg=msg,
-                         aprovado_por=None, aprovado_em=None, aprovado_hash=None)
+                         aprovado_por=None, aprovado_em=None, aprovado_hash=None, submetido_por=None, submetido_em=None)
             db.commit()
             flash("Relatório devolvido ao CQR.", "ok")
             return volta

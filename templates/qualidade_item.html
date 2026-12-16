@@ -21,10 +21,10 @@
 
 {% if rel and rel.devolvido_em and it.situacao == qld.DEVOLVIDO %}
 <div class="flash erro"><strong>Devolvido ao CQR</strong> por {{ usuarios.get(rel.devolvido_por, '—') }} em {{ rel.devolvido_em|data }}: {{ rel.devolvido_msg }}
-  {% if pode_fotos %}<form method="post" class="q-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="btn pequeno" name="acao" value="corrigido">Marcar como corrigido</button></form>{% endif %}</div>
+  <br><small>Corrija o que foi pedido e envie de novo para aprovação (no fim da página).</small></div>
 {% endif %}
-{% if it.bloqueios %}<div class="flash erro"><strong>Falta resolver antes da aprovação:</strong><ul>{% for b in it.bloqueios %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
+{% if it.situacao == qld.AGUARDANDO %}<div class="flash aviso-box"><strong>Aguardando dados:</strong> falta {{ it.faltando|join(' e ') }}.</div>{% endif %}
+{% if it.bloqueios and it.gera %}<div class="flash erro"><strong>Falta resolver antes da aprovação:</strong><ul>{% for b in it.bloqueios %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 {% if it.avisos %}<div class="flash aviso-box"><ul>{% for a in it.avisos %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
 
 <section class="bloco">
@@ -198,10 +198,16 @@
   </div>
   {% endif %}
   </form>
-  {% else %}<p class="vazio">Nenhum relatório de medição enviado.</p>{% endif %}
+  {% else %}<p class="vazio">{{ 'Item marcado como sem relatório de medição.' if rel and rel.medicao_dispensada_em else 'Nenhum relatório de medição enviado.' }}</p>
+  {% if pode_fotos and it.situacao not in (qld.APROVADO, qld.ENVIADO) %}
+  <form method="post" class="q-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if rel and rel.medicao_dispensada_em %}<button class="btn pequeno" name="acao" value="exigir_medicao">Voltar a exigir o relatório de medição</button>
+    {% else %}<button class="btn pequeno" name="acao" value="dispensar_medicao" onclick="return confirm('Este item não terá relatório de medição?')">Este item não tem relatório de medição</button>{% endif %}
+  </form>{% endif %}
+  {% endif %}
 </section>
 
-{% if admin %}
+{% if admin or (pode_fotos and it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
 <section class="bloco">
   <h2>Textos do relatório (em inglês)</h2>
   <form method="post">
@@ -223,10 +229,18 @@
   {% else %}<p class="vazio">{{ 'Sem não conformidade para o fornecedor: este item não gera relatório.' if it.eventos else 'Aguardando os dados de inspeção.' }}</p>{% endif %}
   {% if rel and rel.aprovado_em %}<p>Aprovado por {{ usuarios.get(rel.aprovado_por, '—') }} em {{ rel.aprovado_em|data }}.</p>{% endif %}
   {% if rel and rel.enviado_em %}<p>Marcado como enviado por {{ usuarios.get(rel.enviado_por, '—') }} em {{ rel.enviado_em|data }}{% if rel.enviado_para %} ({{ rel.enviado_para }}){% endif %}.</p>{% endif %}
+  {% if rel and rel.submetido_em and it.situacao in (qld.PENDENTE, qld.APROVADO, qld.ENVIADO) %}<p>Enviado para aprovação por {{ usuarios.get(rel.submetido_por, '—') }} em {{ rel.submetido_em|data }}.</p>{% endif %}
+  {% if pode_fotos and it.gera and it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO) %}
+  <form method="post" class="q-aprovacao">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="sub"><small>Antes de enviar: ligue as fotos aos defeitos, confira fotos e medições e revise o PDF.</small></p>
+    <button class="btn primario" name="acao" value="submeter" {% if it.bloqueios_cqr %}disabled title="{{ it.bloqueios_cqr|join(' · ') }}"{% endif %}>Enviar para aprovação</button>
+  </form>
+  {% endif %}
   {% if admin and it.gera %}
   <form method="post" class="q-aprovacao">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO, qld.DEVOLVIDO) %}
+    {% if it.situacao == qld.PENDENTE %}
       <button class="btn primario" name="acao" value="aprovar">Aprovar o relatório</button>
     {% endif %}
     {% if it.situacao == qld.APROVADO %}
@@ -236,10 +250,10 @@
     {% if rel and rel.aprovado_em and not rel.enviado_em %}<button class="btn" name="acao" value="retirar">Retirar a aprovação</button>{% endif %}
     {% if rel and rel.enviado_em %}<button class="btn" name="acao" value="desfazer_envio" onclick="return confirm('Desfazer o envio?')">Desfazer o envio</button>{% endif %}
   </form>
-  {% if it.situacao not in (qld.ENVIADO,) %}
+  {% if it.situacao in (qld.PENDENTE, qld.APROVADO) %}
   <details class="q-devolver"><summary>Devolver ao CQR</summary>
     <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>O que precisa ser corrigido <textarea name="devolvido_msg" rows="2" maxlength="500" required></textarea></label>
+      <label>Justificativa: o que precisa ser corrigido ou acrescentado <textarea name="devolvido_msg" rows="2" maxlength="500" required></textarea></label>
       <button class="btn" name="acao" value="devolver">Devolver</button></form>
   </details>
   {% endif %}

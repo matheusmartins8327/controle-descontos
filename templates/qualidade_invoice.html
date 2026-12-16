@@ -25,7 +25,7 @@
   {% if itens %}
   <div class="rolagem">
   <table class="tabela-filtro" data-rotulo="itens">
-    <thead><tr>{% if admin %}<th data-filtro="nenhum"><input type="checkbox" title="Marcar todos os pendentes de aprovação" onclick="document.querySelectorAll('.q-marca').forEach(c => c.checked = this.checked)"></th>{% endif %}
+    <thead><tr>{% if admin or pode_fotos %}<th data-filtro="nenhum"><input type="checkbox" title="Marcar todos" onclick="document.querySelectorAll('.q-marca').forEach(c => c.checked = this.checked)"></th>{% endif %}
       <th data-filtro="texto">Item</th><th data-filtro="texto">Descrição</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero">Inspecionadas</th>
       <th class="num" data-filtro="nenhum">A</th><th class="num" data-filtro="nenhum">B</th><th class="num" data-filtro="nenhum">C</th><th class="num" data-filtro="nenhum">D</th>
@@ -36,7 +36,7 @@
     <tbody>
     {% for it in itens %}{% set q = it.c.qtd %}
       <tr>
-        {% if admin %}<td>{% if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO) %}<input type="checkbox" class="q-marca" name="produto" value="{{ it.produto }}">{% endif %}</td>{% endif %}
+        {% if admin or pode_fotos %}<td>{% if (admin and it.situacao == qld.PENDENTE) or (pode_fotos and it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO)) %}<input type="checkbox" class="q-marca" name="produto" value="{{ it.produto }}">{% endif %}</td>{% endif %}
         <td><a href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}"><strong>{{ it.produto }}</strong></a></td>
         <td>{{ it.descricao or it.descricao_mega or '—' }}</td>
         <td class="num" data-ordem="{{ it.c.inspecionado }}">{{ it.c.inspecionado|qtd if it.eventos else '—' }}</td>
@@ -44,8 +44,9 @@
         <td class="num" data-ordem="{{ it.pct_cd or 0 }}">{{ ((it.pct_cd * 100)|num(1) ~ '%') if it.pct_cd is not none else '—' }}</td>
         <td class="num">{{ it.fotos|length or '' }}</td>
         <td class="num" title="{{ it.medidas_qtd|qtd if it.medidas_qtd else '' }} peça(s) medida(s)">{{ it.rcq|length or '' }}{% if it.med_fora %} <span class="q-sit q-pendente">fora</span>{% endif %}</td>
-        <td data-filtro="{{ it.situacao }}"><span class="q-sit {{ it.classe }}" {% if it.bloqueios %}title="{{ it.bloqueios|join(' · ') }}"{% endif %}>{{ it.situacao }}</span></td>
-        <td class="acoes-lanc"><a class="btn pequeno {{ 'primario' if it.situacao in (qld.PENDENTE, qld.DESATUALIZADO) and admin }}" href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}">Abrir</a>
+        <td data-filtro="{{ it.situacao }}"><span class="q-sit {{ it.classe }}" {% if it.bloqueios %}title="{{ it.bloqueios|join(' · ') }}"{% endif %}>{{ it.situacao }}</span>
+          {% if it.situacao == qld.AGUARDANDO %}<br><small>Falta: {{ it.faltando|join(', ') }}</small>{% endif %}</td>
+        <td class="acoes-lanc"><a class="btn pequeno {{ 'primario' if (it.situacao == qld.PENDENTE and admin) or (it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO) and pode_fotos and not admin) }}" href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}">Abrir</a>
           {% if it.gera %}<a class="btn pequeno" href="{{ url_for('qualidade_pdf', iid=r.id, produto=it.produto) }}" target="_blank">PDF</a>{% endif %}</td>
       </tr>
     {% endfor %}
@@ -54,7 +55,8 @@
   </div>
   {% else %}<p class="vazio">Nenhum item cadastrado, inspecionado ou com foto neste invoice.</p>{% endif %}
   <div class="acoes">
-    {% if admin %}<button class="btn primario">Aprovar os marcados</button>{% endif %}
+    {% if pode_fotos %}<button class="btn {{ 'primario' if not admin }}" name="acao" value="submeter">Enviar os marcados para aprovação</button>{% endif %}
+    {% if admin %}<button class="btn primario" name="acao" value="aprovar">Aprovar os marcados</button>{% endif %}
     {% if cont.get(qld.APROVADO) or cont.get(qld.ENVIADO) %}<a class="btn" href="{{ url_for('qualidade_zip', iid=r.id) }}">Baixar os aprovados (.zip)</a>{% endif %}
   </div>
 </section>
