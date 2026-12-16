@@ -56,7 +56,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.48"
+VERSAO = "5.49"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2956,7 +2956,10 @@ def resumo_importacao(r):
     if r["situacao"] == "CRIACAO":
         falta = criacao_faltando(r)
         return ("Cadastro incompleto", "falta " + ", ".join(falta[:2]).lower() + ("…" if len(falta) > 2 else ""), "neutro")
-    _k, titulo, detalhe, cor = rimp.status(processo_de(r))
+    p = processo_de(r)
+    k, titulo, detalhe, cor = rimp.status(p)
+    if k == "DESEMBARACADO" and not p.get("entrega_prevista"):  # v5.49: desembaraçado e sem data programada de chegada
+        titulo = "Aguardando retirada no aeroporto"
     return titulo, detalhe, cor
 
 
