@@ -999,20 +999,20 @@ tr.q-oculto td:last-child { text-decoration: none; }
 
 /* computador: menu fechado = só ícones; aberto (mouse perto) = por cima do conteúdo, com sombra */
 @media (min-width: 901px) {
-  html:not(.lateral-expandida) .lateral { width: var(--lateral-mini); }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral { width: var(--lateral-mini); }
   .lateral-expandida .lateral { box-shadow: 8px 0 28px rgba(10,42,123,.16); }
-  html:not(.lateral-expandida) .lateral-topo { justify-content: center; padding-left: .4rem; padding-right: .4rem; }
-  html:not(.lateral-expandida) .lateral-marca .logo-cheio { display: none; }
-  html:not(.lateral-expandida) .lateral-marca .logo-mini { display: block; }
-  html:not(.lateral-expandida) .lateral-novo { justify-content: center; margin: .7rem .65rem .3rem; padding: .55rem; }
-  html:not(.lateral-expandida) .lateral-nav { padding-left: .55rem; padding-right: .55rem; }
-  html:not(.lateral-expandida) .lateral-item { justify-content: center; padding: .55rem; }
-  html:not(.lateral-expandida) .lateral-item.ativo::before { left: -.55rem; }
-  html:not(.lateral-expandida) .lateral-novo span, html:not(.lateral-expandida) .lateral-item span,
-  html:not(.lateral-expandida) .lateral-rodape span { display: none; }
-  html:not(.lateral-expandida) .lateral-grupo-titulo { font-size: 0; padding: .45rem 0 .25rem; }
-  html:not(.lateral-expandida) .lateral-grupo-titulo::after { content: ""; display: block; height: 1px; background: var(--borda); margin: 0 .3rem; }
-  html:not(.lateral-expandida) .lateral-grupo:first-child .lateral-grupo-titulo { display: none; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-topo { justify-content: center; padding-left: .4rem; padding-right: .4rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-marca .logo-cheio { display: none; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-marca .logo-mini { display: block; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-novo { justify-content: center; margin: .7rem .65rem .3rem; padding: .55rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-nav { padding-left: .55rem; padding-right: .55rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-item { justify-content: center; padding: .55rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-item.ativo::before { left: -.55rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-novo span, html:not(.lateral-expandida):not(.lateral-fixa) .lateral-item span,
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-rodape span { display: none; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-grupo-titulo { font-size: 0; padding: .45rem 0 .25rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-grupo-titulo::after { content: ""; display: block; height: 1px; background: var(--borda); margin: 0 .3rem; }
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-grupo:first-child .lateral-grupo-titulo { display: none; }
 }
 
 /* celular/tablet: gaveta aberta pelo botão ☰ */
@@ -1170,3 +1170,22 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .q-lista thead select, .q-lista thead input { font-size: .8rem; padding: .3rem .35rem; }
 .q-lista th { letter-spacing: .01em; }
 .q-lista td .q-sit { white-space: normal; display: inline-block; }
+
+/* v5.68: botão de fixar o menu lateral (à esquerda do logo) e menu fixo aberto */
+.lateral-fixar { border: 0; background: transparent; color: var(--suave); cursor: pointer; border-radius: 8px; display: grid;
+  place-items: center; padding: .3rem; flex-shrink: 0; margin-left: -.35rem; transition: background .15s, color .15s; }
+.lateral-fixar:hover { background: var(--pri-claro); color: var(--pri-escuro); }
+.lateral-fixar:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+.lateral-fixar svg { transform: rotate(35deg); transition: transform .15s; }
+.lateral-fixar[aria-pressed="true"] { color: var(--pri); }
+.lateral-fixar[aria-pressed="true"] svg { transform: none; fill: currentColor; }
+.lateral-topo { justify-content: flex-start; }
+.lateral-marca { margin-right: auto; }
+@media (min-width: 901px) {
+  html:not(.lateral-expandida):not(.lateral-fixa) .lateral-fixar { display: none; }
+  .lateral-fixa .app-corpo { margin-left: var(--lateral); }
+  .lateral-fixa .lateral { box-shadow: none; }
+}
+@media (max-width: 900px) { .lateral-fixar { display: none; } }
+@media (min-width: 901px) { html:not(.lateral-expandida):not(.lateral-fixa) .lateral-marca { margin: 0 auto; } }
+@media print { .lateral-fixa .app-corpo { margin-left: 0; } }

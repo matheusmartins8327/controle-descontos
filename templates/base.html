@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR"{% if g.usuario and g.usuario["menu_fixo"] %} class="lateral-fixa"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -68,6 +68,12 @@
 <div class="app">
 <aside class="lateral" id="menu-lateral" aria-label="Menu principal">
   <div class="lateral-topo">
+    {% set fixo = g.usuario["menu_fixo"] %}
+    <button type="button" class="lateral-fixar" id="menu-fixar" aria-pressed="{{ 'true' if fixo else 'false' }}"
+            title="{{ 'Soltar o menu (volta a abrir só com o mouse perto)' if fixo else 'Fixar o menu aberto' }}"
+            aria-label="{{ 'Soltar o menu' if fixo else 'Fixar o menu aberto' }}" data-url="{{ url_for('menu_fixo') }}" data-csrf="{{ csrf_token() }}">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 3.5 3.5V14h-11v-1.5L10 9z"/><path d="M12 14v7"/></svg>
+    </button>
     <a class="lateral-marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}" title="Controle de Invoices · início">
       <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
@@ -183,8 +189,9 @@
       clearTimeout(tAbrir); clearTimeout(tFechar); tAbrir = tFechar = null;
       raiz.classList.toggle('lateral-expandida', sim);
     }
+    const fixado = () => raiz.classList.contains('lateral-fixa');
     document.addEventListener('mousemove', e => {
-      if (!computador()) return;
+      if (!computador() || fixado()) return;
       const limite = lateral.getBoundingClientRect().right + (expandido() ? AFASTAR : PERTO);
       if (e.clientX <= limite) {
         clearTimeout(tFechar); tFechar = null;
@@ -194,9 +201,22 @@
         if (expandido() && !tFechar && !lateral.querySelector(':focus-visible')) tFechar = setTimeout(() => expandir(false), ATRASO_FECHAR);
       }
     });
-    document.addEventListener('mouseleave', () => { if (computador()) expandir(false); });
-    lateral.addEventListener('focusin', () => { if (computador()) expandir(true); });
-    lateral.addEventListener('focusout', e => { if (computador() && !lateral.contains(e.relatedTarget)) expandir(false); });
+    document.addEventListener('mouseleave', () => { if (computador() && !fixado()) expandir(false); });
+    lateral.addEventListener('focusin', () => { if (computador() && !fixado()) expandir(true); });
+    lateral.addEventListener('focusout', e => { if (computador() && !fixado() && !lateral.contains(e.relatedTarget)) expandir(false); });
+
+    // v5.68: fixar o menu aberto (preferência da conta: vale em qualquer computador em que a pessoa entrar)
+    const fixar = document.getElementById('menu-fixar');
+    fixar.addEventListener('click', () => {
+      const novo = !fixado();
+      raiz.classList.toggle('lateral-fixa', novo);
+      expandir(!novo);  // ao soltar, continua aberto enquanto o mouse estiver no menu
+      fixar.setAttribute('aria-pressed', String(novo));
+      fixar.title = novo ? 'Soltar o menu (volta a abrir só com o mouse perto)' : 'Fixar o menu aberto';
+      fixar.setAttribute('aria-label', novo ? 'Soltar o menu' : 'Fixar o menu aberto');
+      const dados = new FormData(); dados.append('csrf_token', fixar.dataset.csrf); dados.append('fixo', novo ? '1' : '0');
+      fetch(fixar.dataset.url, { method: 'POST', body: dados, credentials: 'same-origin' }).catch(() => {});
+    });
 
     function gaveta(aberta) {
       raiz.classList.toggle('menu-aberto', aberta);

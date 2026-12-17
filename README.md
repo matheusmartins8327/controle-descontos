@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.67)
+# Controle de Invoices e Descontos (v5.68)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -470,6 +470,8 @@ v5.65: **Lista dos Relatórios de qualidade sem rolagem lateral e flag de finali
 v5.66: **Abas escondidas para o Financeiro** — o perfil Financeiro não vê mais no menu, nem consegue abrir pelo endereço, as abas Processos de importação, Pedidos de compra, Fornecedores, Descontos e inspeções e Relatórios de qualidade. O invoice continua abrindo normalmente pelo Painel, pelas Pendências e pelo Fluxo de pagamentos; dentro dele, os links para pedidos, desconto avulso e eventos de inspeção aparecem só como texto para o Financeiro. O aviso de pedidos de compra atrasados também sai do Painel do Financeiro.
 
 v5.67: **Aguardando emissão da NF** — na aba Importação, um invoice com a data de desembaraço preenchida e ainda sem o número da NF aparece como "Desembaraçado — aguardando emissão da NF". Com a NF informada, segue para "Aguardando retirada no aeroporto" (sem data programada de chegada) ou "Desembaraçado — em transporte para a Quinelato".
+
+v5.68: **Fixar o menu lateral** — à esquerda do logo, no alto do menu, há um ícone de alfinete. Clicando nele, o menu fica sempre aberto e o conteúdo da tela passa a começar ao lado dele (o menu para de recolher sozinho). Clicando de novo, o menu volta a abrir só com o mouse perto da borda esquerda. A escolha fica guardada na conta de cada usuário: vale em qualquer computador em que a pessoa entrar e não muda nada para os outros usuários. No celular, o menu continua abrindo pelo botão ☰.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

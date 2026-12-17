@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.67"
+VERSAO = "5.68"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -733,6 +733,9 @@ def init_db():
                 if t in existentes and f"legacy_v2_{t}" not in existentes:
                     db.execute(f"ALTER TABLE {t} RENAME TO legacy_v2_{t}")
         db.executescript(SCHEMA)
+        # v5.68: menu lateral fixo (preferência de cada usuário)
+        if "menu_fixo" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:
+            db.execute("ALTER TABLE usuarios ADD COLUMN menu_fixo INTEGER NOT NULL DEFAULT 0")
         # versão 4.92: relatórios de qualidade usam os termos do MEGA (sem catálogo próprio de defeitos)
         if "termo" not in {r[1] for r in db.execute("PRAGMA table_info(qualidade_fotos)")}:
             db.execute("ALTER TABLE qualidade_fotos ADD COLUMN termo TEXT")
@@ -1110,7 +1113,7 @@ def pode(perfil_necessario):
     return g.usuario["perfil"] in ("admin", perfil_necessario)
 
 
-ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
+ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
 
 
 def qualidade_ativa():
@@ -1872,6 +1875,17 @@ def remover_conta_salva(uid):
     destino = volta.path if volta.netloc == request.host and volta.path.startswith("/") else url_for("painel")
     resp = redirect(url_for("login") if g.usuario is None else destino)
     return gravar_contas(resp, [c for c in ids_contas_salvas() if c != uid])
+
+
+@app.route("/preferencias/menu-fixo", methods=["POST"])
+@login_obrigatorio
+def menu_fixo():
+    """v5.68: fixa (ou solta) o menu lateral aberto — preferência guardada na conta de cada usuário."""
+    fixo = 1 if request.form.get("fixo") == "1" else 0
+    db = get_db()
+    db.execute("UPDATE usuarios SET menu_fixo = ? WHERE id = ?", (fixo, g.usuario["id"]))
+    db.commit()
+    return jsonify({"fixo": bool(fixo)})
 
 
 @app.route("/minha-senha", methods=["GET", "POST"])
