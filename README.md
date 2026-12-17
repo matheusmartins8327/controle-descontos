@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.66)
+# Controle de Invoices e Descontos (v5.67)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -468,6 +468,8 @@ v5.64: **Prazo da inspeção nos Relatórios de qualidade** — na lista de invo
 v5.65: **Lista dos Relatórios de qualidade sem rolagem lateral e flag de finalizado** — os títulos das colunas quebram em duas linhas e ficaram mais curtos ("Enviar p/ aprovação", "Enviado"), então a lista cabe na tela sem barra de rolagem para os lados. Nova coluna **Finalizado**: a Engenharia de Processos marca (ou desmarca) que a inspeção e os relatórios do invoice foram finalizados; o prazo passa a mostrar "finalizada", a marcação fica no histórico do invoice e a coluna tem filtro Sim/Não.
 
 v5.66: **Abas escondidas para o Financeiro** — o perfil Financeiro não vê mais no menu, nem consegue abrir pelo endereço, as abas Processos de importação, Pedidos de compra, Fornecedores, Descontos e inspeções e Relatórios de qualidade. O invoice continua abrindo normalmente pelo Painel, pelas Pendências e pelo Fluxo de pagamentos; dentro dele, os links para pedidos, desconto avulso e eventos de inspeção aparecem só como texto para o Financeiro. O aviso de pedidos de compra atrasados também sai do Painel do Financeiro.
+
+v5.67: **Aguardando emissão da NF** — na aba Importação, um invoice com a data de desembaraço preenchida e ainda sem o número da NF aparece como "Desembaraçado — aguardando emissão da NF". Com a NF informada, segue para "Aguardando retirada no aeroporto" (sem data programada de chegada) ou "Desembaraçado — em transporte para a Quinelato".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
