@@ -1173,7 +1173,7 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 
 /* v5.68: botão de fixar o menu lateral (à esquerda do logo) e menu fixo aberto */
 .lateral-fixar { border: 0; background: transparent; color: var(--suave); cursor: pointer; border-radius: 8px; display: grid;
-  place-items: center; padding: .3rem; flex-shrink: 0; margin-left: -.35rem; transition: background .15s, color .15s; }
+  place-items: center; padding: .3rem; flex-shrink: 0; margin-right: -.4rem; transition: background .15s, color .15s; }
 .lateral-fixar:hover { background: var(--pri-claro); color: var(--pri-escuro); }
 .lateral-fixar:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
 .lateral-fixar svg { transform: rotate(35deg); transition: transform .15s; }

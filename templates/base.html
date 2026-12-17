@@ -68,16 +68,16 @@
 <div class="app">
 <aside class="lateral" id="menu-lateral" aria-label="Menu principal">
   <div class="lateral-topo">
+    <a class="lateral-marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}" title="Controle de Invoices · início">
+      <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
+      <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
+    </a>
     {% set fixo = g.usuario["menu_fixo"] %}
     <button type="button" class="lateral-fixar" id="menu-fixar" aria-pressed="{{ 'true' if fixo else 'false' }}"
             title="{{ 'Soltar o menu (volta a abrir só com o mouse perto)' if fixo else 'Fixar o menu aberto' }}"
             aria-label="{{ 'Soltar o menu' if fixo else 'Fixar o menu aberto' }}" data-url="{{ url_for('menu_fixo') }}" data-csrf="{{ csrf_token() }}">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 3.5 3.5V14h-11v-1.5L10 9z"/><path d="M12 14v7"/></svg>
     </button>
-    <a class="lateral-marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}" title="Controle de Invoices · início">
-      <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
-      <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
-    </a>
     <button type="button" class="lateral-fechar" id="menu-fechar" title="Fechar menu" aria-label="Fechar menu" aria-controls="menu-lateral">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
