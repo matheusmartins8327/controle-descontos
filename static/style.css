@@ -1197,3 +1197,16 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .q-itens .q-insp input { min-width: 0; width: auto; margin: 0; }
 .q-itens thead tr, .q-itens thead td { background: #f7f9fd; }
 .q-itens thead { box-shadow: 0 1px 0 var(--borda); }
+/* v5.75: itens do invoice (Relatórios de qualidade) cabem na largura da página, sem rolagem lateral */
+.q-itens { width: 100%; }
+.q-itens th, .q-itens th.num { white-space: normal; line-height: 1.2; vertical-align: bottom; }
+.q-itens th, .q-itens td { padding: .45rem .4rem; }
+.q-itens thead select, .q-itens thead input { min-width: 0; width: 100%; font-size: .8rem; padding: .3rem .35rem; }
+.q-itens td small { line-height: 1.3; }
+.q-itens td.acoes-lanc { white-space: nowrap; }
+.q-itens td.acoes-lanc .btn { display: block; width: 100%; text-align: center; margin: 0 0 .25rem; }
+.q-itens td.acoes-lanc .btn:last-child { margin-bottom: 0; }
+.q-itens .q-sit { white-space: normal; }
+.q-itens td.acoes-lanc { display: table-cell; width: 1%; }
+.q-itens th.ordenavel { white-space: normal; }
+.q-itens th { letter-spacing: .01em; }
