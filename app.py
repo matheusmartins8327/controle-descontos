@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.77"
+VERSAO = "5.78"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -3127,10 +3127,10 @@ ETAPAS_IMPORTACAO = ["CRIACAO"] + ORDEM_LOGISTICA
 
 
 def no_radar_importacao(r):
-    """Invoices da aba Importação: etapas 1 a 5, fora do histórico, ainda sem a NF liberada (v4.40) e sem a chegada na fábrica (v4.50)."""
-    # v4.50: também sai quando a data real de chegada na fábrica já foi preenchida
-    return (r["situacao"] in ETAPAS_IMPORTACAO and not r["historico"] and not r["nf_liberada"]
-            and not r["data_chegada"])
+    """Invoices da aba Importação: etapas 1 a 5, fora do histórico. v5.78: só sai quando a NF Liberada está marcada
+    E a data real de chegada na fábrica está preenchida (antes bastava uma das duas)."""
+    return (r["situacao"] in ETAPAS_IMPORTACAO and not r["historico"]
+            and not (r["nf_liberada"] and r["data_chegada"]))
 
 
 MAX_NOTAS = 20000
@@ -3542,13 +3542,9 @@ def importacao_salvar(id):
     if nf_mudou and atualizar_vinculos_inspecao(id):  # v4.85
         flash(f"{r['numero']}: eventos de inspeção de recebimento com esta NF foram ligados ao invoice.", "ok")
     r = carregar_invoice(id)
-    if r["data_chegada"] and not r["nf_liberada"] and r["situacao"] in ORDEM_LOGISTICA:
+    if r["data_chegada"] and r["nf_liberada"] and r["situacao"] in ORDEM_LOGISTICA:
         falta = etapa_faltando(r, r["situacao"])
-        flash(f"{r['numero']} salvo com a chegada na fábrica: saiu desta lista. Etapa atual: {TITULO_ETAPA[r['situacao']]}"
-              + (f" (falta: {', '.join(falta)} — complete na tela do invoice)." if falta else "."), "ok")
-    elif r["nf_liberada"] and r["situacao"] in ORDEM_LOGISTICA:
-        falta = etapa_faltando(r, r["situacao"])
-        flash(f"{r['numero']} salvo com a NF Liberada: saiu desta lista. Etapa atual: {TITULO_ETAPA[r['situacao']]}"
+        flash(f"{r['numero']} salvo com a NF Liberada e a chegada na fábrica: saiu desta lista. Etapa atual: {TITULO_ETAPA[r['situacao']]}"
               + (f" (falta: {', '.join(falta)} — complete na tela do invoice)." if falta else "."), "ok")
     elif r["situacao"] in ORDEM_LOGISTICA:
         falta = etapa_faltando(r, r["situacao"])
