@@ -70,9 +70,6 @@
 // v5.70: desmarcar = o item não será inspecionado (vai para "Sem relatório", sem pendência)
 // v5.72: grava sem recarregar a página (a tela fica onde está) e atualiza a linha do item
 document.querySelectorAll('.q-inspecionar').forEach((c) => c.addEventListener('change', async () => {
-  const ok = confirm(c.checked ? `Voltar a inspecionar o item ${c.dataset.produto}?`
-    : `O item ${c.dataset.produto} não será inspecionado: não gera relatório nem pendência. Confirmar?`);
-  if (!ok) { c.checked = !c.checked; return; }
   const f = document.getElementById('form-inspecionar');
   f.produto.value = c.dataset.produto; f.inspecionar.value = c.checked ? '1' : '0';
   const td = c.closest('td'), tr = c.closest('tr'), sit = td.nextElementSibling;

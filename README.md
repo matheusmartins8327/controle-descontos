@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.73)
+# Controle de Invoices e Descontos (v5.74)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -482,6 +482,8 @@ v5.71: **Problemas encontrados por conjunto de defeitos no relatório de qualida
 v5.72: **Flag Inspecionar sem recarregar a página** — na tela dos itens do invoice (Relatórios de qualidade), marcar ou desmarcar Inspecionar grava na hora e atualiza só a linha do item (Sim/Não e a situação), sem recarregar a página nem voltar ao topo.
 
 v5.73: **Causa raiz a partir de 40% de C + D** — o relatório de qualidade do item passa a pedir ao fornecedor a causa raiz e uma solução quando as peças C + D somam **40% ou mais** das inspecionadas (antes: acima de 20%). Relatórios aprovados de itens entre 20% e 40% voltam a "Pendente de aprovação", porque o PDF muda.
+
+v5.74: **Flag Inspecionar sem confirmação** — marcar ou desmarcar Inspecionar na tela dos itens do invoice grava direto, sem a janela de confirmação.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
