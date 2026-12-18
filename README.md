@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.75)
+# Controle de Invoices e Descontos (v5.76)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -486,6 +486,8 @@ v5.73: **Causa raiz a partir de 40% de C + D** — o relatório de qualidade do 
 v5.74: **Flag Inspecionar sem confirmação** — marcar ou desmarcar Inspecionar na tela dos itens do invoice grava direto, sem a janela de confirmação.
 
 v5.75: **Tabela dos itens do invoice cabe na tela** — na tela do invoice dos Relatórios de qualidade, os botões Abrir/PDF voltam a ficar dentro da linha (estavam fora do fundo da tabela), os títulos quebram em duas linhas, os filtros ocupam só a largura da coluna e o "Falta:" ficou mais curto ("medição", "inspeção de receb."; o texto completo aparece ao passar o mouse). A tabela cabe sem barra de rolagem lateral a partir de 1024 px de largura.
+
+v5.76: **Resumo da leitura das pastas fechado** — ao ler as medições ou as fotos da pasta da rede (Relatórios de qualidade), o resumo "Ver arquivo por arquivo" fica sempre fechado, com sucesso ou com erro; clique nele para abrir. A linha com os totais (lidos, já lidos, com problema) continua aparecendo.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -85,7 +85,7 @@
       `<tr><td>${esc(r.caminho)}</td><td>${esc(ROTULO[r.situacao] || r.situacao)}</td>` +
       `<td>${r.link ? `<a href="${r.link}">${esc(r.produto)}</a>` : esc(r.produto || "")}</td><td>${esc(r.mensagem)}</td></tr>`).join("");
     bloco.querySelector(".q-pasta-resultado").hidden = false;
-    bloco.querySelector(".q-pasta-detalhes").open = !!(cont.ERRO || cont.IMPORTADO);
+    bloco.querySelector(".q-pasta-detalhes").open = false;  // v5.76: o resumo arquivo por arquivo fica sempre fechado (abre ao clicar)
   }
 
   document.querySelectorAll(".q-pasta").forEach(async (bloco) => {
