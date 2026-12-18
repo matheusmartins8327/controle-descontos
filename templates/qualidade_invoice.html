@@ -23,15 +23,15 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <section class="bloco">
   {% if itens %}
-  <div class="rolagem">
-  <table class="tabela-filtro" data-rotulo="itens">
+  <div class="q-itens-caixa">
+  <table class="tabela-filtro q-itens" data-rotulo="itens">
     <thead><tr>{% if admin or pode_fotos %}<th data-filtro="nenhum"><input type="checkbox" title="Marcar todos" onclick="document.querySelectorAll('.q-marca').forEach(c => c.checked = this.checked)"></th>{% endif %}
       <th data-filtro="texto">Item</th><th data-filtro="texto">Descrição</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero">Inspecionadas</th>
       <th class="num" data-filtro="nenhum">A</th><th class="num" data-filtro="nenhum">B</th><th class="num" data-filtro="nenhum">C</th><th class="num" data-filtro="nenhum">D</th>
-      <th class="num" data-filtro="nenhum" data-tipo="numero">% C+D</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero">Fotos</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="Relatórios de medição (RCQ 43)">Medições</th>
+      <th data-filtro="lista" title="Marcado = o item será inspecionado (padrão). Desmarcado = sem inspeção: não gera relatório nem pendência">Inspecionar</th>
       <th data-filtro="lista">Situação</th><th data-filtro="nenhum"></th></tr></thead>
     <tbody>
     {% for it in itens %}{% set q = it.c.qtd %}
@@ -41,9 +41,11 @@
         <td>{{ it.descricao or it.descricao_mega or '—' }}</td>
         <td class="num" data-ordem="{{ it.c.inspecionado }}">{{ it.c.inspecionado|qtd if it.eventos else '—' }}</td>
         {% for c in ['A','B','C','D'] %}<td class="num">{{ q[c]|qtd if q[c] else '' }}</td>{% endfor %}
-        <td class="num" data-ordem="{{ it.pct_cd or 0 }}">{{ ((it.pct_cd * 100)|num(1) ~ '%') if it.pct_cd is not none else '—' }}</td>
         <td class="num">{{ it.fotos|length or '' }}</td>
         <td class="num" title="{{ it.medidas_qtd|qtd if it.medidas_qtd else '' }} peça(s) medida(s)">{{ it.rcq|length or '' }}{% if it.med_fora %} <span class="q-sit q-pendente">fora</span>{% endif %}</td>
+        <td data-filtro="{{ 'Sim' if it.inspecionar else 'Não' }}" class="q-insp">
+          {% if pode_fotos and it.situacao != qld.ENVIADO %}<label><input type="checkbox" data-produto="{{ it.produto }}" class="q-inspecionar" {{ 'checked' if it.inspecionar }}> {{ 'Sim' if it.inspecionar else 'Não' }}</label>
+          {% else %}{{ 'Sim' if it.inspecionar else 'Não' }}{% endif %}</td>
         <td data-filtro="{{ it.situacao }}"><span class="q-sit {{ it.classe }}" {% if it.bloqueios %}title="{{ it.bloqueios|join(' · ') }}"{% endif %}>{{ it.situacao }}</span>
           {% if it.situacao == qld.AGUARDANDO %}<br><small>Falta: {{ it.faltando|join(', ') }}</small>{% endif %}</td>
         <td class="acoes-lanc"><a class="btn pequeno {{ 'primario' if (it.situacao == qld.PENDENTE and admin) or (it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO) and pode_fotos and not admin) }}" href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}">Abrir</a>
@@ -61,4 +63,17 @@
   </div>
 </section>
 </form>
+<form method="post" action="{{ url_for('qualidade_inspecionar', iid=r.id) }}" id="form-inspecionar" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="produto"><input type="hidden" name="inspecionar">
+</form>
+<script>
+// v5.70: desmarcar = o item não será inspecionado (vai para "Sem relatório", sem pendência)
+document.querySelectorAll('.q-inspecionar').forEach((c) => c.addEventListener('change', () => {
+  const ok = confirm(c.checked ? `Voltar a inspecionar o item ${c.dataset.produto}?`
+    : `O item ${c.dataset.produto} não será inspecionado: não gera relatório nem pendência. Confirmar?`);
+  if (!ok) { c.checked = !c.checked; return; }
+  const f = document.getElementById('form-inspecionar');
+  f.produto.value = c.dataset.produto; f.inspecionar.value = c.checked ? '1' : '0'; f.submit();
+}));
+</script>
 {% endblock %}

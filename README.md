@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.69)
+# Controle de Invoices e Descontos (v5.70)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -474,6 +474,8 @@ v5.67: **Aguardando emissão da NF** — na aba Importação, um invoice com a d
 v5.68: **Fixar o menu lateral** — à esquerda do logo, no alto do menu, há um ícone de alfinete. Clicando nele, o menu fica sempre aberto e o conteúdo da tela passa a começar ao lado dele (o menu para de recolher sozinho). Clicando de novo, o menu volta a abrir só com o mouse perto da borda esquerda. A escolha fica guardada na conta de cada usuário: vale em qualquer computador em que a pessoa entrar e não muda nada para os outros usuários. No celular, o menu continua abrindo pelo botão ☰.
 
 v5.69: o alfinete de **fixar o menu lateral** passou para a direita do logo, junto da borda do menu.
+
+v5.70: **Itens do invoice nos Relatórios de qualidade** — a coluna "% C+D" saiu e o cabeçalho da tabela (com os filtros) fica fixo no topo ao rolar a página. Nova coluna **Inspecionar**, marcada por padrão: desmarcar um item (CQR ou Engenharia de Processos) indica que ele não será inspecionado — vai para "Sem relatório (sem inspeção)", não gera relatório nem pendência e conta na coluna Sem relatório da lista; marcar de novo volta ao fluxo (fica no histórico do invoice). Na tela do item, a **faixa especificada** (mínimo e máximo) passa a ser editada só pela Engenharia de Processos; o CQR só vê.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -101,7 +101,7 @@
         <td class="num">{% if pr %}<span class="q-sit q-preparo">{{ pr }}</span>{% endif %}{% if c.get(qld.DEVOLVIDO) %} <small title="Devolvidos ao CQR">({{ c[qld.DEVOLVIDO] }} dev.)</small>{% endif %}</td>
         <td class="num">{% if ap %}<span class="q-sit q-pendente">{{ ap }}</span>{% endif %}</td>
         <td class="num">{{ c.get(qld.ENVIADO) or '' }}{% if c.get(qld.APROVADO) %} <small class="q-sit q-ok" title="Aprovados, aguardando o envio ao fornecedor">{{ c[qld.APROVADO] }} aprovado(s)</small>{% endif %}</td>
-        <td class="num">{{ (c.get(qld.SEM_RELATORIO, 0) + c.get(qld.SEM_DESCONTO, 0)) or '' }}</td>
+        <td class="num">{{ (c.get(qld.SEM_RELATORIO, 0) + c.get(qld.SEM_DESCONTO, 0) + c.get(qld.SEM_INSPECAO, 0)) or '' }}</td>
         {% endif %}
         <td data-filtro="{{ 'Sim' if x.finalizado else 'Não' }}" onclick="event.stopPropagation()" class="q-final">
           {% if eh_eng %}<form method="post" action="{{ url_for('qualidade_finalizar', iid=x.r.id) }}">

@@ -1189,3 +1189,11 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 @media (max-width: 900px) { .lateral-fixar { display: none; } }
 @media (min-width: 901px) { html:not(.lateral-expandida):not(.lateral-fixa) .lateral-marca { margin: 0 auto; } }
 @media print { .lateral-fixa .app-corpo { margin-left: 0; } }
+/* v5.70: itens do invoice (Relatórios de qualidade) com o cabeçalho fixo ao rolar a página */
+.q-itens-caixa { overflow: visible; }
+.q-itens thead { position: sticky; top: 0; z-index: 4; }
+.q-itens thead th { background: #f7f9fd; }
+.q-itens .q-insp label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
+.q-itens .q-insp input { min-width: 0; width: auto; margin: 0; }
+.q-itens thead tr, .q-itens thead td { background: #f7f9fd; }
+.q-itens thead { box-shadow: 0 1px 0 var(--borda); }

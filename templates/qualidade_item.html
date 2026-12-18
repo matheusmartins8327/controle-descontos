@@ -156,7 +156,7 @@
     </tbody>
     {% if it.rcq|length > 1 %}<tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>{{ it.medidas_qtd|qtd if it.medidas_qtd else '—' }}</strong></td><td colspan="3"></td></tr></tfoot>{% endif %}
   </table></div>
-  {% set edita_med = pode_fotos and (admin or it.situacao not in (qld.APROVADO, qld.ENVIADO)) %}
+  {% set edita_med = admin %}{# v5.70: a faixa especificada só é editada pela Engenharia de Processos (o CQR só vê) #}
   {% macro vnum(v) %}{{ ('%g'|format(v)).replace('.', ',') if v is not none else '' }}{% endmacro %}
   <h3>Vai ao fornecedor (menor e maior valor encontrado em todos os relatórios)</h3>
   <p class="sub"><small>Só a <strong>faixa especificada</strong> pode ser corrigida à mão. Encontrado mín./máx., peças fora e peças

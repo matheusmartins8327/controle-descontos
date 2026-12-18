@@ -28,7 +28,7 @@ DESATUALIZADO = "Desatualizado"  # até a v5.53 (dados mudados depois da aprova�
 APROVADO = "Aprovado (aguardando envio)"
 ENVIADO = "Enviado"
 SEM_RELATORIO = "Sem relatório (100% A)"
-SEM_INSPECAO = "Sem inspeção"
+SEM_INSPECAO = "Sem relatório (sem inspeção)"  # v5.70: item desmarcado na tela do invoice
 SEM_DESCONTO = "Sem relatório (fornecedor sem desconto)"  # v5.11
 # v5.54: fluxo 1) o CQR monta e envia para aprovação, 2) a Engenharia de Processos aprova ou devolve, 3) enviado ao fornecedor
 ORDEM_SITUACOES = [PREPARACAO, DEVOLVIDO, PENDENTE, AGUARDANDO, APROVADO, ENVIADO, SEM_RELATORIO, SEM_DESCONTO, SEM_INSPECAO, DESATUALIZADO]

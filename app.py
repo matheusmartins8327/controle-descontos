@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.69"
+VERSAO = "5.70"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -758,7 +758,7 @@ def init_db():
         # v5.54: fluxo CQR → aprovação (envio para aprovação) e item sem relatório de medição
         col_rel = {r[1] for r in db.execute("PRAGMA table_info(qualidade_relatorios)")}
         for col, tipo in (("submetido_por", "INTEGER"), ("submetido_em", "TEXT"), ("medicao_dispensada_por", "INTEGER"),
-                          ("medicao_dispensada_em", "TEXT")):
+                          ("medicao_dispensada_em", "TEXT"), ("sem_inspecao_por", "INTEGER"), ("sem_inspecao_em", "TEXT")):
             if col not in col_rel:
                 db.execute(f"ALTER TABLE qualidade_relatorios ADD COLUMN {col} {tipo}")
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v492_termos'").fetchone() is None:
@@ -10325,10 +10325,15 @@ def q_item(r, produto, eventos=None, historico=False):
         faltando.append(qld.FALTA_INSPECAO)
     if not rcq and not (rel and rel["medicao_dispensada_em"]):
         faltando.append(qld.FALTA_MEDICAO)
+    nao_inspecionar = bool(rel and rel["sem_inspecao_em"])  # v5.70: item desmarcado = não será inspecionado
     if rel and rel["enviado_em"] and evs:
         situacao = qld.ENVIADO
         if rel["aprovado_hash"] != assinatura:
             avisos.append("Os dados mudaram depois do envio ao fornecedor")
+    elif nao_inspecionar:
+        situacao = qld.SEM_INSPECAO
+        gera = False
+        faltando = []
     elif r.get("sem_desconto_fornecedor"):
         # v5.11: fornecedor "Sem desconto" não recebe relatório de qualidade (o que já foi enviado continua no histórico)
         situacao = qld.SEM_DESCONTO
@@ -10357,6 +10362,7 @@ def q_item(r, produto, eventos=None, historico=False):
            "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
            "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora, "faltando": faltando,
+           "inspecionar": not nao_inspecionar,
            # bloqueios que o CQR resolve (a tradução dos termos é da Engenharia de Processos e só trava a aprovação)
            "bloqueios_cqr": [b for b in bloqueios if not b.startswith("Termo(s) sem tradução")],
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
@@ -10943,6 +10949,29 @@ def qualidade_invoice(iid):
                            admin=eh_engenharia(), pode_fotos=pode("cqr"))
 
 
+@app.route("/qualidade/<int:iid>/inspecionar", methods=["POST"])
+@login_obrigatorio
+def qualidade_inspecionar(iid):
+    """v5.70: item marcado (padrão) = será inspecionado; desmarcado = sem inspeção, sem relatório e sem pendência."""
+    if not pode("cqr"):
+        abort(403)
+    r = carregar_invoice(iid)
+    produto = qld.norm_produto(request.form.get("produto"))
+    if not produto:
+        abort(400)
+    rel = q_rel_linha(iid, produto)
+    if rel and rel["enviado_em"]:
+        flash(f"{produto}: relatório já enviado ao fornecedor; desfaça o envio antes.", "erro")
+        return redirect(url_for("qualidade_invoice", iid=iid))
+    inspecionar = request.form.get("inspecionar") == "1"
+    q_rel_salvar(iid, produto, sem_inspecao_em=None if inspecionar else agora(),
+                 sem_inspecao_por=None if inspecionar else g.usuario["id"])
+    registrar_evento(iid, f"Qualidade · {produto}: " + ("volta a ser inspecionado" if inspecionar else "não será inspecionado"))
+    get_db().commit()
+    flash(f"{produto}: " + ("volta a ser inspecionado." if inspecionar else "marcado como sem inspeção (sem relatório)."), "ok")
+    return redirect(url_for("qualidade_invoice", iid=iid))
+
+
 @app.route("/qualidade/<int:iid>/medicoes", methods=["POST"])
 @login_obrigatorio
 def qualidade_rcq_invoice(iid):
@@ -11010,6 +11039,8 @@ def qualidade_item(iid, produto):
         it = q_item(r, produto)
         travado = it["situacao"] in (qld.APROVADO, qld.ENVIADO)
         if (acao in acoes_cqr and not pode("cqr")) or (acao not in acoes_cqr and not admin):
+            abort(403)
+        if acao in ("medidas", "medidas_pdf") and not admin:  # v5.70: a faixa especificada é só da Engenharia de Processos
             abort(403)
         if acao == "foto":
             arquivos = [a for a in request.files.getlist("fotos") if a and a.filename]
