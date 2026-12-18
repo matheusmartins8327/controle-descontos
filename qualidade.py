@@ -16,7 +16,7 @@ import inspecoes as insp
 
 CATEGORIAS = ["A", "B", "C", "D"]
 SIGNIFICADO = {"A": "Approved", "B": "Minor rework", "C": "Major rework", "D": "Scrap"}
-LIMITE_CD = 0.20  # C + D acima disso: o relatório pede uma solução ao fornecedor (o limite não aparece no relatório)
+LIMITE_CD = 0.40  # v5.73: C + D de 40% ou mais: o relatório pede a causa raiz/solução ao fornecedor (o limite não aparece no relatório)
 COTAS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "Hardness"]
 
 # situação do relatório de cada item
@@ -126,7 +126,7 @@ def pct_fora(m):
 
 
 def pede_solucao(qtd, inspecionado):
-    return bool(inspecionado) and (qtd["C"] + qtd["D"]) / inspecionado > LIMITE_CD
+    return bool(inspecionado) and (qtd["C"] + qtd["D"]) / inspecionado >= LIMITE_CD - 1e-12
 
 
 # ---------------------------------------------------------------------------

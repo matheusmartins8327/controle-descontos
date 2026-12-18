@@ -98,7 +98,7 @@
   {% set q = it.c.qtd %}
   <p>Inspecionadas: <strong>{{ it.c.inspecionado|qtd }}</strong> peça(s) ·
     {% for c in ['A','B','C','D'] %}<span class="q-cat q-cat-{{ c }}">{{ c }}</span> {{ q[c]|qtd }} ({{ ((q[c] / it.c.inspecionado * 100) if it.c.inspecionado else 0)|num(1) }}%){{ ' · ' if not loop.last }}{% endfor %}
-    {% if it.dados.solucao %}<br><span class="q-sit q-pendente">C + D acima de 20%: o relatório pede uma solução ao fornecedor</span>{% endif %}</p>
+    {% if it.dados.solucao %}<br><span class="q-sit q-pendente">C + D de {{ (qld.LIMITE_CD * 100)|round|int }}% ou mais: o relatório pede a causa raiz e uma solução ao fornecedor</span>{% endif %}</p>
   <p class="sub"><small>Categorias e falhas originais do MEGA: as reclassificações do desconto não mudam este relatório, e o que for
     ocultado aqui não muda o desconto.</small></p>
   {% if it.termos %}
