@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.71"
+VERSAO = "5.72"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10965,14 +10965,22 @@ def qualidade_inspecionar(iid):
     if not produto:
         abort(400)
     rel = q_rel_linha(iid, produto)
+    fetch = request.headers.get("X-Requested-With") == "fetch"  # v5.72: a tela muda sem recarregar
     if rel and rel["enviado_em"]:
-        flash(f"{produto}: relatório já enviado ao fornecedor; desfaça o envio antes.", "erro")
+        msg = f"{produto}: relatório já enviado ao fornecedor; desfaça o envio antes."
+        if fetch:
+            return jsonify({"ok": False, "erro": msg}), 409
+        flash(msg, "erro")
         return redirect(url_for("qualidade_invoice", iid=iid))
     inspecionar = request.form.get("inspecionar") == "1"
     q_rel_salvar(iid, produto, sem_inspecao_em=None if inspecionar else agora(),
                  sem_inspecao_por=None if inspecionar else g.usuario["id"])
     registrar_evento(iid, f"Qualidade · {produto}: " + ("volta a ser inspecionado" if inspecionar else "não será inspecionado"))
     get_db().commit()
+    if fetch:
+        it = q_item(r, produto)
+        return jsonify({"ok": True, "inspecionar": it["inspecionar"], "situacao": it["situacao"], "classe": it["classe"],
+                        "faltando": it["faltando"] if it["situacao"] == qld.AGUARDANDO else [], "gera": it["gera"]})
     flash(f"{produto}: " + ("volta a ser inspecionado." if inspecionar else "marcado como sem inspeção (sem relatório)."), "ok")
     return redirect(url_for("qualidade_invoice", iid=iid))
 

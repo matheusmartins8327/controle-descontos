@@ -68,12 +68,39 @@
 </form>
 <script>
 // v5.70: desmarcar = o item não será inspecionado (vai para "Sem relatório", sem pendência)
-document.querySelectorAll('.q-inspecionar').forEach((c) => c.addEventListener('change', () => {
+// v5.72: grava sem recarregar a página (a tela fica onde está) e atualiza a linha do item
+document.querySelectorAll('.q-inspecionar').forEach((c) => c.addEventListener('change', async () => {
   const ok = confirm(c.checked ? `Voltar a inspecionar o item ${c.dataset.produto}?`
     : `O item ${c.dataset.produto} não será inspecionado: não gera relatório nem pendência. Confirmar?`);
   if (!ok) { c.checked = !c.checked; return; }
   const f = document.getElementById('form-inspecionar');
-  f.produto.value = c.dataset.produto; f.inspecionar.value = c.checked ? '1' : '0'; f.submit();
+  f.produto.value = c.dataset.produto; f.inspecionar.value = c.checked ? '1' : '0';
+  const td = c.closest('td'), tr = c.closest('tr'), sit = td.nextElementSibling;
+  c.disabled = true;
+  try {
+    const resp = await fetch(f.action, { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' } });
+    const d = await resp.json();
+    if (!resp.ok || !d.ok) throw new Error(d.erro || 'não foi possível salvar');
+    c.checked = d.inspecionar;
+    c.parentNode.lastChild.textContent = d.inspecionar ? ' Sim' : ' Não';
+    td.dataset.filtro = d.inspecionar ? 'Sim' : 'Não';
+    sit.dataset.filtro = d.situacao;
+    sit.innerHTML = '';
+    const sp = document.createElement('span'); sp.className = 'q-sit ' + d.classe; sp.textContent = d.situacao; sit.appendChild(sp);
+    if (d.faltando.length) {
+      const sm = document.createElement('small'); sm.textContent = 'Falta: ' + d.faltando.join(', ');
+      sit.appendChild(document.createElement('br')); sit.appendChild(sm);
+    }
+    const marca = tr.querySelector('.q-marca');
+    if (marca) { marca.checked = false; marca.disabled = !d.inspecionar; }
+    tr.querySelectorAll('a[target=_blank]').forEach((a) => { a.hidden = !d.gera; });
+    tr.style.transition = 'background .6s'; tr.style.background = '#eef6ff'; setTimeout(() => { tr.style.background = ''; }, 900);
+  } catch (e) {
+    c.checked = !c.checked;
+    alert(`${c.dataset.produto}: ${e.message}`);
+  } finally {
+    c.disabled = false;
+  }
 }));
 </script>
 {% endblock %}
