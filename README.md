@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.78)
+# Controle de Invoices e Descontos (v5.79)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -492,6 +492,8 @@ v5.76: **Resumo da leitura das pastas fechado** — ao ler as medições ou as f
 v5.77: **Status automático na lista dos Relatórios de qualidade** — a coluna Finalizado (marcada à mão) virou a coluna **Status**, calculada pelo sistema: **Finalizado** quando todos os relatórios do invoice foram aprovados ou enviados (os itens sem relatório não contam) e **Em andamento** nos demais casos. Ao abrir a aba, a lista já vem filtrada em "Em andamento"; escolha "Todos" ou "Finalizado" no filtro da coluna para ver os outros. Nas tabelas com filtros, um filtro padrão pode ser definido (`data-padrao`).
 
 v5.78: **Invoice fica na aba Importação até a NF liberada e a chegada** — o invoice só sai da aba Processos de importação quando a "NF Liberada" está marcada **e** a "Data real de chegada na fábrica" está preenchida. Antes, bastava uma das duas.
+
+v5.79: **Aguardando liberação da NF** — na aba Importação, um invoice com a data real de chegada na fábrica preenchida e sem a "NF Liberada" marcada aparece com o status "Aguardando liberação da NF".
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

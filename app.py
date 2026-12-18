@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.78"
+VERSAO = "5.79"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -3213,7 +3213,9 @@ def resumo_importacao(r):
         return ("Cadastro incompleto", "falta " + ", ".join(falta[:2]).lower() + ("…" if len(falta) > 2 else ""), "neutro")
     p = processo_de(r)
     k, titulo, detalhe, cor = rimp.status(p)
-    if k == "DESEMBARACADO" and not (r.get("numero_nf") or "").strip():  # v5.50: desembaraçado e sem o número da NF
+    if r.get("data_chegada") and not r.get("nf_liberada"):  # v5.79: já chegou na fábrica, falta a NF liberada
+        titulo = "Aguardando liberação da NF"
+    elif k == "DESEMBARACADO" and not (r.get("numero_nf") or "").strip():  # v5.50: desembaraçado e sem o número da NF
         titulo = "Desembaraçado — aguardando emissão da NF"
     elif k == "DESEMBARACADO" and not p.get("entrega_prevista"):  # v5.49: desembaraçado e sem data programada de chegada
         titulo = "Aguardando retirada no aeroporto"
