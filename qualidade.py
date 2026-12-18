@@ -58,6 +58,7 @@ def contar(eventos, ocultos=()):
     ocultos = set(ocultos)
     qtd = {c: 0 for c in CATEGORIAS}
     defeitos, textos, sem_defeito = {}, {}, {c: 0 for c in "BCD"}
+    conjuntos = {}  # v5.71: peças por conjunto de defeitos encontrados juntos (chaves em ordem) → {B, C, D}
     ocultas = 0
     total = 0
     for e in eventos:
@@ -70,10 +71,13 @@ def contar(eventos, ocultos=()):
             qtd["A"] += q
             continue
         ids = set()
+        em_ordem = []  # v5.71: ordem em que a falha foi escrita no MEGA (para o conjunto de defeitos)
         for texto, k in insp.termos(e.get("comentario")):
             if k not in insp.SEM_DEFEITO:
                 ids.add(k)
                 textos.setdefault(k, texto)
+                if k not in em_ordem:
+                    em_ordem.append(k)
         visiveis = ids - ocultos
         if ids and not visiveis:
             qtd["A"] += q
@@ -84,8 +88,10 @@ def contar(eventos, ocultos=()):
             sem_defeito[cat] += q
         for d in visiveis:
             defeitos.setdefault(d, {c: 0 for c in "BCD"})[cat] += q
+        cj = conjuntos.setdefault(tuple(sorted(visiveis)), {c: 0 for c in "BCD"} | {"ordem": [k for k in em_ordem if k in visiveis]})
+        cj[cat] += q
     return {"inspecionado": total, "qtd": qtd, "defeitos": defeitos, "textos": textos, "sem_defeito": sem_defeito,
-            "ocultas": ocultas}
+            "ocultas": ocultas, "conjuntos": conjuntos}
 
 
 def termos_do_item(eventos):
@@ -557,6 +563,7 @@ def gerar_pdf(d, logo):
         "lbl": ParagraphStyle("lbl", fontName="Helvetica", fontSize=7.5, textColor=muted, leading=9),
         "val": ParagraphStyle("val", fontName="Helvetica-Bold", fontSize=9.5, leading=12),
         "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8.5, leading=11),
+        "prob": ParagraphStyle("prob", fontName="Helvetica", fontSize=7.8, leading=10.2),
         "nota": ParagraphStyle("nota", fontName="Helvetica-Oblique", fontSize=7.5, textColor=muted, leading=9.5),
         "rec_cab": ParagraphStyle("rec_cab", fontName="Helvetica", fontSize=6.3, textColor=muted, leading=8.2, alignment=1),
         "cap": ParagraphStyle("cap", fontName="Helvetica", fontSize=8, leading=10),
@@ -623,16 +630,28 @@ def gerar_pdf(d, logo):
     q = d["qtd"]
     E += titulo(f"{proxima()}. Inspection result")
     E += [barra(q, total), Spacer(1, 4 * mm)]
-    linhas = [["", "Category", "Meaning", "Quantity", "%"]]
+    # v5.71: em cada categoria, as peças por conjunto de defeitos encontrados juntos ("[180] Finish / Tip rounding")
+    conj = d.get("conjuntos") or []
+
+    def problemas(c):
+        if c == "A":
+            return ""
+        partes = [f"<font color='#0B2A5B'><b>{_q(x[c])} pcs</b></font>&nbsp;&nbsp;"
+                  + (" / ".join(_esc(n) for n in x["nomes"]) if x["nomes"] else "<i>Defect not specified</i>")
+                  for x in sorted((x for x in conj if x[c]), key=lambda x: -x[c])]
+        return Paragraph("<br/>".join(partes), st["prob"]) if partes else ""
+    linhas = [["", "Category", "Meaning", "Quantity", "%", "Problems found (parts with this set of defects)"]]
     for c in CATEGORIAS:
-        linhas.append(["", c, SIGNIFICADO[c], _q(q[c]), f"{_en(100 * q[c] / total) if total else '—'}%"])
-    linhas.append(["", "", "Total inspected", _q(total), "100.0%"])
-    t = Table(linhas, colWidths=[4 * mm, 18 * mm, 40 * mm, 22 * mm, 18 * mm])
+        linhas.append(["", c, SIGNIFICADO[c], _q(q[c]), f"{_en(100 * q[c] / total) if total else '—'}%", problemas(c)])
+    linhas.append(["", "", "Total inspected", _q(total), "100.0%", ""])
+    t = Table(linhas, colWidths=[4 * mm, 16 * mm, 27 * mm, 17 * mm, 15 * mm, W - 79 * mm])
     est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8), ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
            ("FONT", (1, 1), (1, -1), "Helvetica-Bold", 8.5), ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8.5),
            ("TEXTCOLOR", (0, 0), (-1, 0), muted), ("LINEBELOW", (0, 0), (-1, 0), 0.6, navy),
            ("LINEABOVE", (0, -1), (-1, -1), 0.6, navy), ("ALIGN", (3, 0), (-1, -1), "RIGHT"), ("ALIGN", (1, 0), (1, -1), "CENTER"),
-           ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2)]
+           ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
+           ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 1), (-1, -2), 0.3, grid), ("LEFTPADDING", (5, 0), (5, -1), 8),
+           ("ALIGN", (5, 0), (5, -1), "LEFT")]
     for i, c in enumerate(CATEGORIAS, start=1):
         est.append(("BACKGROUND", (0, i), (0, i), cor[c]))
     t.setStyle(TableStyle(est))

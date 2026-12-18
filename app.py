@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.70"
+VERSAO = "5.71"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10308,6 +10308,10 @@ def q_item(r, produto, eventos=None, historico=False):
     linhas.sort(key=lambda x: (-(x["B"] + x["C"] + x["D"]), x["nome"]))
     if sum(sem.values()):
         linhas.append({"id": None, "nome": "Defect not specified", **sem, "foto_ids": []})
+    # v5.71: peças por conjunto de defeitos encontrados juntos (nomes em inglês do glossário), da maior quantidade para a menor
+    conjuntos = sorted(({"nomes": [glos.get(k) or termos.get(k, k) for k in v["ordem"]], "B": v["B"], "C": v["C"], "D": v["D"]}
+                        for v in c["conjuntos"].values() if v["B"] + v["C"] + v["D"]),
+                       key=lambda x: (-(x["B"] + x["C"] + x["D"]), " + ".join(x["nomes"])))
     med_fora = any(qld.medicao_fora(m) for m in meds)
     q = c["qtd"]
     tem_nc = q["B"] + q["C"] + q["D"] > 0
@@ -10316,6 +10320,7 @@ def q_item(r, produto, eventos=None, historico=False):
         bloqueios.append("Informe a descrição do item em inglês (o item não está cadastrado no invoice)")
     dados = {"codigo": produto, "descricao": descricao, "fornecedor": r["fornecedor"], "invoice": r["numero"],
              "inspecionado": c["inspecionado"], "qtd": q, "defeitos": linhas, "medicoes": meds, "medidas_qtd": medidas_qtd,
+             "conjuntos": conjuntos,
              "obs": (rel["obs"] if rel else "") or "", "solucao": qld.pede_solucao(q, c["inspecionado"])}
     assinatura = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
 

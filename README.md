@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.70)
+# Controle de Invoices e Descontos (v5.71)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -476,6 +476,8 @@ v5.68: **Fixar o menu lateral** — à esquerda do logo, no alto do menu, há um
 v5.69: o alfinete de **fixar o menu lateral** passou para a direita do logo, junto da borda do menu.
 
 v5.70: **Itens do invoice nos Relatórios de qualidade** — a coluna "% C+D" saiu e o cabeçalho da tabela (com os filtros) fica fixo no topo ao rolar a página. Nova coluna **Inspecionar**, marcada por padrão: desmarcar um item (CQR ou Engenharia de Processos) indica que ele não será inspecionado — vai para "Sem relatório (sem inspeção)", não gera relatório nem pendência e conta na coluna Sem relatório da lista; marcar de novo volta ao fluxo (fica no histórico do invoice). Na tela do item, a **faixa especificada** (mínimo e máximo) passa a ser editada só pela Engenharia de Processos; o CQR só vê.
+
+v5.71: **Problemas encontrados por conjunto de defeitos no relatório de qualidade** — na seção 1 (Inspection result) do PDF, a tabela das categorias ganhou a coluna "Problems found": em cada categoria (B, C, D), uma linha por conjunto de defeitos encontrados juntos na mesma peça, com a quantidade de peças (ex.: "180 pcs Finish / Tip rounding / Regulation"), da maior para a menor, com os defeitos na ordem escrita no MEGA e em inglês do glossário. Os relatórios já aprovados voltam a "Pendente de aprovação", porque o conteúdo do PDF mudou.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
