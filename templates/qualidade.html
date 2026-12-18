@@ -80,7 +80,7 @@
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="Enviados ao fornecedor (o envio automático diário dos aprovados está desativado)">Enviado</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="Itens 100% A ou de fornecedor sem desconto: não geram relatório">Sem relatório</th>
       {% endif %}
-      <th data-filtro="lista" title="Inspeção e relatórios do invoice finalizados (marcado pela Engenharia de Processos)">Finalizado</th></tr></thead>
+      <th data-filtro="lista" data-padrao="Em andamento" title="Automático: Finalizado quando todos os relatórios do invoice foram aprovados (os itens sem relatório não contam); senão Em andamento">Status</th></tr></thead>
     <tbody>
     {% for x in lista %}{% set c = x.cont or {} %}
       <tr class="clicavel" onclick="location='{{ url_for('qualidade_invoice', iid=x.r.id) }}'">
@@ -88,7 +88,6 @@
         <td><a href="{{ url_for('qualidade_invoice', iid=x.r.id) }}">{{ x.r.numero }}</a></td>
         <td data-ordem="{{ x.dias if x.dias is not none else 99999 }}">{% if x.prazo %}{{ x.prazo|data }}
           {% if x.finalizado %}<br><small class="q-sit q-ok">finalizada</small>
-          {% elif x.concluido %}<br><small class="q-sit q-ok">concluída</small>
           {% elif x.dias < 0 %}<br><small class="q-sit q-pendente" style="background:var(--erro-claro);color:var(--erro)">vencido há {{ -x.dias }} dia(s)</small>
           {% elif x.dias == 0 %}<br><small class="q-sit q-pendente">vence hoje</small>
           {% else %}<br><small class="{{ 'q-sit q-pendente' if x.dias <= 7 }}">faltam {{ x.dias }} dia(s)</small>{% endif %}
@@ -103,13 +102,7 @@
         <td class="num">{{ c.get(qld.ENVIADO) or '' }}{% if c.get(qld.APROVADO) %} <small class="q-sit q-ok" title="Aprovados, aguardando o envio ao fornecedor">{{ c[qld.APROVADO] }} aprovado(s)</small>{% endif %}</td>
         <td class="num">{{ (c.get(qld.SEM_RELATORIO, 0) + c.get(qld.SEM_DESCONTO, 0) + c.get(qld.SEM_INSPECAO, 0)) or '' }}</td>
         {% endif %}
-        <td data-filtro="{{ 'Sim' if x.finalizado else 'Não' }}" onclick="event.stopPropagation()" class="q-final">
-          {% if eh_eng %}<form method="post" action="{{ url_for('qualidade_finalizar', iid=x.r.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label title="{{ ('Finalizado em ' ~ (x.finalizado|data)) if x.finalizado else 'Marcar como finalizado' }}">
-              <input type="checkbox" name="finalizado" value="1" {{ 'checked' if x.finalizado }}
-                onchange="if (confirm(this.checked ? 'Marcar a inspeção e os relatórios deste invoice como finalizados?' : 'Reabrir a inspeção e os relatórios deste invoice?')) this.form.submit(); else this.checked = !this.checked"> {{ 'Sim' if x.finalizado else 'Não' }}</label>
-          </form>{% else %}{{ 'Sim' if x.finalizado else 'Não' }}{% endif %}</td>
+        <td data-filtro="{{ 'Finalizado' if x.finalizado else 'Em andamento' }}"><span class="q-sit {{ 'q-ok' if x.finalizado else 'q-espera' }}">{{ 'Finalizado' if x.finalizado else 'Em andamento' }}</span></td>
       </tr>
     {% endfor %}
     </tbody>

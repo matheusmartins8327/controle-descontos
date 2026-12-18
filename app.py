@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.76"
+VERSAO = "5.77"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10913,35 +10913,21 @@ def qualidade():
             if r["id"] in ativos:
                 lista.append({"r": r, "cont": q_resumo_invoice(r)[1]})
     # v5.64: prazo da inspeção = data real de chegada na fábrica + 60 dias
-    abertos = (qld.AGUARDANDO, qld.PREPARACAO, qld.DEVOLVIDO, qld.PENDENTE, qld.APROVADO)
+    # v5.77: status automático — Finalizado quando todos os relatórios foram aprovados (ou enviados), sem contar os itens
+    # sem relatório; senão Em andamento
+    abertos = (qld.AGUARDANDO, qld.PREPARACAO, qld.DEVOLVIDO, qld.PENDENTE)
     for x in lista:
         x["prazo"] = somar_dias(x["r"]["data_chegada"], qld.PRAZO_INSPECAO_DIAS) if x["r"]["data_chegada"] else None
         x["dias"] = (date.fromisoformat(x["prazo"]) - date.fromisoformat(hoje())).days if x["prazo"] else None
-        x["finalizado"] = x["r"].get("qualidade_finalizada_em")
-        x["concluido"] = (x["cont"] is not None and any(v for k, v in x["cont"].items() if k != "_faltas")
-                          and not any(x["cont"].get(k) for k in abertos))
-    return render_template("qualidade.html", lista=lista, todos=todos, qld=qld, eh_eng=eh_engenharia(),
+        cont = x["cont"] if x["cont"] is not None else q_resumo_invoice(x["r"])[1]
+        x["finalizado"] = (any(v for k, v in cont.items() if k != "_faltas")
+                           and not any(cont.get(k) for k in abertos))
+    return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
                            admin=eh_engenharia(), pode_fotos=pode("cqr"),
                            pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},
                            pasta_servidor={"medicoes": bool(q_pasta_servidor("medicoes")), "fotos": bool(q_pasta_servidor("fotos"))},
                            pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"
                                                       " ORDER BY lido_em DESC LIMIT 50").fetchall())
-
-
-@app.route("/qualidade/<int:iid>/finalizar", methods=["POST"])
-@login_obrigatorio
-def qualidade_finalizar(iid):
-    """v5.65: a Engenharia de Processos marca (ou desmarca) a inspeção e os relatórios do invoice como finalizados."""
-    if not eh_engenharia():
-        abort(403)
-    r = carregar_invoice(iid)
-    marcar = request.form.get("finalizado") == "1"
-    get_db().execute("UPDATE invoices SET qualidade_finalizada_em = ?, qualidade_finalizada_por = ? WHERE id = ?",
-                     (agora() if marcar else None, g.usuario["id"] if marcar else None, iid))
-    registrar_evento(iid, "Inspeção e relatórios de qualidade " + ("finalizados" if marcar else "reabertos"), None)
-    get_db().commit()
-    flash(f"{r['numero']}: inspeção e relatórios " + ("marcados como finalizados." if marcar else "reabertos."), "ok")
-    return redirect(request.referrer or url_for("qualidade"))
 
 
 @app.route("/qualidade/<int:iid>")

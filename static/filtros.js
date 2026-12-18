@@ -1,7 +1,8 @@
 /* Filtros e ordenação por coluna para tabelas com class="tabela-filtro".
    Em cada <th>: data-filtro="lista" (lista de valores) | "texto" (contém) | "nenhum";
    data-tipo="numero" | "data" ordena pelo data-ordem da célula. Em cada <td>, data-filtro substitui o texto
-   usado na lista e data-ordem o valor usado na ordenação. */
+   usado na lista e data-ordem o valor usado na ordenação. v5.77: data-padrao="valor" no <th> de uma lista já abre
+   a tabela com esse filtro escolhido. */
 (function () {
   const norm = s => (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const valorFiltro = td => (td && (td.dataset.filtro !== undefined ? td.dataset.filtro : td.textContent) || '').replace(/\s+/g, ' ').trim();
@@ -16,7 +17,9 @@
       if (tipo === 'lista') {
         const sel = document.createElement('select'); sel.innerHTML = '<option value="">Todos</option>';
         const valores = [...new Set(linhas().map(tr => valorFiltro(tr.cells[i])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        if (th.dataset.padrao && !valores.includes(th.dataset.padrao)) valores.push(th.dataset.padrao);
         valores.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });
+        if (th.dataset.padrao) sel.value = th.dataset.padrao;
         sel.addEventListener('change', aplicar); cel.appendChild(sel); filtros[i] = {tipo, el: sel};
       } else if (tipo === 'texto') {
         const inp = document.createElement('input'); inp.type = 'search';
@@ -30,11 +33,13 @@
       }
     });
     tabela.tHead.appendChild(linhaFiltro);
+    const comPadrao = filtros.some(f => f && f.el.value);
 
     const info = document.createElement('div'); info.className = 'filtro-info';
     info.innerHTML = '<span></span> <button type="button" class="btn pequeno link">Limpar filtros</button>';
     tabela.closest('.rolagem')?.before(info) || tabela.before(info);
     info.querySelector('button').addEventListener('click', () => { filtros.forEach(f => f && (f.el.value = '')); aplicar(); });
+    if (comPadrao) aplicar();  // v5.77: filtro padrão já aplicado ao abrir
 
     function aplicar() {
       let vis = 0, total = 0, ativo = filtros.some(f => f && f.el.value);
