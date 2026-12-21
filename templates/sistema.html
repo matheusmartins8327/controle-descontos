@@ -87,6 +87,16 @@
       </select></label>
     <button class="btn">Salvar</button>
   </form>
+  <h3>Leitura automática das medições e fotos</h3>
+  <p>O navegador de quem usa os Relatórios de qualidade e tem as pastas autorizadas (no Chrome/Edge, "Permitir em todas as
+    visitas") confere sozinho as pastas dos invoices com relatórios em andamento: ao abrir a aba Relatórios de qualidade e,
+    com qualquer tela do sistema aberta, a cada intervalo abaixo. Só os arquivos novos ou alterados são enviados.</p>
+  <form method="post" action="{{ url_for('sistema_pasta_invoices') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="leitura_auto">
+    <label><input type="checkbox" name="ativa" value="1" {{ 'checked' if leitura_auto_ativa }}> Ler automaticamente</label>
+    <label>A cada (minutos) <input name="minutos" type="number" min="1" max="120" value="{{ leitura_auto_min }}" style="width:5rem"></label>
+    <button class="btn">Salvar</button>
+  </form>
   <h3>Pasta das fotos dos defeitos</h3>
   <p>Criada junto com a do invoice: <em>Fornecedor › Número do invoice › Código do item</em> (uma subpasta para cada código
     cadastrado no invoice). As fotos podem ter qualquer nome; na tela do item, quem monta o relatório liga cada foto ao defeito.</p>

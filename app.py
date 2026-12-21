@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.85"
+VERSAO = "5.86"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -7539,6 +7539,7 @@ def sistema():
                            rede_mapeamentos=config("rede_mapeamentos", ""),
                            pasta_fotos=pasta_fotos_rede(), pasta_fotos_acesso=bool(pasta_fotos_servidor()),
                            pastas_rede_usuario=config("pastas_rede_usuario") or "",
+                           leitura_auto_ativa=config("qualidade_leitura_auto", "1") == "1", leitura_auto_min=leitura_auto_minutos(),
                            usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'engenharia', 'importacao', 'cqr')"
                                                             " ORDER BY nome").fetchall(),
                            pastas_fotos_pendentes=pastas_fotos_pendentes(),
@@ -10280,6 +10281,13 @@ def pastas_rede_criadas():
 @app.route("/sistema/pasta-invoices", methods=["POST"])
 @somente_admin
 def sistema_pasta_invoices():
+    if request.form.get("acao") == "leitura_auto":  # v5.86: leitura automática das pastas de medições e fotos
+        salvar_config("qualidade_leitura_auto", "1" if request.form.get("ativa") else "0")
+        v = request.form.get("minutos", "").strip()
+        salvar_config("qualidade_leitura_min", v if v.isdigit() and 1 <= int(v) <= 120 else str(LEITURA_AUTO_MIN_PADRAO))
+        get_db().commit()
+        flash("Leitura automática das pastas salva.", "ok")
+        return redirect(url_for("sistema") + "#rede")
     if request.form.get("acao") == "responsavel":  # v5.56: de quem é o navegador que cria as pastas
         v = request.form.get("usuario", "").strip()
         ok = v.isdigit() and get_db().execute("SELECT 1 FROM usuarios WHERE id = ?", (int(v),)).fetchone()
@@ -10816,8 +10824,9 @@ def q_foto_localizar(caminho):
     return chave, inv, produto, None
 
 
-def q_pasta_precisa(caminho, tamanho, modificado, tipo="medicoes"):
-    """Antes de enviar o arquivo: (precisa ler?, chave, resultado para mostrar quando não precisa)."""
+def q_pasta_precisa(caminho, tamanho, modificado, tipo="medicoes", repetir_erro=True):
+    """Antes de enviar o arquivo: (precisa ler?, chave, resultado para mostrar quando não precisa).
+    v5.86: repetir_erro=False (leitura automática) não reenvia o arquivo que deu problema e não mudou desde então."""
     if tipo == "fotos":
         chave, inv, _produto, erro = q_foto_localizar(caminho)
         if not erro and inv["id"] not in q_invoices_ativos_cache():
@@ -10829,6 +10838,10 @@ def q_pasta_precisa(caminho, tamanho, modificado, tipo="medicoes"):
     if erro:
         return False, chave, {"caminho": caminho, "situacao": "ERRO", "mensagem": erro}
     reg = get_db().execute("SELECT * FROM qualidade_pasta WHERE caminho = ?", (chave,)).fetchone()
+    if (not repetir_erro and reg and reg["tamanho"] == tamanho and reg["modificado"] == modificado
+            and reg["situacao"] == "ERRO"):
+        return False, chave, {"caminho": chave.replace(PREFIXO_FOTOS, "", 1), "situacao": "ERRO",
+                              "mensagem": (reg["mensagem"] or "") + " (sem mudança desde a última leitura)"}
     if reg and reg["tamanho"] == tamanho and reg["modificado"] == modificado and reg["situacao"] != "ERRO":
         if tipo == "fotos":
             if reg["situacao"] == "IMPORTADO" and not get_db().execute("SELECT 1 FROM qualidade_fotos WHERE id = ?", (reg["foto_id"],)).fetchone():
@@ -10985,12 +10998,66 @@ def qualidade_pasta_conferir():
         if tipo == "fotos" and caminho.rsplit(".", 1)[-1].lower() not in qld.EXTENSOES_FOTO:
             outros += 1
             continue
-        precisa, _chave, res = q_pasta_precisa(caminho, a.get("tamanho"), a.get("modificado"), tipo)
+        precisa, _chave, res = q_pasta_precisa(caminho, a.get("tamanho"), a.get("modificado"), tipo,
+                                               repetir_erro=request.form.get("auto") != "1")
         if precisa:
             enviar.append(caminho)
         else:
             prontos.append(res)
     return jsonify({"enviar": enviar, "resultados": prontos, "outros": outros})
+
+
+# ---------- v5.86: leitura automática das pastas (medições e fotos) pelo navegador ----------
+# O servidor não enxerga a rede: o navegador de quem tem a pasta autorizada ("Permitir em todas as visitas") confere as
+# pastas ao abrir a aba Relatórios de qualidade e, com qualquer tela do sistema aberta, a cada N minutos. Só as pastas
+# dos invoices com relatórios de qualidade em andamento são percorridas, e só os arquivos novos ou alterados são enviados.
+LEITURA_AUTO_MIN_PADRAO = 5
+
+
+def leitura_auto():
+    """Configuração da leitura automática para a página atual (None = não roda neste usuário/navegador)."""
+    if not g.usuario or not qualidade_ativa() or not pode("cqr") or config("qualidade_leitura_auto", "1") != "1":
+        return None
+    tipos = {}
+    if pasta_invoices_rede() and not pasta_invoices_servidor():
+        tipos["medicoes"] = "invoices"
+    if pasta_fotos_rede() and not pasta_fotos_servidor():
+        tipos["fotos"] = "fotos"
+    if not tipos:
+        return None
+    return {"tipos": tipos, "minutos": leitura_auto_minutos(), "alvos": url_for("qualidade_pasta_alvos"),
+            "conferir": url_for("qualidade_pasta_conferir"), "enviar": url_for("qualidade_pasta_enviar"),
+            "qualidade": url_for("qualidade")}
+
+
+def leitura_auto_minutos():
+    v = str(config("qualidade_leitura_min") or "")
+    return int(v) if v.isdigit() and 1 <= int(v) <= 120 else LEITURA_AUTO_MIN_PADRAO
+
+
+app.jinja_env.globals["leitura_auto"] = leitura_auto
+
+
+@app.route("/qualidade/pasta/alvos", methods=["POST"])
+@login_obrigatorio
+def qualidade_pasta_alvos():
+    """Recebe as pastas Fornecedor/Invoice encontradas na rede e devolve só as dos invoices em andamento (as que o
+    navegador deve percorrer)."""
+    if not pode("cqr"):
+        abort(403)
+    try:
+        pares = json.loads(request.form.get("pares") or "[]")
+    except ValueError:
+        abort(400)
+    ativos = q_invoices_ativos_cache()
+    alvos = []
+    for p in pares[:20000]:
+        if not isinstance(p, list) or len(p) != 2:
+            continue
+        _chave, inv, erro = q_localizar(f"{p[0]}/{p[1]}/x")
+        if not erro and inv and inv["id"] in ativos:
+            alvos.append(p)
+    return jsonify({"alvos": alvos})
 
 
 @app.route("/qualidade/pasta/enviar", methods=["POST"])

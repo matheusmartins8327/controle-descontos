@@ -269,5 +269,11 @@
   });
 </script>
 {% block scripts %}{% endblock %}
+{% if g.usuario %}{% set lauto = leitura_auto() %}{% if lauto %}
+<div id="q-leitura-auto" hidden data-csrf="{{ csrf_token() }}" data-cfg='{{ lauto|tojson }}'></div>
+<script src="{{ url_for('static', filename='pastas_comum.js') }}"></script>
+<script src="{{ url_for('static', filename='qualidade_leitura.js') }}"></script>
+<script src="{{ url_for('static', filename='qualidade_auto.js') }}"></script>
+{% endif %}{% endif %}
 </body>
 </html>

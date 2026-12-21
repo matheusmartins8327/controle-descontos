@@ -35,7 +35,7 @@
         o relatório liga cada foto ao defeito. Só são carregadas fotos de invoices com relatórios de qualidade em andamento.</small></p>
       {% endif %}
       <p class="sub"><small>Pasta: {% if pastas[tipo] %}<code>{{ pastas[tipo] }}</code>{% else %}<em>não configurada em Sistema (escolha qualquer pasta)</em>{% endif %}
-        · <span class="q-pasta-lembrada"></span></small></p>
+        · <span class="q-pasta-lembrada"></span><span class="q-pasta-auto"></span></small></p>
       <div class="linha-form">
         {% if pasta_servidor[tipo] %}
         <form method="post" action="{{ url_for('qualidade_pasta_servidor') }}" onsubmit="this.querySelector('button').disabled = true">
@@ -116,6 +116,7 @@
 <script src="{{ url_for('static', filename='pastas_comum.js') }}"></script>
 <script>window.QPASTA = {csrf: '{{ csrf_token() }}', conferir: '{{ url_for('qualidade_pasta_conferir') }}',
   enviar: '{{ url_for('qualidade_pasta_enviar') }}'};</script>
+<script src="{{ url_for('static', filename='qualidade_leitura.js') }}"></script>
 <script src="{{ url_for('static', filename='qualidade_pasta.js') }}"></script>
 {% endif %}
 {% endblock %}
