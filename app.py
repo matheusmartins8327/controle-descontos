@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.84"
+VERSAO = "5.85"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1154,6 +1154,14 @@ def pode(perfil_necessario):
 ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
 
 
+def fator_ativo():
+    """v5.85: o fator de importação pode ser desligado temporariamente em Sistema (padrão: ligado). Desligado, a DUIMP
+    anexada não é lida, a conferência dos dados da DUIMP não abre e o fator não aparece; os dados já salvos ficam guardados."""
+    if "fator_ativo" not in g:
+        g.fator_ativo = config("fator_desativado", "0") != "1"
+    return g.fator_ativo
+
+
 def qualidade_ativa():
     """v5.12: os Relatórios de qualidade ficam desativados até o administrador ligá-los em Sistema (padrão: desligado).
     Desligado, a aba some do menu, não gera pendências e as telas não abrem; os dados já cadastrados são mantidos."""
@@ -1734,7 +1742,7 @@ app.jinja_env.globals.update(
     csrf_token=lambda: csrf_token(), eh_engenharia=lambda: eh_engenharia(), PERFIS=PERFIS, SETORES=SETORES, MOEDAS=MOEDAS, CONDICOES=CONDICOES, SITUACOES=SITUACOES,
     CAMPOS_ETAPA=CAMPOS_ETAPA, TITULO_ETAPA=TITULO_ETAPA, SITUACOES_EXIGENCIA=SITUACOES_EXIGENCIA, OPCOES_EXIGENCIA=OPCOES_EXIGENCIA, CAMPOS_EXIGENCIA=CAMPOS_EXIGENCIA, ORDEM_LOGISTICA=ORDEM_LOGISTICA, CORES_CANAL=CORES_CANAL,
     STATUS_DESCONTO=STATUS_DESCONTO, TIPOS_PAGAMENTO=TIPOS_PAGAMENTO,
-    pode=lambda perfil: pode(perfil), qualidade_ativa=lambda: qualidade_ativa(), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
+    pode=lambda perfil: pode(perfil), qualidade_ativa=lambda: qualidade_ativa(), fator_ativo=lambda: fator_ativo(), MAX_USUARIOS=MAX_USUARIOS, VERSAO=VERSAO, condicao_texto=condicao_texto,
     etapa_concluida=etapa_concluida, PRAZO_ANTECIPADO_DIAS=PRAZO_ANTECIPADO_DIAS, PRAZO_LIBERACAO_DIAS_UTEIS=PRAZO_LIBERACAO_DIAS_UTEIS, etapa_faltando=lambda r, e: etapa_faltando(r, e),
     criacao_faltando=lambda r: criacao_faltando(r), opcionais_faltando=lambda r: opcionais_faltando(r),
 )
@@ -2197,7 +2205,7 @@ def painel():
     fornecedores = get_db().execute("SELECT id, nome FROM fornecedores ORDER BY nome").fetchall()
     for r in lista:
         r["progresso"] = progresso_fluxo(r)
-        r["fator"], r["fator_final"] = fator_resumido(r["id"], r) if r["situacao"] != "CANCELADO" else (None, False)
+        r["fator"], r["fator_final"] = fator_resumido(r["id"], r) if r["situacao"] != "CANCELADO" and fator_ativo() else (None, False)
     alertas_imp = rimp.alertas(processos_importacao(invoices), hj)  # v4.66
     return render_template("painel.html", alertas_pedidos=[] if bloqueado_financeiro("pedidos") else alertas_pedidos_painel(), invoices=lista, contagem=contagem, fornecedores=fornecedores, alertas_imp=alertas_imp,
                            filtro_sit=filtro_sit, filtro_forn=filtro_forn, filtro_moeda=filtro_moeda, busca=busca,
@@ -2996,7 +3004,7 @@ def invoice_detalhe(id):
         " SUM(CASE WHEN categoria IN ('C', 'D') THEN quantidade ELSE 0 END) AS cd, MAX(substr(report_date, 1, 10))"
         " AS report_date FROM inspecao_eventos"
         " WHERE invoice_id = ? GROUP BY grupo", (id,)).fetchone()
-    fator = fator_importacao(r)
+    fator = fator_importacao(r) if fator_ativo() else None
     r["relatorios_revisao"] = arquivos_de("revisao", [v["id"] for v in revisoes])
     disponiveis = descontos_disponiveis(r["fornecedor_id"], r["moeda"], excluir_invoice_id=id)
     nomes = {u["id"]: u["nome"] for u in db.execute("SELECT id, nome FROM usuarios")}
@@ -7542,6 +7550,17 @@ def sistema():
                                "SELECT status, COUNT(*) FROM documentos GROUP BY status")})
 
 
+@app.route("/sistema/fator", methods=["POST"])
+@somente_admin
+def sistema_fator():
+    """v5.85: liga ou desliga temporariamente o fator de importação (e a leitura da DUIMP)."""
+    ligar = request.form.get("ativo") == "1"
+    salvar_config("fator_desativado", "0" if ligar else "1")
+    get_db().commit()
+    flash("Fator de importação ativado." if ligar else "Fator de importação desativado temporariamente.", "ok")
+    return redirect(url_for("sistema") + "#fator")
+
+
 @app.route("/sistema/qualidade", methods=["POST"])
 @somente_admin
 def sistema_qualidade():
@@ -8039,7 +8058,7 @@ def duimp_anexar(id):
             flash(e, "erro")
         pdf = get_db().execute("SELECT id FROM arquivos WHERE origem = 'duimp' AND origem_id = ? AND lower(nome) LIKE '%.pdf'"
                                " ORDER BY id DESC", (id,)).fetchone() if salvos else None
-        if pdf and not request.form.get("sem_leitura"):
+        if pdf and not request.form.get("sem_leitura") and fator_ativo():  # v5.85: fator desligado = sem leitura
             voltar = voltar_seguro(None)
             return redirect(url_for("duimp_dados", id=id, arquivo=pdf["id"], voltar=voltar))
     return redirect(voltar_seguro(url_for("invoice_detalhe", id=r["id"]) + "#etapa-DESEMBARACO"))
@@ -8160,6 +8179,9 @@ def duimp_dados(id):
     Ao salvar, os tributos (e o frete/multa, se escolhido) viram lançamentos financeiros do invoice."""
     if not pode("importacao"):
         abort(403)
+    if not fator_ativo():  # v5.85
+        flash("O fator de importação está desativado temporariamente (Sistema): a DUIMP não é lida nem conferida.", "erro")
+        return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#etapa-DESEMBARACO"))
     r = carregar_invoice(id)
     db = get_db()
     atual = db.execute("SELECT * FROM duimp_dados WHERE invoice_id = ?", (id,)).fetchone()

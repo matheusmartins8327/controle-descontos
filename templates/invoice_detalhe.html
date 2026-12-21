@@ -218,7 +218,7 @@
           <div class="campo-arquivo arquivos"><span class="rotulo-arq">DUIMP (arquivo)</span>
             {{ arquivos(r.duimp_arquivos, imp, 'DUIMP') }}{{ docs_antigos(r.duimp_docs) }}
             {{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP' if not r.duimp_arquivos else 'Anexar outro') }}
-            {% if r.duimp_arquivos %}<a class="btn pequeno link" href="{{ url_for('invoice_detalhe', id=r.id) }}#fator">Dados da DUIMP / fator</a>{% endif %}
+            {% if r.duimp_arquivos and fator_ativo() %}<a class="btn pequeno link" href="{{ url_for('invoice_detalhe', id=r.id) }}#fator">Dados da DUIMP / fator</a>{% endif %}
           </div>
           {% endif %}
         {% endfor %}
@@ -517,7 +517,7 @@
 </section>
 
 {# ---------- fator de importação (v4.44) ---------- #}
-{% set fi = fator %}
+{% if fator %}{% set fi = fator %}
 <section class="bloco" id="fator">
   <h2>Fator de importação {% if fi.fator %}<span class="fator-valor {{ 'final' if fi.final else 'provisorio' }}">{{ fi.fator|num(4) }}</span>
     <small>{{ 'final' if fi.final else 'provisório' }}</small>{% endif %}</h2>
@@ -592,6 +592,11 @@
   </details>
   {% for a in fi.avisos %}<p class="aviso-fator">{{ a }}</p>{% endfor %}
 </section>
+{% else %}
+<section class="bloco" id="fator"><h2>Fator de importação</h2>
+  <p class="sub">Desativado temporariamente em Sistema: a DUIMP é só anexada, sem leitura nem conferência. Os dados já salvos voltam a aparecer ao ativar.</p>
+</section>
+{% endif %}
 
 <section class="bloco">
   <h2>Histórico</h2>

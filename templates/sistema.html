@@ -20,6 +20,20 @@
   <ul class="historico">{% for b in backups %}<li>{{ b }}</li>{% endfor %}</ul>
   {% else %}<p class="vazio">Nenhum backup ainda. Eles são criados a cada atualização e diariamente no servidor.</p>{% endif %}
 </section>
+<section class="bloco" id="fator">
+  <h2>Fator de importação</h2>
+  {% if fator_ativo() %}
+  <p>Situação: <strong>ativado</strong>. Ao anexar o PDF da DUIMP, o sistema lê os dados e abre a conferência; o fator aparece no invoice e no Painel.</p>
+  {% else %}
+  <p>Situação: <strong>desativado temporariamente</strong>. A DUIMP é só anexada (sem leitura nem conferência), e o fator não aparece
+    no invoice nem no Painel. Os dados da DUIMP e os lançamentos já salvos ficam guardados e voltam a contar ao ativar.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('sistema_fator') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="ativo" value="{{ '0' if fator_ativo() else '1' }}">
+    <button class="btn">{{ 'Desativar' if fator_ativo() else 'Ativar' }} fator de importação</button>
+  </form>
+</section>
 <section class="bloco" id="qualidade">
   <h2>Relatórios de qualidade por item</h2>
   {% if qualidade_ativa() %}
