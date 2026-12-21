@@ -1210,3 +1210,6 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .q-itens td.acoes-lanc { display: table-cell; width: 1%; }
 .q-itens th.ordenavel { white-space: normal; }
 .q-itens th { letter-spacing: .01em; }
+
+/* v5.83: formulário do invoice da aba Importação buscado ao abrir */
+.imp-corpo .carregando { color: var(--suave); font-size: .85rem; margin: .4rem 0; }

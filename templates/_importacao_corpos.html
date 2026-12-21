@@ -1,0 +1,3 @@
+{% from "_importacao_corpo.html" import corpo with context %}
+{% for r in rs %}<div data-corpo="{{ r.id }}">{{ corpo(r) }}</div>
+{% endfor %}

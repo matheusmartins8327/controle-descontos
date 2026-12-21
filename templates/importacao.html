@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% from "_documentos.html" import arquivos, botao_anexar %}
 {% from "_envio.html" import envio_chips, envio_forms with context %}
+{% from "_importacao_corpo.html" import corpo with context %}
 {% block titulo %}Importação{% endblock %}
 {% block classe_main %}larga{% endblock %}
 {% block conteudo %}
 {% macro painel(r) %}{% set NOME_ETAPA = {'CRIACAO': 'Cadastro de Fatura', 'COLETA': 'Coleta no Fornecedor', 'EMBARQUE': 'Transporte Aéreo', 'DESEMBARACO': 'Desembaraço', 'CHEGADA': 'Transporte Terrestre'} %}
-<details class="painel-lanc painel-imp" id="inv-{{ r.id }}" {{ 'open' if aberto == r.id }}>
+<details class="painel-lanc painel-imp" id="inv-{{ r.id }}" data-id="{{ r.id }}" data-invoice="{{ url_for('invoice_detalhe', id=r.id) }}" {{ 'open' if aberto == r.id }}>
   <summary>
     <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span>
       <span class="pl-valor" title="Valor do invoice">{{ r.valor_invoice|moeda(r.moeda) if r.valor_invoice else '—' }}</span></span>
     <span class="resumo-imp" title="{{ NOME_ETAPA[r.situacao] }}"><span class="status-imp st-{{ r.resumo_imp[2] }}">{{ r.resumo_imp[0] }}</span>
       {% if r.resumo_imp[1] %}<small class="detalhe-imp">{{ r.resumo_imp[1] }}</small>{% endif %}</span>
     {{ envio_chips(r) }}
-    {% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
     {# v5.25: aeroporto de chegada da carga (a DUIMP é anexada só com o invoice aberto, no card Desembaraço) #}
     <span class="aeroporto-chip {{ 'tem' if r.aeroporto_chegada else 'falta' }}" title="Aeroporto onde a carga chegará">✈
       {% if editar and not r.cancelado_em %}<select name="aeroporto" form="f-aeroporto-{{ r.id }}" onchange="this.form.submit()">
@@ -23,54 +23,10 @@
     <span class="seta">▾</span>
   </summary>
   <div class="pl-corpo">
-    <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
-      · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
-      {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
     {{ envio_forms(r, url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None) ~ '#inv-' ~ r.id) }}
     {% if editar and not r.cancelado_em %}<form id="f-aeroporto-{{ r.id }}" method="post" action="{{ url_for('aeroporto_chegada', id=r.id) }}" class="oculto">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None) ~ '#inv-' ~ r.id }}"></form>{% endif %}
-    {% if r.situacao == 'CRIACAO' %}
-      <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
-        {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>
-        <a class="btn pequeno link" href="{{ url_for('invoice_detalhe', id=r.id) }}">Anexar invoice assinado</a>{% endif %}</div>
-    {% else %}
-    <form method="post" action="{{ url_for('importacao_salvar', id=r.id) }}" class="form-imp">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <fieldset class="imp-grade" {{ 'disabled' if not editar }}>
-      {% for e in ORDEM_LOGISTICA %}
-        <div class="imp-etapa {{ 'feita' if etapa_concluida(r, e) }} {{ 'atual' if r.situacao == e }}">
-          <h3>{{ TITULO_ETAPA[e] }} {% if etapa_concluida(r, e) %}<span class="ok">✔</span>{% endif %}</h3>
-          {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}
-          {% if tipo == 'flag' %}
-            <label class="flag-etapa"><input type="checkbox" name="{{ campo }}" value="1" {{ 'checked' if r[campo] }}> {{ rotulo }}{{ ' *' if obrig }}</label>
-          {% else %}
-          <label{% if campo in CAMPOS_EXIGENCIA %} class="exig-campo"{{ ' hidden' if r.exigencia != 'SIM' }}{% endif %}>{{ rotulo }}{{ ' *' if obrig }}
-            {% if tipo == 'data' %}<input type="date" name="{{ campo }}" value="{{ r[campo] or '' }}">
-            {% elif tipo == 'exigencia' %}<select name="{{ campo }}"><option value="">—</option>{% for k, t in SITUACOES_EXIGENCIA.items() %}<option value="{{ k }}" {{ 'selected' if r[campo] == k or (not r[campo] and k == 'PENDENTE') }}>{{ t }}</option>{% endfor %}</select>
-            {% elif tipo == 'sim_nao' %}<span class="exig-botoes" role="radiogroup">{% for k, t in OPCOES_EXIGENCIA.items() %}<label class="exig-opcao {{ 'sim' if k == 'SIM' else 'nao' }}"><input type="radio" name="{{ campo }}" value="{{ k }}" data-exig {{ 'checked' if r[campo] == k }}>{{ t }}</label>{% endfor %}</span>
-          {% elif tipo == 'canal' %}{% set cc = CORES_CANAL.get(r[campo]) %}<select name="{{ campo }}" class="sel-canal" onchange="var o=this.options[this.selectedIndex];this.style.background=o.style.background;this.style.color=o.style.color"{% if cc %} style="background:{{ cc[0] }};color:{{ cc[1] }}"{% endif %}>
-              <option value="" style="background:#fff;color:#212529">—</option>{% for c, cor in CORES_CANAL.items() %}<option value="{{ c }}" {{ 'selected' if r[campo] == c }} style="background:{{ cor[0] }};color:{{ cor[1] }}">{{ c }}</option>{% endfor %}</select>
-            {% elif tipo == 'linha' %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" autocomplete="off">
-            {% elif tipo == 'numero' %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" inputmode="numeric" pattern="[0-9 ]*" title="Só números" autocomplete="off">
-            {% else %}<textarea name="{{ campo }}" rows="1">{{ r[campo] or '' }}</textarea>{% endif %}
-          </label>
-          {% endif %}
-          {% if campo == 'data_registro_br' %}<div class="campo-arquivo arquivos imp-duimp"><span class="rotulo-arq">DUIMP (arquivo) *</span>
-            {{ arquivos(r.duimp_arquivos, False, 'DUIMP') }}
-            {% if editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP' if not r.duimp_arquivos else 'Anexar outro') }}
-            {% if r.duimp_arquivos %}<a class="btn pequeno link" href="{{ url_for('duimp_dados', id=r.id, voltar=volta) }}">Dados da DUIMP / fator</a>{% endif %}
-            {% elif not r.duimp_arquivos %}—{% endif %}</div>{% endif %}
-          {% endfor %}
-          {% if e == 'EMBARQUE' %}<small class="imp-obs">Banco de débito (Financeiro): <b>{{ r.banco_debito or 'pendente' }}</b></small>{% endif %}
-        </div>
-      {% endfor %}
-      </fieldset>
-      {% if editar %}<div class="linha-form"><button class="btn primario">Salvar {{ r.numero }}</button>
-        <small>A DUIMP é anexada aqui mesmo (Desembaraço); os demais anexos ficam na <a href="{{ url_for('invoice_detalhe', id=r.id) }}">tela do invoice</a>.</small></div>{% endif %}
-    </form>
-    {% if editar %}<form id="f-duimp-{{ r.id }}" method="post" action="{{ url_for('duimp_anexar', id=r.id) }}" enctype="multipart/form-data" class="form-anexar oculto">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ volta }}"></form>{% endif %}
-    {% endif %}
+    <div class="imp-corpo"{% if aberto != r.id %} data-pendente{% endif %}>{% if aberto == r.id %}{{ corpo(r) }}{% else %}<p class="carregando">Carregando…</p>{% endif %}</div>
   </div>
 </details>
 {% endmacro %}
@@ -198,7 +154,37 @@
 <p class="vazio">Nenhum invoice {{ 'nesta etapa' if etapa else 'em andamento nas etapas 1 a 5' }}{{ ' para a busca' if busca }}{{ (' com o item ' ~ item_busca) if item_busca }}.</p>
 {% endfor %}
 <script>
-  document.getElementById('expandir').onclick = () => document.querySelectorAll('.painel-imp').forEach(d => d.open = true);
-  document.getElementById('recolher').onclick = () => document.querySelectorAll('.painel-imp').forEach(d => d.open = false);
+  (function () {  // v5.83: o formulário de cada invoice é buscado só quando o invoice é aberto
+    const base = {{ url_for('importacao_corpos', etapa=etapa, q=busca or None, item=item_busca or None)|tojson }};
+    const falhou = d => '<p class="erro-texto">Não foi possível carregar agora. Feche e abra de novo, ou '
+      + '<a href="' + d.dataset.invoice + '">abra o invoice</a>.</p>';
+    function carregar(lista) {
+      const pend = lista.filter(d => { const c = d.querySelector('.imp-corpo[data-pendente]'); return c && !c.dataset.buscando; });
+      for (let i = 0; i < pend.length; i += 20) {
+        const lote = pend.slice(i, i + 20), url = new URL(base, location.href);
+        lote.forEach(d => { d.querySelector('.imp-corpo').dataset.buscando = '1'; });
+        url.searchParams.set('ids', lote.map(d => d.dataset.id).join(','));
+        fetch(url, { headers: { 'X-Requested-With': 'fetch' } })
+          .then(r => r.ok ? r.text() : Promise.reject())
+          .then(html => {
+            const t = document.createElement('template'); t.innerHTML = html;
+            lote.forEach(d => {
+              const c = d.querySelector('.imp-corpo'), novo = t.content.querySelector('[data-corpo="' + d.dataset.id + '"]');
+              delete c.dataset.buscando;
+              if (!novo) { c.innerHTML = falhou(d); return; }
+              c.replaceChildren(...novo.childNodes); delete c.dataset.pendente;
+            });
+          })
+          .catch(() => lote.forEach(d => { const c = d.querySelector('.imp-corpo'); delete c.dataset.buscando; c.innerHTML = falhou(d); }));
+      }
+    }
+    document.addEventListener('toggle', e => {
+      const d = e.target; if (d.classList && d.classList.contains('painel-imp') && d.open) carregar([d]);
+    }, true);
+    const todos = () => Array.from(document.querySelectorAll('.painel-imp'));
+    document.getElementById('expandir').onclick = () => { const ds = todos(); carregar(ds); ds.forEach(d => d.open = true); };
+    document.getElementById('recolher').onclick = () => todos().forEach(d => d.open = false);
+    carregar(todos().filter(d => d.open));
+  })();
 </script>
 {% endblock %}

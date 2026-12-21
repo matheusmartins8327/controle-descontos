@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.82"
+VERSAO = "5.83"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1178,7 +1178,7 @@ def restringir_engenharia():
 # v5.66: o Financeiro não vê as abas Processos de importação, Pedidos de compra, Fornecedores, Descontos e inspeções
 # e Relatórios de qualidade (o invoice em si, aberto pelo Painel, Pendências ou Fluxo, continua acessível)
 ENDPOINTS_SEM_FINANCEIRO = {
-    "importacao", "importacao_grupo", "importacao_notas", "importacao_salvar",
+    "importacao", "importacao_corpos", "importacao_grupo", "importacao_notas", "importacao_salvar",
     "pedidos", "pedido_novo", "pedido_previa", "pedido_detalhe", "pedido_cancelar", "pedido_excluir", "pedido_prazo_inicial",
     "pedidos_saldo", "pedidos_matriz", "pedidos_ativar", "pedidos_desativar", "pedidos_mega_importar",
     "pedidos_mega_ocultar", "pedidos_mega_previa",
@@ -3296,6 +3296,28 @@ def importacao():
                            ETAPAS_IMPORTACAO=ETAPAS_IMPORTACAO, aberto=request.args.get("aberto", type=int),
                            editar=pode("importacao"), AEROPORTOS=AEROPORTOS, elegiveis=elegiveis,
                            vazios=[] if (busca or item_busca or etapa in ETAPAS_IMPORTACAO) else grupos_vazios())
+
+
+@app.route("/importacao/corpos")
+@login_obrigatorio
+def importacao_corpos():
+    """v5.83: formulário das etapas dos invoices da aba Importação, buscado só quando o invoice é aberto
+    (antes a página trazia o formulário de todos os invoices, mesmo fechados). ids: até 50, separados por vírgula."""
+    ids = [int(x) for x in (request.args.get("ids") or "").split(",") if x.strip().isdigit()][:50]
+    rs = []
+    if ids:
+        linhas = get_db().execute(SQL_INVOICE + f" WHERE i.id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        pre = pre_carregar_invoices() if len(linhas) > 5 else None
+        for inv in linhas:
+            r = calcular(inv, pre)
+            r["falta"] = criacao_faltando(r) if r["situacao"] == "CRIACAO" else etapa_faltando(r, r["situacao"])
+            rs.append(r)
+    etapa = request.args.get("etapa")
+    resp = app.make_response(render_template(
+        "_importacao_corpos.html", rs=rs, editar=pode("importacao"), etapa=etapa,
+        busca=(request.args.get("q") or "").strip().lower(), item_busca=" ".join((request.args.get("item") or "").split())))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 def resumo_importacao(r):

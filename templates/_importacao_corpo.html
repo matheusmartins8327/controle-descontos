@@ -1,0 +1,51 @@
+{# v5.83: corpo do invoice na aba Importação (formulário das etapas). Só vem na página para o invoice aberto
+   (?aberto=); os demais são buscados ao abrir (rota importacao_corpos). Usar com "import corpo with context". #}
+{% from "_documentos.html" import arquivos, botao_anexar %}
+{% macro corpo(r) %}
+{% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
+    <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
+      · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
+      {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
+    {% if r.situacao == 'CRIACAO' %}
+      <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
+        {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>
+        <a class="btn pequeno link" href="{{ url_for('invoice_detalhe', id=r.id) }}">Anexar invoice assinado</a>{% endif %}</div>
+    {% else %}
+    <form method="post" action="{{ url_for('importacao_salvar', id=r.id) }}" class="form-imp">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <fieldset class="imp-grade" {{ 'disabled' if not editar }}>
+      {% for e in ORDEM_LOGISTICA %}
+        <div class="imp-etapa {{ 'feita' if etapa_concluida(r, e) }} {{ 'atual' if r.situacao == e }}">
+          <h3>{{ TITULO_ETAPA[e] }} {% if etapa_concluida(r, e) %}<span class="ok">✔</span>{% endif %}</h3>
+          {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}
+          {% if tipo == 'flag' %}
+            <label class="flag-etapa"><input type="checkbox" name="{{ campo }}" value="1" {{ 'checked' if r[campo] }}> {{ rotulo }}{{ ' *' if obrig }}</label>
+          {% else %}
+          <label{% if campo in CAMPOS_EXIGENCIA %} class="exig-campo"{{ ' hidden' if r.exigencia != 'SIM' }}{% endif %}>{{ rotulo }}{{ ' *' if obrig }}
+            {% if tipo == 'data' %}<input type="date" name="{{ campo }}" value="{{ r[campo] or '' }}">
+            {% elif tipo == 'exigencia' %}<select name="{{ campo }}"><option value="">—</option>{% for k, t in SITUACOES_EXIGENCIA.items() %}<option value="{{ k }}" {{ 'selected' if r[campo] == k or (not r[campo] and k == 'PENDENTE') }}>{{ t }}</option>{% endfor %}</select>
+            {% elif tipo == 'sim_nao' %}<span class="exig-botoes" role="radiogroup">{% for k, t in OPCOES_EXIGENCIA.items() %}<label class="exig-opcao {{ 'sim' if k == 'SIM' else 'nao' }}"><input type="radio" name="{{ campo }}" value="{{ k }}" data-exig {{ 'checked' if r[campo] == k }}>{{ t }}</label>{% endfor %}</span>
+          {% elif tipo == 'canal' %}{% set cc = CORES_CANAL.get(r[campo]) %}<select name="{{ campo }}" class="sel-canal" onchange="var o=this.options[this.selectedIndex];this.style.background=o.style.background;this.style.color=o.style.color"{% if cc %} style="background:{{ cc[0] }};color:{{ cc[1] }}"{% endif %}>
+              <option value="" style="background:#fff;color:#212529">—</option>{% for c, cor in CORES_CANAL.items() %}<option value="{{ c }}" {{ 'selected' if r[campo] == c }} style="background:{{ cor[0] }};color:{{ cor[1] }}">{{ c }}</option>{% endfor %}</select>
+            {% elif tipo == 'linha' %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" autocomplete="off">
+            {% elif tipo == 'numero' %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" inputmode="numeric" pattern="[0-9 ]*" title="Só números" autocomplete="off">
+            {% else %}<textarea name="{{ campo }}" rows="1">{{ r[campo] or '' }}</textarea>{% endif %}
+          </label>
+          {% endif %}
+          {% if campo == 'data_registro_br' %}<div class="campo-arquivo arquivos imp-duimp"><span class="rotulo-arq">DUIMP (arquivo) *</span>
+            {{ arquivos(r.duimp_arquivos, False, 'DUIMP') }}
+            {% if editar %}{{ botao_anexar('f-duimp-' ~ r.id, 'Anexar DUIMP' if not r.duimp_arquivos else 'Anexar outro') }}
+            {% if r.duimp_arquivos %}<a class="btn pequeno link" href="{{ url_for('duimp_dados', id=r.id, voltar=volta) }}">Dados da DUIMP / fator</a>{% endif %}
+            {% elif not r.duimp_arquivos %}—{% endif %}</div>{% endif %}
+          {% endfor %}
+          {% if e == 'EMBARQUE' %}<small class="imp-obs">Banco de débito (Financeiro): <b>{{ r.banco_debito or 'pendente' }}</b></small>{% endif %}
+        </div>
+      {% endfor %}
+      </fieldset>
+      {% if editar %}<div class="linha-form"><button class="btn primario">Salvar {{ r.numero }}</button>
+        <small>A DUIMP é anexada aqui mesmo (Desembaraço); os demais anexos ficam na <a href="{{ url_for('invoice_detalhe', id=r.id) }}">tela do invoice</a>.</small></div>{% endif %}
+    </form>
+    {% if editar %}<form id="f-duimp-{{ r.id }}" method="post" action="{{ url_for('duimp_anexar', id=r.id) }}" enctype="multipart/form-data" class="form-anexar oculto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ volta }}"></form>{% endif %}
+    {% endif %}
+{% endmacro %}
