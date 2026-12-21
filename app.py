@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.83"
+VERSAO = "5.84"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -2423,8 +2423,11 @@ def ler_form_invoice():
         if not any(x.strip() for x in (cod, desc, qtd, vu)):
             continue
         preco, quantidade = parse_num(vu), parse_num(qtd)
-        if (quantidade is not None and quantidade < 0) or (preco is not None and preco < 0):
-            erros.append(f"Item {cod.strip() or len(itens) + 1}: quantidade e preço não podem ser negativos.")
+        # v5.84: preço negativo só em linha sem código (ajuste fino do valor, ex.: arredondamento de −0,02)
+        if quantidade is not None and quantidade < 0:
+            erros.append(f"Item {cod.strip() or len(itens) + 1}: a quantidade não pode ser negativa.")
+        elif preco is not None and preco < 0 and cod.strip():
+            erros.append(f"Item {cod.strip()}: preço negativo só é aceito em linha sem código (ajuste do valor).")
         itens.append({"codigo": cod.strip(), "item": desc.strip(), "quantidade": quantidade,
                       "valor_unit_original": preco, "valor_unit": preco})
     condicao = []
@@ -2657,8 +2660,9 @@ def ler_planilha(arquivo):
         it["valor_unit_original"] = it["valor_unit"]
         if it["codigo"].endswith(".0") and it["codigo"][:-2].isdigit():  # código numérico lido como número
             it["codigo"] = it["codigo"][:-2]
-        if not it["quantidade"] or it["quantidade"] <= 0 or it["valor_unit"] is None or it["valor_unit"] < 0:
-            erros.append(f"Linha {num_linha}: quantidade e preço são obrigatórios.")
+        if not it["quantidade"] or it["quantidade"] <= 0 or it["valor_unit"] is None \
+                or (it["valor_unit"] < 0 and it["codigo"]):  # v5.84: negativo só em linha sem código (ajuste)
+            erros.append(f"Linha {num_linha}: quantidade e preço são obrigatórios (preço negativo só em linha sem código).")
             continue
         if not it["codigo"] and not it["item"]:  # v5.29: sem código = taxa extra, que precisa da descrição
             erros.append(f"Linha {num_linha}: informe o código do item ou, se for uma taxa extra, a descrição.")

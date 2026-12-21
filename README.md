@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.83)
+# Controle de Invoices e Descontos (v5.84)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -502,6 +502,8 @@ v5.81: **Sistema mais rápido** — as páginas agora são enviadas comprimidas,
 v5.82: **Telas com a lista de invoices mais rápidas** — o Painel, as Pendências, a aba Importação, os Relatórios e os Lançamentos financeiros leem os dados de todos os invoices de uma vez, em vez de consultar o banco invoice por invoice (cerca de 15 consultas por tela no lugar de mais de 3 mil com 300 invoices). No teste essas telas ficaram de 20% a 40% mais rápidas, e o mesmo vale para o cálculo das notificações depois de cada gravação. Nada muda no que aparece: o conteúdo das telas foi comparado e saiu idêntico ao da versão anterior.
 
 v5.83: **Aba Importação mais leve** — o formulário das etapas de cada invoice só é carregado quando você abre o invoice (clicando na linha). Antes a página trazia o formulário de todos os invoices, mesmo fechados. No teste com 300 invoices, a página caiu de 3 MB para 1 MB e passou a abrir quase duas vezes mais rápido. Ao abrir um invoice aparece "Carregando…" por um instante. Depois de salvar, o invoice volta aberto com o formulário já pronto. "Expandir todos" busca os formulários em lotes de 20. Nada mudou nos campos, nas regras ou em quem pode editar.
+
+v5.84: **Ajuste fino do valor do invoice** — uma linha de item sem código pode ter preço negativo (ex.: "ROUNDING" com −0,02) para acertar o total com o invoice do fornecedor. Como as demais linhas sem código, o ajuste entra só no valor total: fica fora da inspeção, do fator de importação, do saldo dos pedidos e da soma das quantidades. Itens com código continuam sem aceitar preço negativo.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
