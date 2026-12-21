@@ -16,8 +16,30 @@
       <textarea name="r_{{ k }}" rows="4" placeholder="{{ 'Nome do inspetor, como aparece na planilha' if k == 'inspetor' else '' }}">{{ regras[k]|join('\n') }}</textarea></label>
     {% endfor %}
   </div>
+  <h2>Defeitos internos <small>· não vão ao fornecedor</small></h2>
+  <p class="sub">Defeitos registrados no MEGA só para a equipe interna (ex.: ACABAMENTO (FÁBRICA)). O sistema não os considera:
+    saem da falha do evento na importação, então não aparecem no desconto, nos relatórios, no e-mail nem nas telas.
+    A peça que só tinha defeitos internos passa a <strong>A</strong>. Um defeito por linha, como escrito no MEGA (vale o termo
+    inteiro: "ACABAMENTO (FÁBRICA)" não retira "ACABAMENTO").</p>
+  <label>Defeitos internos<textarea name="r_internos" rows="3" placeholder="ACABAMENTO (FÁBRICA)">{{ internos|join('\n') }}</textarea></label>
   <div class="linha-form"><button class="btn primario">Salvar regras</button></div>
 </form>
+
+{% if internos %}
+<section class="bloco">
+  <h2>Defeitos internos nos eventos já na base</h2>
+  {% if internos_resumo.eventos %}
+  <p><strong>{{ internos_resumo.eventos }}</strong> evento(s) em {{ internos_resumo.invoices }} invoice(s) têm defeito interno;
+    {{ internos_resumo.vira_a }} deles ({{ internos_resumo.pecas_a|qtd }} peça(s)) passam a A por não terem outro defeito.</p>
+  <form method="post" class="linha-form" onsubmit="return confirm('Retirar os defeitos internos dos eventos já importados? É feito um backup do banco antes.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="internos">
+    {% if internos_resumo.enviados %}<label class="flag-etapa"><input type="checkbox" name="enviados" value="1"> incluir os {{ internos_resumo.enviados }} evento(s) de invoices com relatório já enviado ao fornecedor
+      <small>(o desconto já enviado não muda)</small></label>{% endif %}
+    <button class="btn primario">Retirar da base</button>
+  </form>
+  {% else %}<p class="vazio">Nenhum evento da base tem defeito interno.</p>{% endif %}
+</section>
+{% endif %}
 
 <section class="bloco">
   <h2>Eventos já na base que batem com as regras</h2>

@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.86"
+VERSAO = "5.87"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4873,6 +4873,44 @@ def regras_exclusao():
     return {k: [str(v) for v in (r.get(k) or [])] for k, _r, _c in insp.REGRAS_CAMPOS}
 
 
+def defeitos_internos():
+    """v5.87: defeitos que o sistema ignora (registrados no MEGA só para a equipe interna). Ex.: ACABAMENTO (FÁBRICA)."""
+    try:
+        r = json.loads(config("insp_defeitos_internos") or "[]")
+    except ValueError:
+        r = []
+    return [str(x) for x in r if str(x).strip()] if isinstance(r, list) else []
+
+
+def eventos_com_defeito_interno(ignorados):
+    """Eventos já gravados que têm algum defeito interno: [{id, grupo, invoice_id, quantidade, novo: {campo: valor}}]."""
+    if not ignorados:
+        return []
+    res = []
+    for e in get_db().execute("SELECT id, grupo, invoice_id, quantidade, categoria, categoria_original, comentario,"
+                              " comentario_original FROM inspecao_eventos"):
+        com_atual, cat_atual, m1 = insp.retirar_defeitos(e["comentario"], e["categoria"], ignorados)
+        novo = {}
+        if e["comentario_original"]:  # reclassificado com troca da falha: a original (do MEGA) também perde o termo
+            com_orig, cat_orig, m2 = insp.retirar_defeitos(e["comentario_original"], e["categoria_original"], ignorados)
+            if m2:
+                novo["comentario_original"] = com_orig
+                novo["categoria_original"] = cat_orig
+        else:
+            cat_orig = insp.retirar_defeitos(e["comentario"], e["categoria_original"], ignorados)[1]
+            if m1 and cat_orig != e["categoria_original"]:
+                novo["categoria_original"] = cat_orig
+        if m1:
+            novo["comentario"] = com_atual
+            # categoria reclassificada à mão fica como está; a que veio do MEGA acompanha a regra
+            if e["categoria"] == e["categoria_original"] and cat_atual != e["categoria"]:
+                novo["categoria"] = cat_atual
+        if novo:
+            res.append({"id": e["id"], "grupo": e["grupo"], "invoice_id": e["invoice_id"], "quantidade": e["quantidade"] or 0,
+                        "novo": novo, "vira_a": novo.get("categoria") == "A" or novo.get("categoria_original") == "A"})
+    return res
+
+
 def texto_motivos(cont, regras):
     rot = {k: r for k, r, _c in insp.REGRAS_CAMPOS}
     return "; ".join(f"{rot[k]} ({', '.join(regras[k])}): {n}" for k, n in cont.items() if n)
@@ -4906,6 +4944,9 @@ def inspecoes_regras():
                 linhas = [" ".join(x.split()) for x in request.form.get("r_" + k, "").splitlines()]
                 novas[k] = list(dict.fromkeys(x for x in linhas if x))[:100]
             salvar_config("insp_regras_exclusao", json.dumps(novas, ensure_ascii=False))
+            internos = [" ".join(x.split()) for x in request.form.get("r_internos", "").splitlines()]
+            salvar_config("insp_defeitos_internos", json.dumps(list(dict.fromkeys(x for x in internos if x))[:100],
+                                                               ensure_ascii=False))
             db.commit()
             flash("Regras de exclusão salvas. Valem para as próximas importações; use a limpeza abaixo para a base atual.", "ok")
         elif acao == "limpar":
@@ -4923,7 +4964,35 @@ def inspecoes_regras():
             db.commit()
             flash(f"{len(alvo)} evento(s) removido(s) da base de inspeção ({texto_motivos(Counter(e['motivo'] for e in alvo), regras)})."
                   f" Backup do banco feito antes: {os.path.basename(backup) if backup else '—'}.", "ok")
+        elif acao == "internos":  # v5.87: retira os defeitos internos dos eventos já importados
+            incluir_enviados = request.form.get("enviados") == "1"
+            alvo = [e for e in eventos_com_defeito_interno(defeitos_internos())
+                    if incluir_enviados or not relatorio_enviado(e["invoice_id"])]
+            if not alvo:
+                flash("Nenhum evento da base tem defeito interno a retirar.", "ok")
+                return redirect(url_for("inspecoes_regras"))
+            backup = backup_banco("-antes-de-defeitos-internos")
+            for e in alvo:
+                campos = list(e["novo"])
+                db.execute(f"UPDATE inspecao_eventos SET {', '.join(c + ' = ?' for c in campos)} WHERE id = ?",
+                           [e["novo"][c] for c in campos] + [e["id"]])
+            for iid, n in Counter(e["invoice_id"] for e in alvo if e["invoice_id"]).items():
+                registrar_evento(iid, "Inspeção: defeitos internos retirados", f"{n} evento(s) · {', '.join(defeitos_internos())}")
+            db.commit()
+            flash(f"Defeitos internos retirados de {len(alvo)} evento(s); {sum(1 for e in alvo if e['vira_a'])} passaram a A"
+                  f" por não terem outro defeito. Backup do banco feito antes: {os.path.basename(backup) if backup else '—'}.", "ok")
         return redirect(url_for("inspecoes_regras"))
+    internos = defeitos_internos()
+    com_interno = eventos_com_defeito_interno(internos)
+    mapa_inv = {}
+    for e in com_interno:
+        x = mapa_inv.setdefault(e["grupo"], {"invoice_id": e["invoice_id"], "eventos": 0, "vira_a": 0})
+        x["eventos"] += 1
+        x["vira_a"] += e["vira_a"]
+    internos_resumo = {"eventos": len(com_interno), "invoices": len(mapa_inv),
+                       "vira_a": sum(1 for e in com_interno if e["vira_a"]),
+                       "pecas_a": sum(e["quantidade"] for e in com_interno if e["vira_a"]),
+                       "enviados": sum(x["eventos"] for x in mapa_inv.values() if relatorio_enviado(x["invoice_id"]))}
     na_base = eventos_excluidos_na_base(regras)
     mapa = mapa_fornecedor_mega()
     grupos = {}
@@ -4943,6 +5012,7 @@ def inspecoes_regras():
         x["restantes"] = db.execute("SELECT COUNT(*) FROM inspecao_eventos WHERE grupo = ?", (x["grupo"],)).fetchone()[0] - x["eventos"]
     lista = sorted(grupos.values(), key=lambda x: (-x["eventos"], str(x["invoice"])))
     return render_template("inspecoes_regras.html", regras=regras, campos=insp.REGRAS_CAMPOS, lista=lista,
+                           internos=internos, internos_resumo=internos_resumo,
                            total=len(na_base), pecas=sum(e["quantidade"] for e in na_base),
                            motivos=Counter(e["motivo"] for e in na_base),
                            enviados=sum(x["eventos"] for x in lista if x["enviado"]))
@@ -4983,6 +5053,26 @@ def inspecoes_importar():
     if not eventos:
         flash("Todos os eventos da planilha foram descartados pelas regras de exclusão.", "erro")
         return redirect(url_for("inspecoes"))
+    # v5.87: defeitos internos (ex.: ACABAMENTO (FÁBRICA)) saem da falha; sem outro defeito, a peça passa a A
+    internos = defeitos_internos()
+    n_int = n_a = 0
+    for e in eventos:
+        crit = insp.categoria_do_criterio(e.get("criterio"))
+        bruta = str(e.get("categoria") or "").strip().upper()
+        cat = bruta if bruta in insp.CATEGORIAS else crit
+        novo, nova_cat, mudou = insp.retirar_defeitos(e.get("comentario"), cat, internos)
+        if not mudou:
+            continue
+        n_int += 1
+        e["comentario"] = novo
+        if nova_cat != cat:
+            n_a += 1
+            e["categoria"] = nova_cat
+            if crit:  # formato antigo: o critério numérico também passa a A (15)
+                e["criterio"] = "15"
+    if n_int:
+        avisos.insert(0, f"Defeitos internos ({', '.join(internos)}) retirados de {n_int} evento(s); "
+                         f"{n_a} passaram a A por não terem outro defeito.")
     preencher_family(eventos)
     os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
     for antigo in glob.glob(os.path.join(PASTA_IMPORTACOES, "*.json")):  # prévias abandonadas

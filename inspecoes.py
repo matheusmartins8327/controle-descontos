@@ -118,6 +118,25 @@ def valores_da_planilha(ev):
     return {"criterio": ev.get("categoria"), "acao": ev.get("comentario"), "inspetor": ev.get("inspetor")}
 
 
+# ---------------------------------------------------------------------------
+# v5.87: defeitos internos (ex.: "ACABAMENTO (FÁBRICA)"): registrados no MEGA para a equipe interna, mas o sistema
+# não os considera. Saem da falha do evento; a peça que só tinha defeitos internos passa a A (mesma regra dos defeitos
+# ocultados no relatório de qualidade).
+# ---------------------------------------------------------------------------
+def retirar_defeitos(comentario, categoria, ignorados):
+    """(comentário sem os termos ignorados, categoria, mudou). ignorados: textos ou chaves (comparação pela chave do termo).
+    Sem termo ignorado no comentário, nada muda (o texto original é mantido)."""
+    chaves = {chave_termo(x) for x in ignorados or [] if chave_termo(x)}
+    partes = termos(comentario)
+    if not chaves or not any(k in chaves for _t, k in partes):
+        return comentario, categoria, False
+    restantes = [(t, k) for t, k in partes if k not in chaves]
+    novo = " / ".join(t for t, _k in restantes) or None
+    if categoria in ("B", "C", "D") and all(k in SEM_DEFEITO for _t, k in restantes):
+        categoria = "A"
+    return novo, categoria, True
+
+
 def categoria_do_criterio(criterio):
     c = str(criterio or "").strip().lstrip("0")
     return CRITERIO_CATEGORIA.get(c)
