@@ -33,7 +33,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
-from functools import wraps
+from functools import lru_cache, wraps
 
 from markupsafe import escape
 
@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.81"
+VERSAO = "5.82"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1279,6 +1279,7 @@ def fmt_qtd(valor):
     return f"{valor:g}".replace(".", ",")
 
 
+@lru_cache(maxsize=8192)  # v5.82: a mesma data aparece muitas vezes por tela; o resultado só depende do texto
 def fmt_data(valor):
     if not valor:
         return "—"
@@ -1290,6 +1291,7 @@ def fmt_data(valor):
         return valor
 
 
+@lru_cache(maxsize=8192)
 def somar_dias(data_iso, dias):
     if not data_iso:
         return None
@@ -1454,25 +1456,75 @@ def parcelas_liberacao(r, d):
     return parcelas
 
 
-def calcular(inv):
-    """Monta um dicionário com o invoice e todos os valores derivados (pagamentos, desconto, situação)."""
+SQL_DEDUCOES_RECEBIDAS = ("SELECT x.*, o.numero AS invoice_origem, o.id AS origem_id FROM deducoes x"
+                          " JOIN descontos d ON d.id = x.desconto_id JOIN invoices o ON o.id = d.invoice_id")
+SQL_DEDUCOES_AVULSAS = ("SELECT x.*, a.justificativa, a.valor AS valor_avulso FROM deducoes_avulsas x"
+                        " JOIN descontos_avulsos a ON a.id = x.avulso_id")
+SQL_DEDUCOES_DO_DESCONTO = ("SELECT x.*, i.numero AS invoice_destino, i.data_chegada, i.eta_real, i.eta_planejado,"
+                            " i.data_prog_chegada, i.cancelado_em FROM deducoes x JOIN invoices i ON i.id = x.invoice_id")
+SQL_PAGAMENTOS = "SELECT p.*, u.nome AS usuario FROM pagamentos p LEFT JOIN usuarios u ON u.id = p.registrado_por"
+SQL_DOCUMENTOS = ("SELECT d.*, u.nome AS autor, p.nome AS quem_problema FROM documentos d"
+                  " LEFT JOIN usuarios u ON u.id = d.cadastrado_por LEFT JOIN usuarios p ON p.id = d.problema_por")
+
+
+def pre_carregar_invoices():
+    """v5.82: dados de todos os invoices lidos de uma vez (cerca de 15 consultas, em vez de umas 11 por invoice).
+    Usado só por todos_invoices, dentro da mesma leitura: o resultado de calcular() é o mesmo."""
+    db = get_db()
+
+    def agrupar(sql, chave, params=()):
+        mapa = {}
+        for x in db.execute(sql, params):
+            mapa.setdefault(x[chave], []).append(x)
+        return mapa
+
+    def docs(origem):
+        return agrupar(SQL_DOCUMENTOS + " WHERE d.origem = ? ORDER BY d.id", "origem_id", (origem,))
+
+    descontos = {}
+    for d in db.execute("SELECT * FROM descontos ORDER BY id"):
+        descontos.setdefault(d["invoice_id"], d)
+    return {
+        "condicao": agrupar("SELECT * FROM condicao_parcelas ORDER BY ordem", "invoice_id"),
+        "itens": agrupar("SELECT * FROM invoice_itens ORDER BY id", "invoice_id"),
+        "deducoes_recebidas": agrupar(SQL_DEDUCOES_RECEBIDAS + " ORDER BY x.id", "invoice_id"),
+        "deducoes_avulsas": agrupar(SQL_DEDUCOES_AVULSAS + " ORDER BY x.id", "invoice_id"),
+        "descontos": descontos,
+        "deducoes_do_desconto": agrupar(SQL_DEDUCOES_DO_DESCONTO + " ORDER BY x.id", "desconto_id"),
+        "pagamentos": agrupar(SQL_PAGAMENTOS + " ORDER BY p.data_pagamento, p.id", "invoice_id"),
+        "arq_pagamento": arquivos_de("pagamento"), "doc_pagamento": docs("pagamento"),
+        "arq_duimp": arquivos_de("duimp"), "doc_duimp": docs("duimp"),
+        "arq_invoice": arquivos_de("invoice"), "doc_invoice": docs("invoice"),
+        "anexos": agrupar("SELECT * FROM anexos ORDER BY id", "invoice_id"),
+    }
+
+
+def calcular(inv, pre=None):
+    """Monta um dicionário com o invoice e todos os valores derivados (pagamentos, desconto, situação).
+    pre: dados já lidos de todos os invoices (pre_carregar_invoices); sem ele, cada parte é consultada aqui."""
     db = get_db()
     r = dict(inv)
     iid = inv["id"]
-    r["condicao"] = [dict(c) for c in db.execute(
-        "SELECT * FROM condicao_parcelas WHERE invoice_id = ? ORDER BY ordem", (iid,)).fetchall()]
-    r["itens"] = db.execute("SELECT * FROM invoice_itens WHERE invoice_id = ? ORDER BY id", (iid,)).fetchall()
+
+    def ler(nome, chave, sql, params):
+        return pre[nome].get(chave, []) if pre is not None else db.execute(sql, params).fetchall()
+
+    def anexos_de(funcao, nome, origem, ids):
+        if pre is None:
+            return funcao(origem, ids)
+        return {i: pre[nome][i] for i in ids if i in pre[nome]}
+
+    r["condicao"] = [dict(c) for c in ler(
+        "condicao", iid, "SELECT * FROM condicao_parcelas WHERE invoice_id = ? ORDER BY ordem", (iid,))]
+    r["itens"] = ler("itens", iid, "SELECT * FROM invoice_itens WHERE invoice_id = ? ORDER BY id", (iid,))
     # valor total do invoice: quantidade x preço; o valor final desconta as deduções de descontos
     r["itens_total"] = round(sum((x["quantidade"] or 0) * (x["valor_unit"] or 0) for x in r["itens"]), 2)
     # deduções de descontos de invoices anteriores aplicadas neste invoice
-    r["deducoes_recebidas"] = db.execute(
-        "SELECT x.*, o.numero AS invoice_origem, o.id AS origem_id FROM deducoes x"
-        " JOIN descontos d ON d.id = x.desconto_id JOIN invoices o ON o.id = d.invoice_id"
-        " WHERE x.invoice_id = ? ORDER BY x.id", (iid,)).fetchall()
+    r["deducoes_recebidas"] = ler("deducoes_recebidas", iid, SQL_DEDUCOES_RECEBIDAS + " WHERE x.invoice_id = ? ORDER BY x.id",
+                                  (iid,))
     # deduções de descontos avulsos (v4.38: sem invoice de origem)
-    r["deducoes_avulsas"] = db.execute(
-        "SELECT x.*, a.justificativa, a.valor AS valor_avulso FROM deducoes_avulsas x"
-        " JOIN descontos_avulsos a ON a.id = x.avulso_id WHERE x.invoice_id = ? ORDER BY x.id", (iid,)).fetchall()
+    r["deducoes_avulsas"] = ler("deducoes_avulsas", iid, SQL_DEDUCOES_AVULSAS + " WHERE x.invoice_id = ? ORDER BY x.id",
+                                (iid,))
     r["deducoes_aplicadas"] = round(sum(x["valor"] for x in r["deducoes_recebidas"])
                                     + sum(x["valor"] for x in r["deducoes_avulsas"]), 2)
     r["valor_invoice"] = round(r["itens_total"] - r["deducoes_aplicadas"], 2)
@@ -1485,21 +1537,19 @@ def calcular(inv):
     r["itens_com_desconto"] = [{"preco": x["preco_desc"], "total": x["total_desc"]} for x in linhas]
 
     # desconto deste invoice (por má qualidade)
-    d = db.execute("SELECT * FROM descontos WHERE invoice_id = ?", (iid,)).fetchone()
+    d = pre["descontos"].get(iid) if pre is not None else \
+        db.execute("SELECT * FROM descontos WHERE invoice_id = ?", (iid,)).fetchone()
     r["desconto"] = d
     r["segurado"] = d["valor_segurado"] if d else 0
-    r["deducoes_do_desconto"] = db.execute(
-        "SELECT x.*, i.numero AS invoice_destino, i.data_chegada, i.eta_real, i.eta_planejado,"
-        " i.data_prog_chegada, i.cancelado_em FROM deducoes x JOIN invoices i ON i.id = x.invoice_id"
-        " WHERE x.desconto_id = ? ORDER BY x.id", (d["id"],)).fetchall() if d else []
+    r["deducoes_do_desconto"] = ler("deducoes_do_desconto", d["id"], SQL_DEDUCOES_DO_DESCONTO
+                                    + " WHERE x.desconto_id = ? ORDER BY x.id", (d["id"],)) if d else []
     r["deduzido"] = round(sum(x["valor"] for x in r["deducoes_do_desconto"]), 2)
     r["deduzido_chegado"] = round(sum(x["valor"] for x in r["deducoes_do_desconto"] if x["data_chegada"]), 2)
     r["saldo_a_deduzir"] = round(d["valor_final"] - r["deduzido"], 2) if d else 0
 
     # pagamentos
-    r["pagamentos"] = db.execute(
-        "SELECT p.*, u.nome AS usuario FROM pagamentos p LEFT JOIN usuarios u ON u.id = p.registrado_por"
-        " WHERE p.invoice_id = ? ORDER BY p.data_pagamento, p.id", (iid,)).fetchall()
+    r["pagamentos"] = ler("pagamentos", iid, SQL_PAGAMENTOS + " WHERE p.invoice_id = ? ORDER BY p.data_pagamento, p.id",
+                          (iid,))
     r["principal_pago"] = round(sum(p["valor"] for p in r["pagamentos"] if p["tipo"] == "PRINCIPAL"), 2)
     r["liberado"] = round(sum(p["valor"] for p in r["pagamentos"] if p["tipo"] == "LIBERACAO"), 2)
     r["principal_devido"] = round(r["valor_invoice"] - r["segurado"], 2)
@@ -1515,8 +1565,8 @@ def calcular(inv):
     r["parcelas_liberacao"] = parcelas_liberacao(r, d)
     r["nacionalizacao"] = janela_nacionalizacao(r)
     # Swift: arquivo anexado ao pagamento (pagamentos antigos podem ter só o link do OneDrive, que continua valendo)
-    r["swift_arquivos"] = arquivos_de("pagamento", [p["id"] for p in r["pagamentos"]])
-    r["swift_docs"] = documentos_de("pagamento", [p["id"] for p in r["pagamentos"]])
+    r["swift_arquivos"] = anexos_de(arquivos_de, "arq_pagamento", "pagamento", [p["id"] for p in r["pagamentos"]])
+    r["swift_docs"] = anexos_de(documentos_de, "doc_pagamento", "pagamento", [p["id"] for p in r["pagamentos"]])
     r["swifts_pendentes"] = sum(1 for p in r["pagamentos"] if not p["swift_url"] and not r["swift_arquivos"].get(p["id"])
                                 and not r["swift_docs"].get(p["id"]) and not p["historico"])
     r["parcelas"] = calcular_parcelas(r)
@@ -1543,10 +1593,10 @@ def calcular(inv):
     # O desconto continua valendo para dedução no próximo invoice; só deixa de haver liberação do segurado.
     r["segurado_pagavel"] = max(round(r["segurado"] - r["liberado"], 2), 0) \
         if r["desconto"] and r["principal_bloqueado"] <= TOLERANCIA else 0
-    r["duimp_arquivos"] = arquivos_de("duimp", [iid]).get(iid, [])
-    r["duimp_docs"] = documentos_de("duimp", [iid]).get(iid, [])
-    r["invoice_docs"] = documentos_de("invoice", [iid]).get(iid, [])
-    r["invoice_arquivos"] = arquivos_de("invoice", [iid]).get(iid, [])
+    r["duimp_arquivos"] = anexos_de(arquivos_de, "arq_duimp", "duimp", [iid]).get(iid, [])
+    r["duimp_docs"] = anexos_de(documentos_de, "doc_duimp", "duimp", [iid]).get(iid, [])
+    r["invoice_docs"] = anexos_de(documentos_de, "doc_invoice", "invoice", [iid]).get(iid, [])
+    r["invoice_arquivos"] = anexos_de(arquivos_de, "arq_invoice", "invoice", [iid]).get(iid, [])
     # v4.31: os anexos voltaram a ser arquivos guardados no sistema; os caminhos na rede antigos (v4.27 a 4.30)
     # ficam só para consulta e não geram mais pendência de "arquivo não encontrado".
     r["docs_quebrados"] = []
@@ -1554,7 +1604,7 @@ def calcular(inv):
     # próximo vencimento em aberto (sem data: parcela a prazo de invoice sem data da HAWB)
     r["vencimento"] = pendentes[0]["vencimento"] if pendentes else None
     r["vencimento_estimado"] = False
-    r["anexos"] = db.execute("SELECT * FROM anexos WHERE invoice_id = ? ORDER BY id", (iid,)).fetchall()
+    r["anexos"] = ler("anexos", iid, "SELECT * FROM anexos WHERE invoice_id = ? ORDER BY id", (iid,))
     r["situacao"] = situacao(r)
     return r
 
@@ -1591,7 +1641,9 @@ def carregar_invoice(iid):
 
 def todos_invoices(incluir_cancelados=False):
     sql = SQL_INVOICE + ("" if incluir_cancelados else " WHERE i.cancelado_em IS NULL") + " ORDER BY i.id DESC"
-    return [calcular(inv) for inv in get_db().execute(sql).fetchall()]
+    linhas = get_db().execute(sql).fetchall()
+    pre = pre_carregar_invoices() if len(linhas) > 5 else None
+    return [calcular(inv, pre) for inv in linhas]
 
 
 def codigo_invoice(r):
