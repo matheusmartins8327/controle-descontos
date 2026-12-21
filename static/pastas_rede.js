@@ -1,5 +1,5 @@
 // v5.42: cria no computador do usuário (pasta da rede escolhida no navegador) as pastas Fornecedor › Invoice
-// dos invoices cuja chegada foi preenchida, quando o servidor não enxerga a rede. Só Chrome e Edge.
+// dos invoices cujo desembaraço foi preenchido, quando o servidor não enxerga a rede. Só Chrome e Edge.
 // v5.43: dois grupos — pasta dos invoices (medições) e pasta das fotos (com uma subpasta por código de item).
 // v5.55: automático — com a pasta da rede já autorizada neste navegador, as pastas são criadas sozinhas ao abrir a página
 // (sem aviso); o aviso com o botão só aparece quando falta autorizar. Pasta que já existe é reaproveitada (nunca duplica).

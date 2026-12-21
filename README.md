@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.79)
+# Controle de Invoices e Descontos (v5.80)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -494,6 +494,8 @@ v5.77: **Status automático na lista dos Relatórios de qualidade** — a coluna
 v5.78: **Invoice fica na aba Importação até a NF liberada e a chegada** — o invoice só sai da aba Processos de importação quando a "NF Liberada" está marcada **e** a "Data real de chegada na fábrica" está preenchida. Antes, bastava uma das duas.
 
 v5.79: **Aguardando liberação da NF** — na aba Importação, um invoice com a data real de chegada na fábrica preenchida e sem a "NF Liberada" marcada aparece com o status "Aguardando liberação da NF".
+
+v5.80: **Pastas da rede criadas no desembaraço** — a criação automática das pastas do invoice (Fornecedor › Invoice, e a das fotos) agora acontece quando a **data de desembaraço** é preenchida, e não mais quando a data real de chegada na fábrica é cadastrada. Se a data de desembaraço for apagada e preenchida de novo, as pastas são pedidas outra vez (as que já existirem são reaproveitadas, nunca duplicadas). Os invoices que já estão desembaraçados e ainda não chegaram passam a pedir a pasta na atualização.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -58,7 +58,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.79"
+VERSAO = "5.80"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -808,6 +808,11 @@ def init_db():
                           ("qualidade_finalizada_em", "TEXT"), ("qualidade_finalizada_por", "INTEGER")):
             if col not in colunas_inv:
                 db.execute(f"ALTER TABLE invoices ADD COLUMN {col} {tipo}")
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v580_pastas_desembaraco'").fetchone() is None:
+            # v5.80: a pasta passa a ser pedida no desembaraço: os já desembaraçados que ainda não chegaram pedem a pasta agora
+            db.execute("UPDATE invoices SET pasta_rede_pendente = 1 WHERE data_desembaraco IS NOT NULL AND data_chegada IS NULL"
+                       " AND pasta_rede_criada_em IS NULL AND COALESCE(historico, 0) = 0 AND cancelado_em IS NULL")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v580_pastas_desembaraco', '1')")
         # v5.53: momento em que a data real de chegada foi preenchida (vale para qualquer tela que grave a data). Só os
         # invoices com chegada registrada a partir da v5.53 entram nos relatórios de qualidade.
         db.execute("CREATE TRIGGER IF NOT EXISTS inv_chegada_registrada AFTER UPDATE OF data_chegada ON invoices"
@@ -2968,22 +2973,24 @@ def aplicar_etapa(r, etapa, form):
         db = get_db()
         db.execute(f"UPDATE invoices SET {', '.join(c + ' = ?' for c in novos)} WHERE id = ?", (*novos.values(), id))
         registrar_evento(id, f"Etapa {TITULO_ETAPA[etapa]} atualizada", "; ".join(mudancas))
-        if etapa == "CHEGADA" and not novos["data_chegada"] and r["data_chegada"]:
-            # v5.62: data de chegada apagada: a pasta ainda não criada deixa de ser pedida
+        # v5.80: as pastas da rede são pedidas pela DATA DE DESEMBARAÇO (antes: data real de chegada na fábrica)
+        pasta_pedida = etapa == "DESEMBARACO" and novos.get("data_desembaraco") and not r["data_desembaraco"]
+        if etapa == "DESEMBARACO" and not novos.get("data_desembaraco") and r["data_desembaraco"]:
+            # v5.62: data apagada: a pasta ainda não criada deixa de ser pedida
             db.execute("UPDATE invoices SET pasta_rede_pendente = 0 WHERE id = ?", (id,))
-        if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
+        if pasta_pedida and not r["historico"]:
             # v5.42: pasta do invoice na rede (Fornecedor › Invoice), criada pelo servidor ou pelo navegador
             # v5.62: vale também quando a data foi apagada e preenchida de novo (a pasta pode ter sido apagada na rede);
             # a pasta que ainda existir é reaproveitada, nunca duplicada
-            if not r["historico"]:
-                db.execute("UPDATE invoices SET pasta_rede_pendente = 1, pasta_rede_criada_em = NULL, pasta_rede_caminho = NULL,"
-                           " pasta_fotos_criada_em = NULL, pasta_fotos_caminho = NULL WHERE id = ?", (id,))
+            db.execute("UPDATE invoices SET pasta_rede_pendente = 1, pasta_rede_criada_em = NULL, pasta_rede_caminho = NULL,"
+                       " pasta_fotos_criada_em = NULL, pasta_fotos_caminho = NULL WHERE id = ?", (id,))
+        if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
             # chegada de um invoice com deduções libera o valor segurado dos invoices de origem
             for x in r["deducoes_recebidas"]:
                 registrar_evento(x["origem_id"], f"Invoice {r['numero']} (com dedução de "
                                  f"{fmt_moeda(x['valor'], r['moeda'])}) chegou: valor segurado pode ser liberado")
         db.commit()
-        if etapa == "CHEGADA" and novos["data_chegada"] and not r["data_chegada"]:
+        if pasta_pedida:
             criar_pastas_no_servidor([id])
     return None, novos
 
@@ -9922,7 +9929,7 @@ def sistema_rede():
     return redirect(url_for("sistema") + "#rede")
 
 
-# ---------- v5.42: pasta do invoice na rede, criada quando a data real de chegada é preenchida ----------
+# ---------- v5.42: pasta do invoice na rede, criada quando a data de desembaraço é preenchida (até v5.79: data de chegada) ----------
 # Estrutura: <pasta configurada em Sistema> \\ <fornecedor como cadastrado> \\ <número do invoice>.
 # A pasta do fornecedor é reaproveitada se já existir (sem diferenciar maiúsculas), senão é criada.
 # Quem cria: o próprio servidor, quando enxerga a rede (Sistema → mapeamento); senão o navegador de um usuário da
