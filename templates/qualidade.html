@@ -113,9 +113,9 @@
 {% endblock %}
 {% block scripts %}
 {% if pode_fotos %}
-<script src="{{ url_for('static', filename='pastas_comum.js') }}?v={{ VERSAO }}"></script>
+<script src="{{ url_for('static', filename='pastas_comum.js') }}"></script>
 <script>window.QPASTA = {csrf: '{{ csrf_token() }}', conferir: '{{ url_for('qualidade_pasta_conferir') }}',
   enviar: '{{ url_for('qualidade_pasta_enviar') }}'};</script>
-<script src="{{ url_for('static', filename='qualidade_pasta.js') }}?v={{ VERSAO }}"></script>
+<script src="{{ url_for('static', filename='qualidade_pasta.js') }}"></script>
 {% endif %}
 {% endblock %}

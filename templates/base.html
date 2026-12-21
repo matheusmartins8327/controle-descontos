@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSAO }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 {% if g.usuario %}
@@ -164,8 +164,8 @@
     <br><button type="button" class="btn pequeno primario" id="criar-pastas-rede">Autorizar e criar agora</button>
     <span class="resultado-pastas"></span>
   </div>
-  <script src="{{ url_for('static', filename='pastas_comum.js') }}?v={{ VERSAO }}"></script>
-  <script src="{{ url_for('static', filename='pastas_rede.js') }}?v={{ VERSAO }}"></script>
+  <script src="{{ url_for('static', filename='pastas_comum.js') }}"></script>
+  <script src="{{ url_for('static', filename='pastas_rede.js') }}"></script>
   {% endif %}{% endif %}
   {% block conteudo %}{% endblock %}
 </main>
@@ -248,8 +248,8 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') conta.open = false; });
   })();
 </script>
-<script src="{{ url_for('static', filename='filtros.js') }}?v={{ VERSAO }}"></script>
-<script src="{{ url_for('static', filename='documentos.js') }}?v={{ VERSAO }}"></script>
+<script src="{{ url_for('static', filename='filtros.js') }}"></script>
+<script src="{{ url_for('static', filename='documentos.js') }}"></script>
 <script>
   // copiar caminho de documento (os navegadores não abrem caminhos da rede a partir de um site)
   document.addEventListener('click', e => {

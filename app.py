@@ -16,6 +16,7 @@ import hashlib
 import hmac
 from urllib.parse import urlparse
 import glob
+import gzip
 import io
 import unicodedata
 import os
@@ -58,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.80"
+VERSAO = "5.81"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -163,6 +164,38 @@ app.config["SECRET_KEY"] = _secret_key()
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # Em servidor com HTTPS (ex.: PythonAnywhere), o cookie de sessão só trafega criptografado
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("HTTPS") == "1"
+
+
+# v5.81: velocidade. Os endereços dos arquivos estáticos levam a versão (?v=…): o navegador guarda o arquivo até a
+# próxima versão. As páginas e respostas de texto vão comprimidas (gzip), de 30 a 40 vezes menores.
+@app.url_defaults
+def _versao_estaticos(endpoint, values):
+    if endpoint == "static" and "v" not in values:
+        values["v"] = VERSAO
+
+
+TIPOS_COMPRIMIR = {"text/html", "text/css", "text/plain", "text/csv", "application/json", "application/javascript",
+                   "text/javascript", "image/svg+xml"}
+
+
+@app.after_request
+def comprimir_e_cache(resp):
+    """Registrada antes das demais: o Flask a executa por último, já com a resposta pronta."""
+    if request.endpoint == "static" and resp.status_code == 200:
+        if request.args.get("v") == VERSAO:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+    if (resp.status_code != 200 or resp.direct_passthrough or resp.is_streamed
+            or "Content-Encoding" in resp.headers or resp.mimetype not in TIPOS_COMPRIMIR
+            or "gzip" not in request.headers.get("Accept-Encoding", "").lower()):
+        return resp
+    dados = resp.get_data()
+    if len(dados) < 1024:
+        return resp
+    resp.set_data(gzip.compress(dados, compresslevel=6))
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.headers.add("Vary", "Accept-Encoding")
+    return resp
 
 MAX_TENTATIVAS_LOGIN = 5
 BLOQUEIO_MINUTOS = 15
@@ -9053,22 +9086,44 @@ def notificacoes_linha_de_base():
         processar_notificacoes()
 
 
+# v5.81: telas que só mexem na conta do usuário (não alteram invoices): não recalculam as notificações
+ENDPOINTS_SO_CONTA = {"login", "logout", "menu_fixo", "minha_senha", "trocar_conta", "adicionar_conta",
+                      "remover_conta_salva"}
+
+
 @app.after_request
 def notificacoes_apos_alteracao(resp):
     if request.endpoint == "static":
         return resp
-    if request.method == "POST" and g.get("usuario") and resp.status_code < 400:
-        try:
-            processar_notificacoes()
-        except Exception:
-            app.logger.exception("Falha ao processar notificações")
+    notificar = False
+    if request.method == "POST" and g.get("usuario") and resp.status_code < 400 and "db" in g:
+        if g.db.in_transaction:  # o que a tela gravou fica salvo antes da resposta (como antes da v5.81)
+            g.db.commit()
+        # v5.81: só recalcula as notificações se a requisição gravou algo no banco (login, fixar o menu e formulários recusados
+        # não gravam), e o recálculo roda depois que a página já foi entregue ao usuário
+        notificar = g.db.total_changes > 0 and request.endpoint not in ENDPOINTS_SO_CONTA
     try:
         precisa_resumo = resumos_pendentes_hoje()  # reserva, caso o agendador não tenha chamado
-        if g.get("ha_emails_na_fila") or precisa_resumo:
-            resp.call_on_close(lambda: tarefas_em_segundo_plano(resumo=precisa_resumo))
+        fila = bool(g.get("ha_emails_na_fila"))
+        if notificar or fila or precisa_resumo:
+            usuario, base = g.usuario, request.host_url
+            resp.call_on_close(lambda: tarefas_depois_da_resposta(usuario, base, notificar, fila, precisa_resumo))
     except Exception:
         app.logger.exception("Falha ao agendar e-mails")
     return resp
+
+
+def tarefas_depois_da_resposta(usuario, base, notificar, fila, resumo):
+    """v5.81: notificações (comparação das fotografias dos invoices) e envio de e-mails, depois da resposta."""
+    with app.test_request_context(base_url=base):
+        g.usuario = usuario
+        if notificar:
+            try:
+                processar_notificacoes()
+            except Exception:
+                app.logger.exception("Falha ao processar notificações")
+        if fila or resumo or g.get("ha_emails_na_fila"):
+            tarefas_em_segundo_plano(resumo=resumo)
 
 
 @app.route("/tarefas/diaria/<chave>")

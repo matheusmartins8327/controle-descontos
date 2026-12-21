@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.80)
+# Controle de Invoices e Descontos (v5.81)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -496,6 +496,8 @@ v5.78: **Invoice fica na aba Importação até a NF liberada e a chegada** — o
 v5.79: **Aguardando liberação da NF** — na aba Importação, um invoice com a data real de chegada na fábrica preenchida e sem a "NF Liberada" marcada aparece com o status "Aguardando liberação da NF".
 
 v5.80: **Pastas da rede criadas no desembaraço** — a criação automática das pastas do invoice (Fornecedor › Invoice, e a das fotos) agora acontece quando a **data de desembaraço** é preenchida, e não mais quando a data real de chegada na fábrica é cadastrada. Se a data de desembaraço for apagada e preenchida de novo, as pastas são pedidas outra vez (as que já existirem são reaproveitadas, nunca duplicadas). Os invoices que já estão desembaraçados e ainda não chegaram passam a pedir a pasta na atualização.
+
+v5.81: **Sistema mais rápido** — as páginas agora são enviadas comprimidas, de 30 a 40 vezes menores (o Painel com 300 invoices passou de 467 KB para 13 KB, e a aba Importação de 3 MB para 63 KB). O navegador guarda o estilo, os scripts e as imagens até a próxima versão, sem baixá-los a cada clique. Ao salvar, o cálculo das notificações por e-mail só roda quando algo foi realmente gravado; fixar o menu, trocar de conta e as ações que não gravam nada (como um formulário recusado) não o disparam mais. Quando roda, é depois de a resposta já ter saído. Os e-mails continuam sendo gerados do mesmo jeito. Opcional no PythonAnywhere: na aba Web, em "Static files", aponte a URL `/static/` para a pasta `static` do projeto; assim esses arquivos saem direto do servidor web, sem ocupar o sistema.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
