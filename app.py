@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.88"
+VERSAO = "5.89"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10759,7 +10759,8 @@ def q_item(r, produto, eventos=None, historico=False):
     med_fora = any(qld.medicao_fora(m) for m in meds)
     q = c["qtd"]
     tem_nc = q["B"] + q["C"] + q["D"] > 0
-    gera = bool(evs) and (tem_nc or med_fora)
+    # v5.89: todo item inspecionado gera relatório, inclusive 100% A sem medição fora (antes ficava "Sem relatório")
+    gera = bool(evs)
     if not descricao and gera:
         bloqueios.append("Informe a descrição do item em inglês (o item não está cadastrado no invoice)")
     dados = {"codigo": produto, "descricao": descricao, "fornecedor": r["fornecedor"], "invoice": r["numero"],
@@ -10790,10 +10791,6 @@ def q_item(r, produto, eventos=None, historico=False):
             avisos.append("Fornecedor configurado como \"Sem desconto\": o relatório de qualidade não é enviado e não gera pendência")
     elif faltando:
         situacao = qld.AGUARDANDO
-    elif not gera:
-        situacao = qld.SEM_RELATORIO
-        if fotos:
-            avisos.append("O item ficou sem não conformidade para o fornecedor: as fotos não serão usadas")
     elif rel and rel["aprovado_em"]:
         situacao = qld.APROVADO if rel["aprovado_hash"] == assinatura else qld.PENDENTE
         if situacao == qld.PENDENTE:

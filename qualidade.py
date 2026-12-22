@@ -607,8 +607,12 @@ def gerar_pdf(d, logo):
         iw, ih = PI.open(logo).size
     except Exception:
         iw, ih = 550, 125
+    # v5.89: item 100% A (sem medição fora) também tem relatório
+    q_ = d.get("qtd") or {}
+    com_nc = (q_.get("B") or 0) + (q_.get("C") or 0) + (q_.get("D") or 0) > 0 or any(medicao_fora(m) for m in d.get("medicoes") or [])
+    subtitulo = "Incoming inspection – nonconformities found" if com_nc else "Incoming inspection – no nonconformities found"
     cab = Table([[Image(logo, width=lw, height=lw * ih / iw),
-                  [Paragraph("QUALITY REPORT", st["t"]), Paragraph("Incoming inspection – nonconformities found", st["st"])]]],
+                  [Paragraph("QUALITY REPORT", st["t"]), Paragraph(subtitulo, st["st"])]]],
                 colWidths=[60 * mm, W - 60 * mm])
     cab.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                              ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))

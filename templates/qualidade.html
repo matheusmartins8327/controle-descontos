@@ -16,7 +16,7 @@
 <p class="sub"><small>Fluxo de cada item: <strong>Aguardando dados</strong> — falta o relatório de medição ou a inspeção de
   recebimento do extrato do Agregador MEGA; <strong>Enviar para aprovação</strong> — o CQR liga as fotos aos defeitos, confere fotos e
   medições, revisa o relatório e envia; <strong>Pendente de aprovação</strong> — a Engenharia de Processos aprova ou devolve ao CQR com a
-  justificativa; <strong>Enviado ao fornecedor</strong>. <strong>Sem relatório</strong>: itens 100% A ou de fornecedor sem desconto.</small></p>
+  justificativa; <strong>Enviado ao fornecedor</strong>. <strong>Sem relatório</strong>: itens desmarcados para inspeção ou de fornecedor sem desconto (itens 100% A também geram relatório).</small></p>
 <p class="sub"><small>Envio diário automático dos relatórios aprovados aos fornecedores: <strong>desativado</strong> (previsto para uma
   próxima versão). Por enquanto, baixe os PDFs aprovados e marque cada item como enviado.</small></p>
 
@@ -78,7 +78,7 @@
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="O CQR monta e revisa o relatório e envia para aprovação (inclui os devolvidos)">Enviar p/ aprovação</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="A Engenharia de Processos aprova ou devolve ao CQR">Pendente de aprovação</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero" title="Enviados ao fornecedor (o envio automático diário dos aprovados está desativado)">Enviado</th>
-      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Itens 100% A ou de fornecedor sem desconto: não geram relatório">Sem relatório</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Itens sem inspeção ou de fornecedor sem desconto: não geram relatório">Sem relatório</th>
       {% endif %}
       <th data-filtro="lista" data-padrao="Em andamento" title="Automático: Finalizado quando todos os relatórios do invoice foram aprovados (os itens sem relatório não contam); senão Em andamento">Status</th></tr></thead>
     <tbody>

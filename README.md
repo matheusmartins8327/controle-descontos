@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.88)
+# Controle de Invoices e Descontos (v5.89)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -511,6 +511,8 @@ v5.86: **Leitura automática das medições e fotos** — o sistema passa a conf
 v5.87: **Defeitos internos** (Inspeções de recebimento → "Regras de exclusão"): defeitos registrados no MEGA só para a equipe interna, como "ACABAMENTO (FÁBRICA)", que o sistema não considera. Na importação, o termo sai da falha do evento, então não aparece no desconto, nos relatórios, no e-mail ao fornecedor nem nas telas; a peça que só tinha defeitos internos passa a A (a mesma regra dos defeitos ocultados nos relatórios de qualidade). A comparação é pelo termo inteiro ("ACABAMENTO (FÁBRICA)" não retira "ACABAMENTO") e ignora maiúsculas e acentos. A prévia da importação diz quantos eventos tiveram o defeito retirado. Na mesma tela, "Retirar da base" aplica a regra aos eventos já importados, com backup antes; invoices com relatório já enviado só entram marcando a opção, e categorias reclassificadas à mão são mantidas.
 
 v5.88: **Dados diários do Agregador MEGA lidos da pasta** — as planilhas salvas todo dia na pasta de dados da Inspeção de Recebimento (OneDrive) passam a ser importadas sozinhas, sem precisar escolher o arquivo. Na tela Inspeções de recebimento, clique uma vez em "Ler a pasta agora", escolha a pasta e, no Chrome/Edge, "Permitir em todas as visitas"; a partir daí o navegador confere a pasta ao abrir essa tela e, com qualquer tela do sistema aberta, a cada 15 minutos (ajustável ou desligável em Sistema). Os arquivos são importados do mais antigo para o mais novo, sem prévia (todos os invoices novos ou com mudança; os com relatório já enviado não mudam). Cada arquivo entra uma única vez: o sistema guarda a "impressão digital" do conteúdo, então o mesmo arquivo não é importado de novo nem com outro nome, nem se já tiver sido importado à mão (a importação manual também avisa). A tela mostra os arquivos lidos, com o resultado de cada um.
+
+v5.89: **Item 100% A também tem relatório de qualidade** — nos Relatórios de qualidade, um item inspecionado sem nenhuma peça B, C ou D (e sem medição fora) deixa de ficar como "Sem relatório": ele segue o mesmo fluxo dos demais (Em preparação → aprovação → envio) e gera pendência. O PDF sai com o subtítulo "no nonconformities found". "Sem relatório" agora é só para itens desmarcados para inspeção ou de fornecedor sem desconto.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
