@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.87"
+VERSAO = "5.88"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -381,6 +381,16 @@ CREATE TABLE IF NOT EXISTS inspecao_importacoes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     arquivo TEXT, eventos INTEGER, grupos INTEGER, resumo TEXT,
     criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
+);
+-- v5.88: planilhas diárias do Agregador MEGA lidas da pasta (cada arquivo só uma vez: mesmo conteúdo = mesmo hash)
+CREATE TABLE IF NOT EXISTS mega_dados_arquivos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL, tamanho INTEGER, modificado INTEGER, hash TEXT NOT NULL UNIQUE,
+    situacao TEXT NOT NULL, mensagem TEXT, importacao_id INTEGER, origem TEXT,
+    lido_por INTEGER REFERENCES usuarios(id), lido_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mega_dados_vistos (   -- último estado de cada arquivo da pasta (pelo nome), para não reenviar
+    nome TEXT PRIMARY KEY, tamanho INTEGER, modificado INTEGER, hash TEXT, visto_em TEXT
 );
 -- versão 4.56: fechamento do relatório de desconto (reclassificações, políticas, ajustes e versões do cálculo)
 CREATE TABLE IF NOT EXISTS inspecao_reclass (
@@ -4840,7 +4850,10 @@ def inspecoes():
     lista.sort(key=lambda r: r["data"], reverse=True)
     importacoes = db.execute("SELECT m.*, u.nome AS usuario FROM inspecao_importacoes m LEFT JOIN usuarios u"
                              " ON u.id = m.criado_por ORDER BY m.id DESC LIMIT 5").fetchall()
+    arquivos_mega = db.execute("SELECT a.*, u.nome AS usuario FROM mega_dados_arquivos a LEFT JOIN usuarios u ON u.id = a.lido_por"
+                               " ORDER BY a.id DESC LIMIT 15").fetchall()  # v5.88
     return render_template("inspecoes.html", lista=lista, importacoes=importacoes, admin=eh_engenharia(),
+                           arquivos_mega=arquivos_mega, pasta_mega=config("mega_pasta_dados") or "",
                            pendentes_total=len(set().union(*[r["pendentes"] for r in lista])) if lista else 0)
 
 
@@ -5018,23 +5031,16 @@ def inspecoes_regras():
                            enviados=sum(x["eventos"] for x in lista if x["enviado"]))
 
 
-@app.route("/inspecoes/importar", methods=["POST"])
-@somente_engenharia
-def inspecoes_importar():
-    arq = request.files.get("arquivo")
-    if not arq or not arq.filename.lower().endswith((".xlsx", ".xlsm")):
-        flash("Escolha a planilha (.xlsx ou .xlsm) extraída do Agregador MEGA.", "erro")
-        return redirect(url_for("inspecoes"))
+def preparar_planilha_mega(conteudo):
+    """v5.88: lê a planilha do Agregador MEGA e aplica as regras de exclusão e os defeitos internos.
+    Devolve (eventos, traducoes, avisos, aba, erros); com erros, não há o que importar."""
     try:
-        eventos, traducoes, avisos, aba = insp.ler_planilha(io.BytesIO(arq.read()))
+        eventos, traducoes, avisos, aba = insp.ler_planilha(io.BytesIO(conteudo))
     except Exception as e:
         app.logger.warning("Falha ao ler a planilha de inspeções: %s", e)
-        flash("Não foi possível ler a planilha. Confira se é um arquivo .xlsx/.xlsm válido.", "erro")
-        return redirect(url_for("inspecoes"))
+        return [], {}, [], None, ["Não foi possível ler a planilha. Confira se é um arquivo .xlsx/.xlsm válido."]
     if not eventos:
-        for a in avisos or ["A planilha não tem eventos."]:
-            flash(a, "erro")
-        return redirect(url_for("inspecoes"))
+        return [], {}, [], aba, avisos or ["A planilha não tem eventos."]
     # v5.32: eventos que não entram na base (critério N, ação IMPORT, inspetores da lista...)
     from collections import Counter
     regras = regras_exclusao()
@@ -5051,8 +5057,7 @@ def inspecoes_importar():
                          f"({texto_motivos(motivos, regras)}).")
     eventos = mantidos
     if not eventos:
-        flash("Todos os eventos da planilha foram descartados pelas regras de exclusão.", "erro")
-        return redirect(url_for("inspecoes"))
+        return [], {}, avisos, aba, ["Todos os eventos da planilha foram descartados pelas regras de exclusão."]
     # v5.87: defeitos internos (ex.: ACABAMENTO (FÁBRICA)) saem da falha; sem outro defeito, a peça passa a A
     internos = defeitos_internos()
     n_int = n_a = 0
@@ -5074,6 +5079,38 @@ def inspecoes_importar():
         avisos.insert(0, f"Defeitos internos ({', '.join(internos)}) retirados de {n_int} evento(s); "
                          f"{n_a} passaram a A por não terem outro defeito.")
     preencher_family(eventos)
+    return eventos, traducoes, avisos, aba, []
+
+
+def hash_arquivo(conteudo):
+    return hashlib.sha256(conteudo).hexdigest()
+
+
+def arquivo_mega_lido(h):
+    """Registro de um arquivo do MEGA já importado (pelo conteúdo, qualquer que seja o nome)."""
+    return get_db().execute("SELECT a.*, u.nome AS usuario FROM mega_dados_arquivos a LEFT JOIN usuarios u ON u.id = a.lido_por"
+                            " WHERE a.hash = ?", (h,)).fetchone()
+
+
+@app.route("/inspecoes/importar", methods=["POST"])
+@somente_engenharia
+def inspecoes_importar():
+    arq = request.files.get("arquivo")
+    if not arq or not arq.filename.lower().endswith((".xlsx", ".xlsm")):
+        flash("Escolha a planilha (.xlsx ou .xlsm) extraída do Agregador MEGA.", "erro")
+        return redirect(url_for("inspecoes"))
+    conteudo = arq.read()
+    eventos, traducoes, avisos, aba, erros = preparar_planilha_mega(conteudo)
+    if erros:
+        for a in erros:
+            flash(a, "erro")
+        return redirect(url_for("inspecoes"))
+    h = hash_arquivo(conteudo)
+    ja = arquivo_mega_lido(h)
+    if ja and ja["situacao"] == "IMPORTADO":  # v5.88: o mesmo arquivo já entrou (pela pasta ou por aqui)
+        avisos.insert(0, f"Atenção: este mesmo arquivo já foi importado em {fmt_data(ja['lido_em'])} ({ja['nome']}). "
+                         "Importar de novo não duplica os eventos (os do período da planilha são trocados), mas só "
+                         "confirme se for de propósito.")
     os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
     for antigo in glob.glob(os.path.join(PASTA_IMPORTACOES, "*.json")):  # prévias abandonadas
         try:
@@ -5083,7 +5120,8 @@ def inspecoes_importar():
             pass
     token = secrets.token_hex(8)
     with open(os.path.join(PASTA_IMPORTACOES, f"{token}.json"), "w", encoding="utf-8") as fh:
-        json.dump({"arquivo": arq.filename, "aba": aba, "eventos": eventos, "traducoes": traducoes, "avisos": avisos},
+        json.dump({"arquivo": arq.filename, "aba": aba, "eventos": eventos, "traducoes": traducoes, "avisos": avisos,
+                   "hash": h, "tamanho": len(conteudo)},
                   fh, default=str)
     return redirect(url_for("inspecoes_previa", token=token))
 
@@ -5097,6 +5135,42 @@ def carregar_previa(token):
         return None, caminho
     with open(caminho, encoding="utf-8") as fh:
         return json.load(fh), caminho
+
+
+def aplicar_importacao_mega(arquivo, eventos, plano, escolhidos, termos_novos):
+    """Grava os invoices escolhidos do plano (só os novos e os com mudança). Devolve (resumo, id da importação, eventos)."""
+    db = get_db()
+    por_grupo = {}
+    for e in eventos:
+        por_grupo.setdefault(e["grupo"], []).append(e)
+    aplicar = [p for p in plano if p["grupo"] in escolhidos and p["acao"] in ("novo", "atualizar")]
+    n_ev = sum(p["eventos"] for p in aplicar)
+    mid = db.execute("INSERT INTO inspecao_importacoes (arquivo, eventos, grupos, resumo, criado_por, criado_em)"
+                     " VALUES (?, ?, ?, ?, ?, ?)", (arquivo, n_ev, len(aplicar), None, g.usuario["id"], agora())).lastrowid
+    janela = janela_laudos(eventos)
+    for p in aplicar:
+        gravar_eventos(p["grupo"], por_grupo[p["grupo"]], mid, janela)
+        if p["invoice_id"]:
+            registrar_evento(p["invoice_id"], "Inspeção de recebimento importada do Agregador MEGA",
+                             f"{p['eventos']} evento(s)" + (" (atualizados)" if p["acao"] == "atualizar" else ""))
+    if termos_novos:
+        db.executemany("INSERT OR IGNORE INTO traducao_termos (chave, texto_pt, texto_en, origem, atualizado_por,"
+                       " atualizado_em) VALUES (?, ?, ?, 'planilha', ?, ?)",
+                       [(k, k.capitalize(), v, g.usuario["id"], agora()) for k, v in termos_novos.items()])
+    religar_grupos()
+    conferir_vinculos()
+    resumo = {"novos": sum(1 for p in aplicar if p["acao"] == "novo"),
+              "atualizados": sum(1 for p in aplicar if p["acao"] == "atualizar"), "termos": len(termos_novos)}
+    db.execute("UPDATE inspecao_importacoes SET resumo = ? WHERE id = ?", (json.dumps(resumo), mid))
+    return resumo, mid, n_ev
+
+
+def registrar_arquivo_mega(nome, tamanho, modificado, h, situacao, mensagem, importacao_id=None, origem="pasta"):
+    get_db().execute(
+        "INSERT INTO mega_dados_arquivos (nome, tamanho, modificado, hash, situacao, mensagem, importacao_id, origem, lido_por,"
+        " lido_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hash) DO UPDATE SET situacao = excluded.situacao,"
+        " mensagem = excluded.mensagem, importacao_id = COALESCE(excluded.importacao_id, importacao_id)",
+        (nome, tamanho, modificado, h, situacao, mensagem, importacao_id, origem, g.usuario["id"], agora()))
 
 
 @app.route("/inspecoes/importar/<token>", methods=["GET", "POST"])
@@ -5113,42 +5187,145 @@ def inspecoes_previa(token):
     termos_novos = {k: v for k, v in termos_planilha.items() if k not in existentes}
     if request.method == "POST":
         db = get_db()
-        escolhidos = set(request.form.getlist("grupo"))
-        por_grupo = {}
-        for e in eventos:
-            por_grupo.setdefault(e["grupo"], []).append(e)
-        aplicar = [p for p in plano if p["grupo"] in escolhidos and p["acao"] in ("novo", "atualizar")]
-        mid = db.execute("INSERT INTO inspecao_importacoes (arquivo, eventos, grupos, resumo, criado_por, criado_em)"
-                         " VALUES (?, ?, ?, ?, ?, ?)", (dados["arquivo"], sum(p["eventos"] for p in aplicar), len(aplicar),
-                                                        None, g.usuario["id"], agora())).lastrowid
-        janela = janela_laudos(eventos)
-        for p in aplicar:
-            gravar_eventos(p["grupo"], por_grupo[p["grupo"]], mid, janela)
-            if p["invoice_id"]:
-                registrar_evento(p["invoice_id"], "Inspeção de recebimento importada do Agregador MEGA",
-                                 f"{p['eventos']} evento(s)" + (" (atualizados)" if p["acao"] == "atualizar" else ""))
-        n_termos = 0
-        if request.form.get("termos") and termos_novos:
-            db.executemany("INSERT OR IGNORE INTO traducao_termos (chave, texto_pt, texto_en, origem, atualizado_por,"
-                           " atualizado_em) VALUES (?, ?, ?, 'planilha', ?, ?)",
-                           [(k, k.capitalize(), v, g.usuario["id"], agora()) for k, v in termos_novos.items()])
-            n_termos = len(termos_novos)
-        religar_grupos()
-        conferir_vinculos()
-        resumo = {"novos": sum(1 for p in aplicar if p["acao"] == "novo"),
-                  "atualizados": sum(1 for p in aplicar if p["acao"] == "atualizar"), "termos": n_termos}
-        db.execute("UPDATE inspecao_importacoes SET resumo = ? WHERE id = ?", (json.dumps(resumo), mid))
+        resumo, mid, n_ev = aplicar_importacao_mega(dados["arquivo"], eventos, plano, set(request.form.getlist("grupo")),
+                                                    termos_novos if request.form.get("termos") else {})
+        n_termos = resumo["termos"]
+        if dados.get("hash"):  # v5.88: o arquivo fica registrado como lido (a leitura da pasta não o importa de novo)
+            registrar_arquivo_mega(dados["arquivo"], dados.get("tamanho"), None, dados["hash"], "IMPORTADO",
+                                   f"{n_ev} evento(s) em {resumo['novos'] + resumo['atualizados']} invoice(s)", mid, "manual")
         db.commit()
         try:
             os.remove(caminho)
         except OSError:
             pass
         flash(f"Importação concluída: {resumo['novos']} invoice(s) novo(s), {resumo['atualizados']} atualizado(s), "
-              f"{sum(p['eventos'] for p in aplicar)} evento(s)." + (f" {n_termos} termo(s) de tradução carregado(s)."
+              f"{n_ev} evento(s)." + (f" {n_termos} termo(s) de tradução carregado(s)."
                                                                    if n_termos else ""), "ok")
         return redirect(url_for("inspecoes"))
     return render_template("inspecoes_previa.html", plano=plano, avisos=avisos, arquivo=dados["arquivo"], aba=dados["aba"],
                            total=len(eventos), termos_novos=len(termos_novos), token=token, janela=janela_laudos(eventos))
+
+
+# ---------- v5.88: leitura automática da pasta dos dados diários do Agregador MEGA ----------
+# A pasta (ex.: OneDrive › Inspeção de Recebimento › Dados) fica no computador do usuário: o servidor não a enxerga, então o
+# navegador de quem a autorizou (Engenharia) confere a pasta e envia só os arquivos ainda não vistos, um por vez, do mais
+# antigo para o mais novo. Cada arquivo entra uma única vez: o conteúdo (SHA-256) já importado nunca é importado de novo,
+# mesmo com outro nome ou importado à mão; um arquivo do mesmo nome com conteúdo novo (extração refeita) é importado e,
+# como toda importação, troca os eventos do período de laudos dele (não duplica).
+MEGA_LEITURA_MIN_PADRAO = 15
+RE_ARQUIVO_MEGA = re.compile(r"^(?!~\$).+\.xls[xm]$", re.I)
+
+
+def somar_minutos_agora(minutos):
+    return (agora_dt() + timedelta(minutes=minutos)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def mega_leitura():
+    """Configuração da leitura da pasta do MEGA para a página atual (None = não roda para este usuário)."""
+    if not g.usuario or not eh_engenharia():
+        return None
+    v = str(config("mega_leitura_min") or "")
+    return {"auto": config("mega_leitura_auto", "1") == "1",
+            "minutos": int(v) if v.isdigit() and 1 <= int(v) <= 720 else MEGA_LEITURA_MIN_PADRAO,
+            "conferir": url_for("inspecoes_pasta_conferir"), "enviar": url_for("inspecoes_pasta_enviar"),
+            "inspecoes": url_for("inspecoes"), "raiz": (config("mega_pasta_dados") or "").rstrip("\\").split("\\")[-1]}
+
+
+app.jinja_env.globals["mega_leitura"] = mega_leitura
+
+
+@app.route("/inspecoes/pasta/conferir", methods=["POST"])
+@somente_engenharia
+def inspecoes_pasta_conferir():
+    """Recebe a lista de arquivos da pasta ({nome, tamanho, modificado}) e devolve os que precisam ser enviados."""
+    try:
+        lista = json.loads(request.form.get("lista") or "[]")
+    except ValueError:
+        abort(400)
+    vistos = {r["nome"]: r for r in get_db().execute("SELECT * FROM mega_dados_vistos")}
+    enviar, ignorados = [], 0
+    for a in lista:
+        nome = str(a.get("nome") or "")
+        if not RE_ARQUIVO_MEGA.match(nome):
+            ignorados += 1
+            continue
+        v = vistos.get(nome)
+        if v and v["tamanho"] == a.get("tamanho") and v["modificado"] == a.get("modificado"):
+            continue
+        enviar.append(nome)
+    enviar.sort(key=lambda n: (re.sub(r"\D", "", n)[:8] or "99999999", n))  # pela data do nome: do mais antigo ao mais novo
+    return jsonify({"enviar": enviar, "ignorados": ignorados})
+
+
+@app.route("/inspecoes/pasta/enviar", methods=["POST"])
+@somente_engenharia
+def inspecoes_pasta_enviar():
+    """Recebe UM arquivo da pasta e importa, se o conteúdo ainda não entrou. Devolve {nome, situacao, mensagem}."""
+    arq = request.files.get("arquivo")
+    if not arq:
+        abort(400)
+    nome = os.path.basename(arq.filename or "")[:200]
+    tam = request.form.get("tamanho", "")
+    mod = request.form.get("modificado", "")
+    tam = int(tam) if tam.isdigit() else None
+    mod = int(mod) if mod.isdigit() else None
+    conteudo = arq.read()
+    h = hash_arquivo(conteudo)
+    db = get_db()
+
+    def visto():
+        db.execute("INSERT INTO mega_dados_vistos (nome, tamanho, modificado, hash, visto_em) VALUES (?, ?, ?, ?, ?)"
+                   " ON CONFLICT(nome) DO UPDATE SET tamanho = excluded.tamanho, modificado = excluded.modificado,"
+                   " hash = excluded.hash, visto_em = excluded.visto_em", (nome, tam, mod, h, agora()))
+
+    ja = arquivo_mega_lido(h)
+    if ja and ja["situacao"] == "LENDO" and (ja["lido_em"] or "") < somar_minutos_agora(-30):
+        db.execute("DELETE FROM mega_dados_arquivos WHERE id = ?", (ja["id"],))  # importação interrompida: tenta de novo
+        ja = None
+    if ja:
+        visto()
+        db.commit()
+        if ja["situacao"] == "LENDO":
+            msg = "já está sendo importado por outra tela"
+        else:
+            msg = (f"mesmo conteúdo de {ja['nome']}, " if ja["nome"] != nome else "") + \
+                  f"já lido em {fmt_data(ja['lido_em'])}" + (f" por {ja['usuario']}" if ja["usuario"] else "") + ": não importado de novo"
+        return jsonify({"nome": nome, "situacao": "JA_LIDO", "mensagem": msg})
+    try:  # reserva o conteúdo antes de importar: duas telas ao mesmo tempo não importam o mesmo arquivo
+        registrar_arquivo_mega(nome, tam, mod, h, "LENDO", None)
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.rollback()
+        return jsonify({"nome": nome, "situacao": "JA_LIDO", "mensagem": "já está sendo importado por outra tela"})
+    try:
+        eventos, traducoes, avisos, _aba, erros = preparar_planilha_mega(conteudo)
+        if erros:
+            situacao, msg = "ERRO", " ".join(erros)
+            db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ? WHERE hash = ?", (situacao, msg, h))
+        else:
+            vincular_eventos(eventos)
+            plano = plano_importacao(eventos)
+            termos = insp.termos_das_traducoes(traducoes) if traducoes else {}
+            existentes = set(glossario())
+            termos = {k: v for k, v in termos.items() if k not in existentes}
+            resumo, mid, n_ev = aplicar_importacao_mega(nome, eventos, plano, {p["grupo"] for p in plano}, termos)
+            bloqueados = sum(1 for p in plano if p["acao"] == "bloqueado")
+            situacao = "IMPORTADO"
+            msg = (f"{n_ev} evento(s): {resumo['novos']} invoice(s) novo(s), {resumo['atualizados']} atualizado(s)"
+                   + (f", {bloqueados} com relatório já enviado (não alterados)" if bloqueados else "")
+                   + (f", {sum(1 for p in plano if p['acao'] == 'igual')} sem mudança" if any(p["acao"] == "igual" for p in plano) else ""))
+            db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ?, importacao_id = ? WHERE hash = ?",
+                       (situacao, msg, mid, h))
+        visto()
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        app.logger.exception("Falha ao importar %s da pasta do MEGA", nome)
+        situacao, msg = "ERRO", f"falha ao importar: {e}"
+        db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ? WHERE hash = ?", (situacao, msg, h))
+        visto()
+        db.commit()
+    return jsonify({"nome": nome, "situacao": situacao, "mensagem": msg})
 
 
 @app.route("/inspecoes/<path:grupo>")
@@ -7630,6 +7807,7 @@ def sistema():
                            pasta_fotos=pasta_fotos_rede(), pasta_fotos_acesso=bool(pasta_fotos_servidor()),
                            pastas_rede_usuario=config("pastas_rede_usuario") or "",
                            leitura_auto_ativa=config("qualidade_leitura_auto", "1") == "1", leitura_auto_min=leitura_auto_minutos(),
+                           mega_pasta=config("mega_pasta_dados") or "", mega_cfg=mega_leitura(),
                            usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'engenharia', 'importacao', 'cqr')"
                                                             " ORDER BY nome").fetchall(),
                            pastas_fotos_pendentes=pastas_fotos_pendentes(),
@@ -10371,6 +10549,14 @@ def pastas_rede_criadas():
 @app.route("/sistema/pasta-invoices", methods=["POST"])
 @somente_admin
 def sistema_pasta_invoices():
+    if request.form.get("acao") == "mega":  # v5.88: pasta dos dados diários do Agregador MEGA
+        salvar_config("mega_pasta_dados", request.form.get("pasta", "").strip().rstrip("\\") or None)
+        salvar_config("mega_leitura_auto", "1" if request.form.get("ativa") else "0")
+        v = request.form.get("minutos", "").strip()
+        salvar_config("mega_leitura_min", v if v.isdigit() and 1 <= int(v) <= 720 else str(MEGA_LEITURA_MIN_PADRAO))
+        get_db().commit()
+        flash("Pasta dos dados do MEGA salva.", "ok")
+        return redirect(url_for("sistema") + "#rede")
     if request.form.get("acao") == "leitura_auto":  # v5.86: leitura automática das pastas de medições e fotos
         salvar_config("qualidade_leitura_auto", "1" if request.form.get("ativa") else "0")
         v = request.form.get("minutos", "").strip()

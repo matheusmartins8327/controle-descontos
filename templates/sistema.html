@@ -87,6 +87,17 @@
       </select></label>
     <button class="btn">Salvar</button>
   </form>
+  <h3>Dados diários do Agregador MEGA</h3>
+  <p>Pasta onde as planilhas do Agregador MEGA são salvas todo dia (por exemplo, a pasta "Dados" da Inspeção de Recebimento no
+    OneDrive). O servidor não enxerga essa pasta: o navegador de quem é da Engenharia e autorizou a pasta na tela Inspeções de
+    recebimento confere sozinho a cada intervalo abaixo e importa os arquivos novos (cada arquivo uma única vez).</p>
+  <form method="post" action="{{ url_for('sistema_pasta_invoices') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="mega">
+    <label class="cresce">Pasta (só para referência)<input name="pasta" value="{{ mega_pasta }}" placeholder="C:\Users\…\Inspeção de Recebimento\Dados" size="60"></label>
+    <label><input type="checkbox" name="ativa" value="1" {{ 'checked' if mega_cfg and mega_cfg.auto }}> Ler automaticamente</label>
+    <label>A cada (minutos) <input name="minutos" type="number" min="1" max="720" value="{{ mega_cfg.minutos if mega_cfg else 15 }}" style="width:5rem"></label>
+    <button class="btn">Salvar</button>
+  </form>
   <h3>Leitura automática das medições e fotos</h3>
   <p>O navegador de quem usa os Relatórios de qualidade e tem as pastas autorizadas (no Chrome/Edge, "Permitir em todas as
     visitas") confere sozinho as pastas dos invoices com relatórios em andamento: ao abrir a aba Relatórios de qualidade e,

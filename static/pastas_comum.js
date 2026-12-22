@@ -2,7 +2,7 @@
 // "invoices" = pasta dos invoices (relatórios de medição); "fotos" = pasta das fotos dos defeitos.
 window.PastasRede = (function () {
   const BANCO = "controle-descontos", LOJA = "pastas";
-  const CHAVES = { invoices: "pasta-invoices", fotos: "pasta-fotos" };
+  const CHAVES = { invoices: "pasta-invoices", fotos: "pasta-fotos", mega: "pasta-mega-dados" };  // v5.88: mega = dados diários do MEGA
 
   function abrirBanco() {
     return new Promise((ok, erro) => {

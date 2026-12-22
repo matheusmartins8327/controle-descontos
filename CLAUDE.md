@@ -35,6 +35,9 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - Pasta do invoice na rede (v5.42): ao preencher `data_desembaraco` (`aplicar_etapa`; até v5.79 era `data_chegada`) marca `invoices.pasta_rede_pendente`;
   `criar_pastas_no_servidor` cria Fornecedor/Invoice em `configuracoes.pasta_invoices_rede` quando o servidor enxerga a rede,
   senão o aviso do topo (`aviso_pastas_rede`, `static/pastas_rede.js`, File System Access API) cria pelo navegador.
+- Dados diários do MEGA (v5.88): `static/mega_pasta.js` (navegador da Engenharia, pasta lembrada `mega`) → rotas
+  `inspecoes_pasta_conferir`/`inspecoes_pasta_enviar`; cada conteúdo entra uma vez (`mega_dados_arquivos.hash` UNIQUE, nomes vistos em
+  `mega_dados_vistos`); importação sem prévia por `preparar_planilha_mega` + `aplicar_importacao_mega` (as mesmas da importação manual).
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 

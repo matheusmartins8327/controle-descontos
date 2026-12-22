@@ -22,6 +22,27 @@
   <a class="btn {{ 'primario' if pendentes_total }}" href="{{ url_for('traducoes') }}">Termos de tradução{% if pendentes_total %} · {{ pendentes_total }} pendente(s){% endif %}</a>
 </div>
 {% if importacoes %}<p class="sub">Últimas importações: {% for m in importacoes %}{{ m.criado_em|data }} ({{ m.usuario or '—' }}, {{ m.eventos }} evento(s) em {{ m.grupos }} invoice(s)){{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if admin %}
+<section class="bloco mega-pasta">
+  <h2>Dados diários do Agregador MEGA (pasta)</h2>
+  <p class="sub"><small>As planilhas salvas todo dia na pasta são importadas sozinhas, do arquivo mais antigo para o mais novo, sem
+    prévia (todos os invoices novos ou com mudança; os com relatório já enviado não mudam). Cada arquivo entra uma única vez: o mesmo
+    conteúdo nunca é importado de novo, nem com outro nome nem se já foi importado aqui em cima.</small></p>
+  <p class="sub"><small>Pasta: {% if pasta_mega %}<code>{{ pasta_mega }}</code>{% else %}<em>não informada em Sistema (escolha a pasta)</em>{% endif %}
+    · <span class="mega-lembrada"></span><span class="mega-auto"></span></small></p>
+  <div class="linha-form">
+    <button type="button" class="btn primario mega-ler">Ler a pasta agora</button>
+    <button type="button" class="btn pequeno mega-trocar" style="display:none">Escolher outra pasta</button>
+    <span class="mega-status sub"></span>
+  </div>
+  <details class="mega-tabela"{{ ' hidden' if not arquivos_mega }}><summary>Arquivos lidos (os mais recentes)</summary>
+    <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Resultado</th><th>Detalhe</th><th>Lido em</th><th>Por</th></tr></thead>
+    <tbody class="mega-linhas">{% for a in arquivos_mega %}<tr><td>{{ a.nome }}</td>
+      <td>{{ {'IMPORTADO': 'Importado', 'ERRO': 'Problema', 'LENDO': 'Importando…'}.get(a.situacao, a.situacao) }}{{ ' (à mão)' if a.origem == 'manual' }}</td>
+      <td>{{ a.mensagem or '' }}</td><td>{{ a.lido_em|data }}</td><td>{{ a.usuario or '—' }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+</section>
+{% endif %}
 
 <section class="bloco">
   {% if lista %}
