@@ -11,9 +11,16 @@
       <select name="perfil" id="perfil-usuario">{% for k, v in PERFIS.items() %}<option value="{{ k }}" {{ 'selected' if u.perfil == k }}>{{ v }}</option>{% endfor %}</select>
     </label>
     <label id="campo-agente" {{ 'hidden' if u.perfil != 'agente' }}>Nome do agente de carga *
-      <input name="agente_nome" value="{{ u.agente_nome or '' }}" placeholder="Ex.: FOX" autocomplete="off">
-      <small>Como a Importação escreve no campo "Agente de carga" do invoice. O agente só vê os processos com esse nome e só
-        preenche aeroporto, Coleta e Embarque.</small></label>
+      {# v5.97: escolhido entre os agentes já usados nos invoices #}
+      {% set ags = agentes_dos_invoices() %}
+      <select name="agente_nome">
+        <option value="">Escolha o agente…</option>
+        {% if u.agente_nome and u.agente_nome|lower not in ags|map(attribute=0)|map('lower')|list %}
+        <option value="{{ u.agente_nome }}" selected>{{ u.agente_nome }} (nenhum invoice com esse nome)</option>{% endif %}
+        {% for nome, n in ags %}<option value="{{ nome }}" {{ 'selected' if (u.agente_nome or '')|lower == nome|lower }}>{{ nome }} ({{ n }} invoice{{ 's' if n > 1 }})</option>{% endfor %}
+      </select>
+      <small>Lista dos agentes já informados no campo "Agente de carga" dos invoices. O agente só vê os processos com esse
+        nome e só preenche aeroporto, Master/House Number, Coleta e Embarque.</small></label>
     <script>document.getElementById('perfil-usuario').addEventListener('change', e => {
       document.getElementById('campo-agente').hidden = e.target.value !== 'agente'; });</script>
     <label>Situação

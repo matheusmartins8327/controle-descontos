@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.96)
+# Controle de Invoices e Descontos (v5.97)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -527,6 +527,8 @@ v5.94: **Agente de carga: concluídos, grupos de consolidação e observações*
 v5.95: **Agente de carga vê o documento do invoice** — ao abrir um processo na tela do agente, aparece o link "Documento do invoice" (o arquivo anexado no cadastro), que abre a visualização com a opção de baixar. O agente abre só o documento do invoice dos seus próprios processos. Os outros anexos (DUIMP, pagamentos etc.) continuam bloqueados para ele.
 
 v5.96: **Master/House Number do agente e sino de alterações dos agentes** — na tela do agente de carga, abaixo do aeroporto, há dois campos de texto livre: "Master Number" e "House Number". A equipe interna vê os números na tela do invoice e na aba Importação. Para as contas de Importação (e o Administrador) há um sino à esquerda do nome do usuário logado. Ele lista tudo o que uma conta de agente adicionou ou alterou, no formato "valor anterior → valor novo", com o processo, o agente e a hora. O número em vermelho mostra quantas alterações ainda não foram vistas e some quando o sino é aberto. Clicar numa alteração abre o processo na aba Importação.
+
+v5.97: **Agente da conta externa escolhido numa lista** — no cadastro de usuário com perfil "Agente de carga", o campo "Nome do agente de carga" virou uma caixa de seleção. Ela lista os agentes já informados no campo "Agente de carga" dos invoices, com quantos invoices cada um tem, e evita erro de digitação.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

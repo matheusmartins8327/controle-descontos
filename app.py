@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.96"
+VERSAO = "5.97"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -3340,6 +3340,21 @@ ETAPAS_IMPORTACAO = ["CRIACAO"] + ORDEM_LOGISTICA
 # v5.93: tela do agente de carga (parceiro externo). Vê só os processos em que a Importação informou a empresa dele
 # como agente de carga, e só o que interessa: fornecedor, grupo de consolidação, aeroporto, Coleta e Embarque.
 # ---------------------------------------------------------------------------
+def agentes_dos_invoices():
+    """v5.97: nomes de agente de carga já usados nos invoices (para a conta de agente externo), com o nº de invoices."""
+    vistos = {}
+    for (nome,) in get_db().execute("SELECT agente_carga FROM invoices WHERE TRIM(COALESCE(agente_carga, '')) <> ''"):
+        nome = " ".join(nome.split())
+        chave = nome.casefold()
+        if chave in vistos:
+            vistos[chave][1] += 1
+        else:
+            vistos[chave] = [nome, 1]
+    return sorted((tuple(v) for v in vistos.values()), key=lambda x: x[0].casefold())
+
+
+app.jinja_env.globals["agentes_dos_invoices"] = agentes_dos_invoices
+
 ETAPAS_AGENTE = ("COLETA", "EMBARQUE")
 CAMPOS_AGENTE_TEXTO = [("master_number", "Master Number"), ("house_number", "House Number")]
 
