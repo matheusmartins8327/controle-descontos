@@ -77,6 +77,9 @@
           <label>Aeroporto
             <select name="aeroporto"><option value="" {{ 'selected' if not r.aeroporto_chegada }}>—</option>
               {% for a in AEROPORTOS %}<option value="{{ a }}" {{ 'selected' if r.aeroporto_chegada == a }}>{{ a }}</option>{% endfor %}</select></label>
+          {% for campo, rotulo in CAMPOS_AGENTE_TEXTO %}
+          <label>{{ rotulo }}<input name="{{ campo }}" value="{{ r[campo] or '' }}" maxlength="100" autocomplete="off"></label>
+          {% endfor %}
         </div>
         {% for e in ETAPAS_AGENTE %}
         <div class="imp-etapa {{ 'feita' if etapa_concluida(r, e) }} {{ 'atual' if r.situacao == e }}">

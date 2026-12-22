@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.95"
+VERSAO = "5.96"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -722,6 +722,14 @@ CREATE TABLE IF NOT EXISTS pedido_prazo_historico (
     numero TEXT NOT NULL, antes TEXT, depois TEXT,
     usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notificacoes_agente (   -- v5.96: alterações feitas por contas de agente de carga (sino da Importação)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER REFERENCES invoices(id),
+    usuario_id INTEGER REFERENCES usuarios(id),
+    acao TEXT NOT NULL,
+    observacao TEXT,
+    criado_em TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS blocos_notas (   -- v5.36: bloco de notas pessoal (por usuário e tela), sem ligação com invoice
     usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
     area TEXT NOT NULL,
@@ -778,6 +786,8 @@ def init_db():
                     db.execute(f"ALTER TABLE {t} RENAME TO legacy_v2_{t}")
         db.executescript(SCHEMA)
         # v5.68: menu lateral fixo (preferência de cada usuário)
+        if "agente_notif_visto" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v5.96
+            db.execute("ALTER TABLE usuarios ADD COLUMN agente_notif_visto INTEGER NOT NULL DEFAULT 0")
         if "agente_nome" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v5.93
             db.execute("ALTER TABLE usuarios ADD COLUMN agente_nome TEXT")
         if "menu_fixo" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:
@@ -855,6 +865,7 @@ def init_db():
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("liberacao_coleta_dispensada", "INTEGER"),
                           ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"), ("exigencia", "TEXT"), ("obs_agente", "TEXT"),
+                          ("master_number", "TEXT"), ("house_number", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
@@ -1078,9 +1089,44 @@ def hoje():
 
 
 def registrar_evento(invoice_id, acao, obs=None):
+    u = g.get("usuario")
     get_db().execute(
         "INSERT INTO eventos (invoice_id, usuario_id, acao, observacao, criado_em) VALUES (?, ?, ?, ?, ?)",
-        (invoice_id, g.usuario["id"] if g.get("usuario") else None, acao, obs, agora()))
+        (invoice_id, u["id"] if u else None, acao, obs, agora()))
+    if u is not None and u["perfil"] == "agente":  # v5.96: avisa a Importação (sino ao lado da conta)
+        get_db().execute("INSERT INTO notificacoes_agente (invoice_id, usuario_id, acao, observacao, criado_em)"
+                         " VALUES (?, ?, ?, ?, ?)", (invoice_id, u["id"], acao, obs, agora()))
+
+
+PERFIS_NOTIF_AGENTE = ("importacao", "admin")
+
+
+def notif_agente():
+    """v5.96: últimas alterações feitas por agentes de carga e quantas o usuário ainda não viu."""
+    u = g.get("usuario")
+    if u is None or u["perfil"] not in PERFIS_NOTIF_AGENTE:
+        return None
+    db = get_db()
+    itens = db.execute(
+        "SELECT n.*, u.nome AS usuario, u.agente_nome, i.numero, f.nome AS fornecedor FROM notificacoes_agente n"
+        " LEFT JOIN usuarios u ON u.id = n.usuario_id LEFT JOIN invoices i ON i.id = n.invoice_id"
+        " LEFT JOIN fornecedores f ON f.id = i.fornecedor_id ORDER BY n.id DESC LIMIT 40").fetchall()
+    nao_lidas = db.execute("SELECT COUNT(*) FROM notificacoes_agente WHERE id > ?", (u["agente_notif_visto"],)).fetchone()[0]
+    return {"itens": itens, "nao_lidas": nao_lidas, "visto": u["agente_notif_visto"]}
+
+
+app.jinja_env.globals["notif_agente"] = notif_agente
+
+
+@app.route("/notificacoes-agente/lidas", methods=["POST"])
+def notif_agente_lidas():
+    u = g.get("usuario")
+    if u is None or u["perfil"] not in PERFIS_NOTIF_AGENTE:
+        abort(403)
+    ultimo = get_db().execute("SELECT COALESCE(MAX(id), 0) FROM notificacoes_agente").fetchone()[0]
+    get_db().execute("UPDATE usuarios SET agente_notif_visto = ? WHERE id = ?", (ultimo, u["id"]))
+    get_db().commit()
+    return {"ok": True}
 
 
 def config(chave, padrao=None):
@@ -3116,6 +3162,10 @@ def aplicar_etapa(r, etapa, form):
             valor = None  # v5.31: sem exigência, os dados da exigência ficam vazios
         novos[campo] = valor
         if valor != r[campo]:
+            if g.get("usuario") is not None and g.usuario["perfil"] == "agente":  # v5.96: sempre "de → para"
+                ant, nov = ((fmt_data(x) if tipo == "data" else x) if x else "—" for x in (r[campo], valor))
+                mudancas.append(f"{rotulo}: {ant} → {nov}")
+                continue
             if tipo == "data" and r[campo]:  # v5.93: histórico das datas com o valor anterior
                 mudancas.append(f"{rotulo}: {fmt_data(r[campo])} → {fmt_data(valor) if valor else '— (apagada)'}")
                 continue
@@ -3291,6 +3341,7 @@ ETAPAS_IMPORTACAO = ["CRIACAO"] + ORDEM_LOGISTICA
 # como agente de carga, e só o que interessa: fornecedor, grupo de consolidação, aeroporto, Coleta e Embarque.
 # ---------------------------------------------------------------------------
 ETAPAS_AGENTE = ("COLETA", "EMBARQUE")
+CAMPOS_AGENTE_TEXTO = [("master_number", "Master Number"), ("house_number", "House Number")]
 
 
 def eh_do_agente(r, nome):
@@ -3352,7 +3403,7 @@ def agente():
     lista = concluidos if ver_concluidos else ativos
     db = get_db()
     rotulos = ["Etapa " + TITULO_ETAPA[e] + " atualizada" for e in ETAPAS_AGENTE] + [
-        "Aeroporto de chegada informado", "Observação do agente atualizada", "Invoice adicionado ao grupo de consolidação",
+        "Aeroporto de chegada informado", "Observação do agente atualizada", "Master Number informado", "House Number informado", "Invoice adicionado ao grupo de consolidação",
         "Invoice retirado do grupo de consolidação", "Coleta/Embarque preenchidos pelo grupo de consolidação"]
     historico = {}
     if lista:
@@ -3366,6 +3417,7 @@ def agente():
         r["status_agente"] = status_agente(r)
     return render_template("agente.html", lista=lista, nome=nome, historico=historico, ETAPAS_AGENTE=ETAPAS_AGENTE,
                            AEROPORTOS=AEROPORTOS, aberto=request.args.get("aberto", type=int), ver_concluidos=ver_concluidos,
+                           CAMPOS_AGENTE_TEXTO=CAMPOS_AGENTE_TEXTO,
                            n_ativos=len(ativos), n_concluidos=len(concluidos), CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo,
                            grupos=[] if ver_concluidos else grupos_do_agente(ativos),
                            elegiveis=invoices_para_grupo(ativos))
@@ -3464,7 +3516,15 @@ def agente_salvar(id):
         obs = request.form.get("obs_agente", "").replace("\r\n", "\n").strip()[:2000] or None
         if obs != r["obs_agente"]:
             db.execute("UPDATE invoices SET obs_agente = ? WHERE id = ?", (obs, id))
-            registrar_evento(id, "Observação do agente atualizada", obs or "— (apagada)")
+            registrar_evento(id, "Observação do agente atualizada", f"{r['obs_agente'] or '—'} → {obs or '— (apagada)'}")
+            db.commit()
+    for campo, rotulo in CAMPOS_AGENTE_TEXTO:  # v5.96: Master e House Number (texto livre, só na tela do agente)
+        if campo not in request.form:
+            continue
+        valor = " ".join(request.form.get(campo, "").split())[:100] or None
+        if valor != r[campo]:
+            db.execute(f"UPDATE invoices SET {campo} = ? WHERE id = ?", (valor, id))
+            registrar_evento(id, f"{rotulo} informado", f"{r[campo] or '—'} → {valor or '— (apagado)'}")
             db.commit()
     erros = []
     for etapa in ETAPAS_AGENTE:
@@ -9707,7 +9767,7 @@ def notificacoes_linha_de_base():
 
 
 # v5.81: telas que só mexem na conta do usuário (não alteram invoices): não recalculam as notificações
-ENDPOINTS_SO_CONTA = {"login", "logout", "menu_fixo", "minha_senha", "trocar_conta", "adicionar_conta",
+ENDPOINTS_SO_CONTA = {"login", "logout", "menu_fixo", "minha_senha", "trocar_conta", "adicionar_conta", "notif_agente_lidas",
                       "remover_conta_salva"}
 
 

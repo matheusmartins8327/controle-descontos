@@ -112,6 +112,37 @@
     </button>
     <a class="marca" href="{{ inicio }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <span><strong>Controle de Invoices</strong></span></a>
+    {# v5.96: sino da Importação — alterações feitas pelas contas de agente de carga #}
+    {% set na = notif_agente() %}
+    {% if na is not none %}
+    <details class="notif-agente" id="notif-agente" data-url="{{ url_for('notif_agente_lidas') }}" data-csrf="{{ csrf_token() }}">
+      <summary title="Alterações feitas pelos agentes de carga" aria-label="Notificações dos agentes de carga{{ ': ' ~ na.nao_lidas ~ ' nova(s)' if na.nao_lidas }}">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
+        {% if na.nao_lidas %}<span class="notif-badge">{{ na.nao_lidas if na.nao_lidas < 100 else '99+' }}</span>{% endif %}
+      </summary>
+      <div class="notif-menu">
+        <div class="notif-cab"><strong>Alterações dos agentes de carga</strong></div>
+        {% for n in na.itens %}
+        <a class="notif-item {{ 'nova' if n.id > na.visto }}" href="{{ url_for('importacao', aberto=n.invoice_id) ~ '#inv-' ~ n.invoice_id }}">
+          <small>{{ n.criado_em[:10]|data }} {{ n.criado_em[11:16] }} · {{ n.usuario or '—' }}{% if n.agente_nome %} ({{ n.agente_nome }}){% endif %}</small>
+          <strong>{{ n.numero or '—' }}{% if n.fornecedor %} · {{ n.fornecedor }}{% endif %}</strong>
+          <span>{{ n.acao }}{% if n.observacao %}: {{ n.observacao }}{% endif %}</span>
+        </a>
+        {% else %}<p class="vazio">Nenhuma alteração de agente ainda.</p>{% endfor %}
+      </div>
+    </details>
+    <script>
+      (function () {
+        const d = document.getElementById('notif-agente'); if (!d) return;
+        d.addEventListener('toggle', () => {
+          if (!d.open || !d.querySelector('.notif-badge')) return;
+          const fd = new FormData(); fd.append('csrf_token', d.dataset.csrf);
+          fetch(d.dataset.url, { method: 'POST', body: fd }).then(r => { if (r.ok) d.querySelector('.notif-badge').remove(); });
+        });
+        document.addEventListener('click', e => { if (d.open && !d.contains(e.target)) d.open = false; });
+      })();
+    </script>
+    {% endif %}
     {% set partes = g.usuario.nome.split() %}
     <details class="conta">
       <summary title="Minha conta">

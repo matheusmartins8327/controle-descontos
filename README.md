@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.95)
+# Controle de Invoices e Descontos (v5.96)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -525,6 +525,8 @@ v5.93: **Perfil Agente de carga (parceiro externo)** — novo perfil de usuário
 v5.94: **Agente de carga: concluídos, grupos de consolidação e observações** — na tela do agente, o processo passa para "Concluído" quando ele preenche o ETA real (data real de chegada). O botão "Ver concluídos" mostra esses processos, que ainda podem ser corrigidos. O agente também cria grupos de consolidação, adiciona e retira os seus processos, exclui um grupo vazio criado por ele e preenche as datas de Coleta e Embarque para o grupo todo. Cada processo ganhou o campo "Observações" do agente: a equipe interna vê o texto na tela do invoice e na aba Importação, e toda alteração entra no histórico.
 
 v5.95: **Agente de carga vê o documento do invoice** — ao abrir um processo na tela do agente, aparece o link "Documento do invoice" (o arquivo anexado no cadastro), que abre a visualização com a opção de baixar. O agente abre só o documento do invoice dos seus próprios processos. Os outros anexos (DUIMP, pagamentos etc.) continuam bloqueados para ele.
+
+v5.96: **Master/House Number do agente e sino de alterações dos agentes** — na tela do agente de carga, abaixo do aeroporto, há dois campos de texto livre: "Master Number" e "House Number". A equipe interna vê os números na tela do invoice e na aba Importação. Para as contas de Importação (e o Administrador) há um sino à esquerda do nome do usuário logado. Ele lista tudo o que uma conta de agente adicionou ou alterou, no formato "valor anterior → valor novo", com o processo, o agente e a hora. O número em vermelho mostra quantas alterações ainda não foram vistas e some quando o sino é aberto. Clicar numa alteração abre o processo na aba Importação.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
