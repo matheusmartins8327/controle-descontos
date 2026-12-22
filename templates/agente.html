@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block titulo %}Meus processos{% endblock %}
+{% block classe_main %}larga{% endblock %}
+{% block conteudo %}
+{# v5.93: tela do agente de carga (parceiro externo): só os processos com a empresa dele como agente de carga #}
+<h1>Processos de importação · {{ nome }}</h1>
+<p class="sub">Processos em que a Quinelato informou <strong>{{ nome }}</strong> como agente de carga. Preencha o aeroporto de
+  chegada e as datas de Coleta e Embarque e clique em <strong>Salvar</strong>. Toda alteração fica registrada no histórico
+  do processo (data anterior → data nova, quem alterou e quando).</p>
+
+{% for r in lista %}
+{% set st = r.status_agente %}
+<details class="painel-lanc painel-imp" id="inv-{{ r.id }}" {{ 'open' if aberto == r.id or lista|length == 1 }}>
+  <summary>
+    <span class="pl-titulo"><strong>{{ r.numero }}</strong><span class="pl-forn">{{ r.fornecedor }}</span></span>
+    <span class="resumo-imp"><span class="status-imp st-{{ st[1] }}">{{ st[0] }}</span>
+      {% if r.grupo_consolidacao %}<small class="detalhe-imp">grupo de consolidação {{ r.grupo_consolidacao }}</small>{% endif %}</span>
+    <span class="aeroporto-chip {{ 'tem' if r.aeroporto_chegada else 'falta' }}" title="Aeroporto de chegada">✈ <b>{{ r.aeroporto_chegada or '—' }}</b></span>
+    <span class="seta">▾</span>
+  </summary>
+  <div class="pl-corpo">
+    {% if r.situacao == 'CRIACAO' %}
+    <div class="aviso-box">O cadastro deste processo ainda está em andamento na Quinelato. Os campos ficam disponíveis assim que ele for concluído.</div>
+    {% else %}
+    <form method="post" action="{{ url_for('agente_salvar', id=r.id) }}" class="form-imp">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="imp-grade agente-grade">
+        <div class="imp-etapa">
+          <h3>Aeroporto de chegada</h3>
+          <label>Aeroporto
+            <select name="aeroporto"><option value="" {{ 'selected' if not r.aeroporto_chegada }}>—</option>
+              {% for a in AEROPORTOS %}<option value="{{ a }}" {{ 'selected' if r.aeroporto_chegada == a }}>{{ a }}</option>{% endfor %}</select></label>
+        </div>
+        {% for e in ETAPAS_AGENTE %}
+        <div class="imp-etapa {{ 'feita' if etapa_concluida(r, e) }} {{ 'atual' if r.situacao == e }}">
+          <h3>{{ TITULO_ETAPA[e] }} {% if etapa_concluida(r, e) %}<span class="ok">✔</span>{% endif %}</h3>
+          {% for campo, rotulo, tipo, obrig in CAMPOS_ETAPA[e] if campo_visivel(r, campo) %}
+          <label>{{ rotulo }}{{ ' *' if obrig }}
+            {% if tipo == 'data' %}<input type="date" name="{{ campo }}" value="{{ r[campo] or '' }}">
+            {% else %}<input name="{{ campo }}" value="{{ r[campo] or '' }}" autocomplete="off">{% endif %}
+          </label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="linha-form"><button class="btn primario">Salvar {{ r.numero }}</button></div>
+    </form>
+    {% endif %}
+    <h3 class="agente-hist-tit">Histórico de alterações</h3>
+    {% set hs = historico.get(r.id, []) %}
+    {% if hs %}
+    <ul class="historico agente-hist">
+      {% for h in hs %}<li><small>{{ h.criado_em[:10]|data }} {{ h.criado_em[11:16] }} · {{ h.usuario or '—' }}</small>
+        <strong>{{ h.acao }}</strong>{% if h.observacao %}: {{ h.observacao }}{% endif %}</li>{% endfor %}
+    </ul>
+    {% else %}<p class="vazio">Nenhuma alteração registrada ainda.</p>{% endif %}
+  </div>
+</details>
+{% else %}
+<p class="vazio">Nenhum processo em andamento com {{ nome }} como agente de carga no momento.</p>
+{% endfor %}
+{% endblock %}

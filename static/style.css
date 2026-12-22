@@ -1219,3 +1219,8 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 
 /* v5.91: inspecionadas abaixo da quantidade do invoice */
 .q-itens td.q-insp-parcial { color: #b45309; font-weight: 600; }
+/* v5.93: tela do agente de carga */
+.agente-grade { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.agente-hist-tit { margin: 1.2rem 0 .4rem; font-size: 1rem; }
+.agente-hist li { margin-bottom: .35rem; }
+.agente-hist li small { display: block; color: #667085; }

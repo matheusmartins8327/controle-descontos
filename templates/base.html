@@ -65,10 +65,12 @@
     ('carga_historico', 'Carga de histórico', 'historico', ['carga_historico'], perfil == 'admin'),
   ]),
 ] %}
+{% if perfil == 'agente' %}{% set menu = [('Agente de carga', [('agente', 'Meus processos', 'importacao', ['agente'], True)])] %}{% endif %}
+{% set inicio = url_for('qualidade') if perfil == 'cqr' else url_for('agente') if perfil == 'agente' else url_for('painel') %}
 <div class="app">
 <aside class="lateral" id="menu-lateral" aria-label="Menu principal">
   <div class="lateral-topo">
-    <a class="lateral-marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}" title="Controle de Invoices · início">
+    <a class="lateral-marca" href="{{ inicio }}" title="Controle de Invoices · início">
       <img class="logo-cheio" src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <img class="logo-mini" src="{{ url_for('static', filename='img/favicon.png') }}" alt="Quinelato">
     </a>
@@ -108,7 +110,7 @@
     <button type="button" class="menu-abrir" id="menu-abrir" aria-label="Abrir menu" aria-controls="menu-lateral" aria-expanded="false">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
-    <a class="marca" href="{{ url_for('qualidade') if perfil == 'cqr' else url_for('painel') }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
+    <a class="marca" href="{{ inicio }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <span><strong>Controle de Invoices</strong></span></a>
     {% set partes = g.usuario.nome.split() %}
     <details class="conta">

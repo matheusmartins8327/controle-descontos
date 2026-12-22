@@ -8,8 +8,14 @@
     <label>Nome *<input name="nome" value="{{ u.nome or '' }}" required></label>
     <label>E-mail *<input name="email" type="email" value="{{ u.email or '' }}" required></label>
     <label>Perfil *
-      <select name="perfil">{% for k, v in PERFIS.items() %}<option value="{{ k }}" {{ 'selected' if u.perfil == k }}>{{ v }}</option>{% endfor %}</select>
+      <select name="perfil" id="perfil-usuario">{% for k, v in PERFIS.items() %}<option value="{{ k }}" {{ 'selected' if u.perfil == k }}>{{ v }}</option>{% endfor %}</select>
     </label>
+    <label id="campo-agente" {{ 'hidden' if u.perfil != 'agente' }}>Nome do agente de carga *
+      <input name="agente_nome" value="{{ u.agente_nome or '' }}" placeholder="Ex.: FOX" autocomplete="off">
+      <small>Como a Importação escreve no campo "Agente de carga" do invoice. O agente só vê os processos com esse nome e só
+        preenche aeroporto, Coleta e Embarque.</small></label>
+    <script>document.getElementById('perfil-usuario').addEventListener('change', e => {
+      document.getElementById('campo-agente').hidden = e.target.value !== 'agente'; });</script>
     <label>Situação
       <select name="ativo"><option value="1" {{ 'selected' if u.ativo|string == '1' }}>Ativo</option><option value="0" {{ 'selected' if u.ativo|string == '0' }}>Inativo</option></select>
     </label>

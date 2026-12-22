@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.92"
+VERSAO = "5.93"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -71,6 +71,7 @@ PERFIS = {
     "financeiro": "Financeiro",
     "consulta": "Consulta (somente leitura)",
     "cqr": "CQR (fotos da inspeção)",  # v4.91: só a aba Relatórios de Qualidade
+    "agente": "Agente de carga (parceiro externo)",  # v5.93: só os seus processos: aeroporto, Coleta e Embarque
 }
 # setor responsável por cada pendência (o Administrador é a Engenharia de Processos)
 SETORES = {"importacao": "Importação", "admin": "Engenharia de Processos", "financeiro": "Financeiro"}
@@ -777,6 +778,8 @@ def init_db():
                     db.execute(f"ALTER TABLE {t} RENAME TO legacy_v2_{t}")
         db.executescript(SCHEMA)
         # v5.68: menu lateral fixo (preferência de cada usuário)
+        if "agente_nome" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v5.93
+            db.execute("ALTER TABLE usuarios ADD COLUMN agente_nome TEXT")
         if "menu_fixo" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:
             db.execute("ALTER TABLE usuarios ADD COLUMN menu_fixo INTEGER NOT NULL DEFAULT 0")
         # versão 4.92: relatórios de qualidade usam os termos do MEGA (sem catálogo próprio de defeitos)
@@ -1265,6 +1268,20 @@ def restringir_relatorios():
     if request.view_args and request.view_args.get("fmt"):  # download de outra área
         abort(403)
     return redirect(url_for(AREAS_RELATORIO[minhas[0]][0]))
+
+
+# v5.93: o agente de carga (parceiro externo) só usa a tela dele; nada mais da plataforma
+ENDPOINTS_AGENTE = {"agente", "agente_salvar", "logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta",
+                    "adicionar_conta", "remover_conta_salva"}
+
+
+@app.before_request
+def restringir_agente():
+    if g.usuario is None or g.usuario["perfil"] != "agente" or (request.endpoint or "") in ENDPOINTS_AGENTE:
+        return None
+    if request.method == "POST":
+        abort(403)
+    return redirect(url_for("agente"))
 
 
 @app.before_request
@@ -1868,7 +1885,7 @@ def login():
             session["usuario_id"] = u["id"]
             destino = request.args.get("next", "")
             if not destino.startswith("/") or destino.startswith("//"):
-                destino = url_for("painel")
+                destino = url_for("agente") if u["perfil"] == "agente" else url_for("painel")
             return gravar_contas(redirect(destino), [u["id"]] + [c for c in ids_contas_salvas() if c != u["id"]])
         db.execute("INSERT INTO tentativas_login (email, criado_em) VALUES (?, ?)", (email, agora()))
         db.execute("DELETE FROM tentativas_login WHERE criado_em < ?", (limite,))
@@ -1973,7 +1990,7 @@ def trocar_conta(uid):
     session.clear()
     session["usuario_id"] = u["id"]
     flash(f"Você entrou como {u['nome']}.", "ok")
-    destino = url_for("qualidade") if u["perfil"] == "cqr" else url_for("painel")
+    destino = url_for("qualidade") if u["perfil"] == "cqr" else url_for("agente") if u["perfil"] == "agente" else url_for("painel")
     return gravar_contas(redirect(destino), [u["id"]] + [c for c in ids_contas_salvas() if c != u["id"]])
 
 
@@ -3082,6 +3099,9 @@ def aplicar_etapa(r, etapa, form):
             valor = None  # v5.31: sem exigência, os dados da exigência ficam vazios
         novos[campo] = valor
         if valor != r[campo]:
+            if tipo == "data" and r[campo]:  # v5.93: histórico das datas com o valor anterior
+                mudancas.append(f"{rotulo}: {fmt_data(r[campo])} → {fmt_data(valor) if valor else '— (apagada)'}")
+                continue
             mudancas.append(f"{rotulo}: " + (fmt_data(valor) if tipo == 'data' else
                                              ('sim' if valor else 'não') if tipo == 'flag' else
                                              OPCOES_EXIGENCIA.get(valor, '—') if tipo == 'sim_nao' else (valor or '—')))
@@ -3247,6 +3267,88 @@ def duimp_banco(id):
 # Aba Importação: invoices nas etapas 1 a 5 (cadastro até o transporte terrestre), com edição rápida
 # ---------------------------------------------------------------------------
 ETAPAS_IMPORTACAO = ["CRIACAO"] + ORDEM_LOGISTICA
+
+
+# ---------------------------------------------------------------------------
+# v5.93: tela do agente de carga (parceiro externo). Vê só os processos em que a Importação informou a empresa dele
+# como agente de carga, e só o que interessa: fornecedor, grupo de consolidação, aeroporto, Coleta e Embarque.
+# ---------------------------------------------------------------------------
+ETAPAS_AGENTE = ("COLETA", "EMBARQUE")
+
+
+def eh_do_agente(r, nome):
+    nome = " ".join((nome or "").split())
+    return bool(nome) and bool(re.search(r"(?<!\w)" + re.escape(nome) + r"(?!\w)", r["agente_carga"] or "", re.I))
+
+
+def invoices_do_agente(nome):
+    return [r for r in todos_invoices() if eh_do_agente(r, nome) and no_radar_importacao(r) and not r["cancelado_em"]]
+
+
+def status_agente(r):
+    if r["situacao"] == "CRIACAO":
+        return "Cadastro em andamento na Quinelato", "neutro"
+    if r["situacao"] in ETAPAS_AGENTE:
+        falta = etapa_faltando(r, r["situacao"])
+        return ("Aguardando coleta" if r["situacao"] == "COLETA" else "Aguardando embarque"), "amarelo" if falta else "verde"
+    return "Embarque concluído", "verde"
+
+
+@app.route("/agente")
+@login_obrigatorio
+def agente():
+    if g.usuario["perfil"] != "agente":
+        abort(403)
+    nome = g.usuario["agente_nome"]
+    lista = invoices_do_agente(nome)
+    db = get_db()
+    rotulos = ["Etapa " + TITULO_ETAPA[e] + " atualizada" for e in ETAPAS_AGENTE] + ["Aeroporto de chegada informado"]
+    historico = {}
+    if lista:
+        ids = [r["id"] for r in lista]
+        for ev in db.execute(
+                f"SELECT e.*, u.nome AS usuario FROM eventos e LEFT JOIN usuarios u ON u.id = e.usuario_id"
+                f" WHERE e.invoice_id IN ({','.join('?' * len(ids))}) AND e.acao IN ({','.join('?' * len(rotulos))})"
+                " ORDER BY e.id DESC", ids + rotulos):
+            historico.setdefault(ev["invoice_id"], []).append(ev)
+    for r in lista:
+        r["status_agente"] = status_agente(r)
+    return render_template("agente.html", lista=lista, nome=nome, historico=historico, ETAPAS_AGENTE=ETAPAS_AGENTE,
+                           AEROPORTOS=AEROPORTOS, aberto=request.args.get("aberto", type=int))
+
+
+@app.route("/agente/<int:id>/salvar", methods=["POST"])
+@login_obrigatorio
+def agente_salvar(id):
+    """O agente salva o aeroporto e os campos de Coleta e Embarque (mesmas regras e histórico da Importação)."""
+    if g.usuario["perfil"] != "agente":
+        abort(403)
+    r = next((x for x in invoices_do_agente(g.usuario["agente_nome"]) if x["id"] == id), None)
+    if r is None:
+        abort(404)
+    volta = redirect(url_for("agente", aberto=id) + f"#inv-{id}")
+    falta_cadastro = criacao_faltando(r)
+    if falta_cadastro:
+        flash(f"{r['numero']}: o cadastro ainda está em andamento na Quinelato; tente mais tarde.", "erro")
+        return volta
+    db = get_db()
+    aeroporto = request.form.get("aeroporto") or None
+    if aeroporto is not None and aeroporto not in AEROPORTOS:
+        abort(400)
+    if aeroporto != r["aeroporto_chegada"]:
+        db.execute("UPDATE invoices SET aeroporto_chegada = ? WHERE id = ?", (aeroporto, id))
+        registrar_evento(id, "Aeroporto de chegada informado", f"{r['aeroporto_chegada'] or '—'} → {aeroporto or '—'}")
+        db.commit()
+    erros = []
+    for etapa in ETAPAS_AGENTE:
+        erro, _novos = aplicar_etapa(r, etapa, request.form)
+        if erro:
+            erros.append(erro)
+    for e in erros:
+        flash(f"{r['numero']}: {e} Nada desta etapa foi salvo.", "erro")
+    if not erros:
+        flash(f"{r['numero']} salvo.", "ok")
+    return volta
 
 
 def no_radar_importacao(r):
@@ -6581,6 +6683,7 @@ def usuario_form(id=None):
         nome = request.form.get("nome", "").strip()
         email = request.form.get("email", "").strip().lower()
         perfil = request.form.get("perfil", "")
+        agente_nome = " ".join(request.form.get("agente_nome", "").split()) if perfil == "agente" else None  # v5.93
         ativo = 1 if request.form.get("ativo") == "1" else 0
         senha = request.form.get("senha", "")
         erros = []
@@ -6588,6 +6691,8 @@ def usuario_form(id=None):
             erros.append("Informe nome e e-mail.")
         if perfil not in PERFIS:
             erros.append("Perfil inválido.")
+        if perfil == "agente" and not agente_nome:
+            erros.append("Informe o nome do agente de carga (como a Importação escreve no campo Agente de carga do invoice).")
         if u is None and not senha:  # v5.44: sem tamanho mínimo para a senha definida pelo administrador
             erros.append("Defina uma senha inicial.")
         # limite de usuários ativos
@@ -6604,13 +6709,13 @@ def usuario_form(id=None):
             return render_template("usuario_form.html", u=request.form, id=id)
         try:
             if u is None:
-                db.execute("INSERT INTO usuarios (nome, email, senha_hash, perfil, ativo, criado_em)"
-                           " VALUES (?, ?, ?, ?, ?, ?)",
-                           (nome, email, generate_password_hash(senha), perfil, ativo, agora()))
+                db.execute("INSERT INTO usuarios (nome, email, senha_hash, perfil, ativo, criado_em, agente_nome)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (nome, email, generate_password_hash(senha), perfil, ativo, agora(), agente_nome))
                 flash("Usuário criado.", "ok")
             else:
-                db.execute("UPDATE usuarios SET nome=?, email=?, perfil=?, ativo=? WHERE id=?",
-                           (nome, email, perfil, ativo, id))
+                db.execute("UPDATE usuarios SET nome=?, email=?, perfil=?, ativo=?, agente_nome=? WHERE id=?",
+                           (nome, email, perfil, ativo, agente_nome, id))
                 if senha:
                     db.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (generate_password_hash(senha), id))
                     db.execute("DELETE FROM tentativas_login WHERE email = ?", (email,))
