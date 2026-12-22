@@ -6,6 +6,7 @@
     <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
       · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
       {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
+    {% if r.obs_agente %}<p class="obs-agente-int"><strong>Observação do agente de carga:</strong> {{ r.obs_agente }}</p>{% endif %}
     {% if r.situacao == 'CRIACAO' %}
       <div class="aviso-box">Cadastro incompleto. Falta: {{ r.falta|join(', ') }}.
         {% if editar %}<a class="btn pequeno" href="{{ url_for('invoice_editar', id=r.id) }}">Completar cadastro</a>

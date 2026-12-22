@@ -6,7 +6,51 @@
 <h1>Processos de importação · {{ nome }}</h1>
 <p class="sub">Processos em que a Quinelato informou <strong>{{ nome }}</strong> como agente de carga. Preencha o aeroporto de
   chegada e as datas de Coleta e Embarque e clique em <strong>Salvar</strong>. Toda alteração fica registrada no histórico
-  do processo (data anterior → data nova, quem alterou e quando).</p>
+  do processo (data anterior → data nova, quem alterou e quando). Com o <strong>ETA real</strong> preenchido, o processo
+  passa para <strong>Concluídos</strong>.</p>
+
+<div class="filtros agente-abas">
+  <a class="btn {{ 'primario' if not ver_concluidos }}" href="{{ url_for('agente') }}">Em andamento ({{ n_ativos }})</a>
+  <a class="btn {{ 'primario' if ver_concluidos }}" href="{{ url_for('agente', concluidos=1) }}">Ver concluídos ({{ n_concluidos }})</a>
+  <span class="espaco"></span>
+  {% if not ver_concluidos %}<form method="post" action="{{ url_for('agente_grupo') }}" class="sem-margem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="criar">
+    <button class="btn">+ Criar grupo de consolidação</button></form>{% endif %}
+</div>
+
+{% for gr in grupos %}
+<section class="grupo-consol {{ 'vazio-grupo' if gr.vazio }}" id="grupo-{{ chave_grupo(gr.nome)|replace(' ', '_') }}">
+  <div class="grupo-consol-topo"><span class="grupo-tag">Grupo de consolidação {{ gr.nome }}</span>
+    <small>{{ gr.membros|length }} processo(s)</small>
+    {% if gr.vazio %}<form method="post" action="{{ url_for('agente_grupo') }}" class="grupo-excluir" onsubmit="return confirm('Excluir o grupo {{ gr.nome }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="excluir"><input type="hidden" name="grupo" value="{{ gr.nome }}">
+      <button class="btn pequeno link">Excluir grupo</button></form>{% endif %}</div>
+  <form method="post" action="{{ url_for('agente_grupo') }}" class="linha-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="adicionar"><input type="hidden" name="grupo" value="{{ gr.nome }}">
+    <select name="invoice_id" required {{ 'disabled' if not elegiveis }}>
+      <option value="">{{ 'Escolha o processo…' if elegiveis else 'Nenhum processo disponível' }}</option>
+      {% for x in elegiveis %}<option value="{{ x.id }}">{{ x.numero }} · {{ x.fornecedor }}</option>{% endfor %}</select>
+    <button class="btn pequeno primario" {{ 'disabled' if not elegiveis }}>Adicionar ao grupo</button>
+    <small>Entram os processos ainda sem ETD planejado e sem grupo.</small>
+  </form>
+  {% if gr.membros %}
+  <div class="grupo-lista-membros">{% for x in gr.membros %}
+    <form method="post" action="{{ url_for('agente_grupo') }}" onsubmit="return confirm('Retirar {{ x.numero }} do grupo {{ gr.nome }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="remover">
+      <input type="hidden" name="grupo" value="{{ gr.nome }}"><input type="hidden" name="invoice_id" value="{{ x.id }}">
+      <span>{{ x.numero }} <small>{{ x.fornecedor }}</small></span><button class="btn pequeno link">Retirar</button></form>{% endfor %}</div>
+  <details class="grupo-form">
+    <summary>Preencher Coleta e Embarque para todo o grupo</summary>
+    <form method="post" action="{{ url_for('agente_grupo') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="preencher"><input type="hidden" name="grupo" value="{{ gr.nome }}">
+      <div class="grupo-campos agente-gc">{% for e, campo, rotulo in CAMPOS_GRUPO %}
+        <label>{{ rotulo }}<input type="date" name="{{ campo }}"></label>{% endfor %}</div>
+      <button class="btn pequeno primario">Aplicar ao grupo</button> <small>Só as datas preenchidas são aplicadas.</small>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
 
 {% for r in lista %}
 {% set st = r.status_agente %}
@@ -43,6 +87,8 @@
         </div>
         {% endfor %}
       </div>
+      <label class="obs-agente">Observações <small>(a equipe da Quinelato também vê)</small>
+        <textarea name="obs_agente" rows="3" maxlength="2000" placeholder="Ex.: carga aguardando liberação no fornecedor, voo alterado…">{{ r.obs_agente or '' }}</textarea></label>
       <div class="linha-form"><button class="btn primario">Salvar {{ r.numero }}</button></div>
     </form>
     {% endif %}
@@ -57,6 +103,6 @@
   </div>
 </details>
 {% else %}
-<p class="vazio">Nenhum processo em andamento com {{ nome }} como agente de carga no momento.</p>
+<p class="vazio">{{ 'Nenhum processo concluído ainda.' if ver_concluidos else 'Nenhum processo em andamento com ' ~ nome ~ ' como agente de carga no momento.' }}</p>
 {% endfor %}
 {% endblock %}

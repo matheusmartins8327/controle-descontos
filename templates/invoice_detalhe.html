@@ -79,6 +79,7 @@
     <dt>Agente de carga</dt><dd>{{ r.agente_carga or '—' }}</dd>
     <dt>Despachante</dt><dd>{{ r.despachante or '—' }}</dd>
     <dt>Aeroporto de chegada</dt><dd>{{ r.aeroporto_chegada or '—' }}</dd>
+    {% if r.obs_agente %}<dt>Observação do agente de carga</dt><dd style="white-space: pre-line">{{ r.obs_agente }}</dd>{% endif %}
     <dt>Grupo de consolidação</dt><dd>{{ r.grupo_consolidacao or '—' }} <small class="bloco-linha">Definido na aba Processos de importação</small></dd>
     {% if r.obs %}<dt>Observações</dt><dd class="pre">{{ r.obs }}</dd>{% endif %}
   </dl>

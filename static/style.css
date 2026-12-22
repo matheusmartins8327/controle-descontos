@@ -1224,3 +1224,10 @@ input.campo-falta { border-color: var(--alerta); background: var(--alerta-claro)
 .agente-hist-tit { margin: 1.2rem 0 .4rem; font-size: 1rem; }
 .agente-hist li { margin-bottom: .35rem; }
 .agente-hist li small { display: block; color: #667085; }
+/* v5.94: agente — abas, observação */
+.agente-abas { align-items: center; }
+.agente-abas form { margin: 0; }
+.obs-agente { display: block; margin-top: .8rem; }
+.obs-agente textarea { width: 100%; resize: vertical; font-family: inherit; }
+.obs-agente-int { background: #f4f7ff; border-left: 3px solid #8fb3ff; padding: .35rem .6rem; margin: .2rem 0 .6rem; white-space: pre-line; }
+.grupo-campos.agente-gc { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: .6rem; }

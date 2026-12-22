@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.93"
+VERSAO = "5.94"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -854,7 +854,7 @@ def init_db():
                           ("pagamento_liberado_obs", "TEXT"), ("historico", "INTEGER NOT NULL DEFAULT 0"),
                           ("nf_liberada", "INTEGER"), ("cadastro_concluido_em", "TEXT"), ("data_liberacao_coleta", "TEXT"),
                           ("liberacao_coleta_dispensada", "INTEGER"),
-                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"), ("exigencia", "TEXT"),
+                          ("agente_enviado_em", "TEXT"), ("agente_enviado_por", "INTEGER"), ("aeroporto_chegada", "TEXT"), ("numero_hawb", "TEXT"), ("exigencia", "TEXT"), ("obs_agente", "TEXT"),
                           ("despachante_enviado_em", "TEXT"), ("despachante_enviado_por", "INTEGER"), ("data_pedido", "TEXT"),
                           ("duimp_banco_em", "TEXT"), ("duimp_banco_por", "INTEGER"),
                           ("duimp_dispensada", "INTEGER"), ("chave_duimp", "TEXT"), ("chave_duimp_dispensada", "INTEGER"),
@@ -1271,7 +1271,7 @@ def restringir_relatorios():
 
 
 # v5.93: o agente de carga (parceiro externo) só usa a tela dele; nada mais da plataforma
-ENDPOINTS_AGENTE = {"agente", "agente_salvar", "logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta",
+ENDPOINTS_AGENTE = {"agente", "agente_salvar", "agente_grupo", "logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta",
                     "adicionar_conta", "remover_conta_salva"}
 
 
@@ -3281,13 +3281,41 @@ def eh_do_agente(r, nome):
     return bool(nome) and bool(re.search(r"(?<!\w)" + re.escape(nome) + r"(?!\w)", r["agente_carga"] or "", re.I))
 
 
-def invoices_do_agente(nome):
-    return [r for r in todos_invoices() if eh_do_agente(r, nome) and no_radar_importacao(r) and not r["cancelado_em"]]
+def todos_do_agente(nome):
+    return [r for r in todos_invoices() if eh_do_agente(r, nome) and not r["cancelado_em"] and not r["historico"]]
+
+
+def invoices_do_agente(nome, todos=None):
+    """v5.94: em andamento para o agente = no radar da Importação e ainda sem o ETA real (chegada real no Brasil)."""
+    todos = todos if todos is not None else todos_do_agente(nome)
+    return [r for r in todos if no_radar_importacao(r) and not r["eta_real"]]
+
+
+def concluidos_do_agente(nome, todos=None):
+    """v5.94: concluídos para o agente = com o ETA real (data real de chegada) preenchido."""
+    todos = todos if todos is not None else todos_do_agente(nome)
+    return sorted([r for r in todos if r["eta_real"]], key=lambda r: r["eta_real"], reverse=True)
+
+
+def grupos_do_agente(ativos):
+    """v5.94: grupos de consolidação que o agente vê: os dos seus invoices em andamento e os vazios que ele criou."""
+    grupos = {}
+    for r in ativos:
+        k = chave_grupo(r["grupo_consolidacao"])
+        if k:
+            grupos.setdefault(k, {"nome": " ".join(r["grupo_consolidacao"].split()), "membros": []})["membros"].append(r)
+    vazios = set(grupos_vazios())
+    for row in get_db().execute("SELECT nome FROM grupos_consolidacao WHERE criado_por = ? ORDER BY id DESC", (g.usuario["id"],)):
+        if row["nome"] in vazios and chave_grupo(row["nome"]) not in grupos:
+            grupos[chave_grupo(row["nome"])] = {"nome": row["nome"], "membros": [], "vazio": True}
+    return sorted(grupos.values(), key=lambda x: (not x.get("vazio"), x["nome"]))
 
 
 def status_agente(r):
     if r["situacao"] == "CRIACAO":
         return "Cadastro em andamento na Quinelato", "neutro"
+    if r["eta_real"]:
+        return "Concluído", "verde"
     if r["situacao"] in ETAPAS_AGENTE:
         falta = etapa_faltando(r, r["situacao"])
         return ("Aguardando coleta" if r["situacao"] == "COLETA" else "Aguardando embarque"), "amarelo" if falta else "verde"
@@ -3300,9 +3328,15 @@ def agente():
     if g.usuario["perfil"] != "agente":
         abort(403)
     nome = g.usuario["agente_nome"]
-    lista = invoices_do_agente(nome)
+    todos = todos_do_agente(nome)
+    ativos = invoices_do_agente(nome, todos)
+    concluidos = concluidos_do_agente(nome, todos)
+    ver_concluidos = request.args.get("concluidos") == "1"
+    lista = concluidos if ver_concluidos else ativos
     db = get_db()
-    rotulos = ["Etapa " + TITULO_ETAPA[e] + " atualizada" for e in ETAPAS_AGENTE] + ["Aeroporto de chegada informado"]
+    rotulos = ["Etapa " + TITULO_ETAPA[e] + " atualizada" for e in ETAPAS_AGENTE] + [
+        "Aeroporto de chegada informado", "Observação do agente atualizada", "Invoice adicionado ao grupo de consolidação",
+        "Invoice retirado do grupo de consolidação", "Coleta/Embarque preenchidos pelo grupo de consolidação"]
     historico = {}
     if lista:
         ids = [r["id"] for r in lista]
@@ -3314,7 +3348,74 @@ def agente():
     for r in lista:
         r["status_agente"] = status_agente(r)
     return render_template("agente.html", lista=lista, nome=nome, historico=historico, ETAPAS_AGENTE=ETAPAS_AGENTE,
-                           AEROPORTOS=AEROPORTOS, aberto=request.args.get("aberto", type=int))
+                           AEROPORTOS=AEROPORTOS, aberto=request.args.get("aberto", type=int), ver_concluidos=ver_concluidos,
+                           n_ativos=len(ativos), n_concluidos=len(concluidos), CAMPOS_GRUPO=CAMPOS_GRUPO, chave_grupo=chave_grupo,
+                           grupos=[] if ver_concluidos else grupos_do_agente(ativos),
+                           elegiveis=invoices_para_grupo(ativos))
+
+
+@app.route("/agente/grupo", methods=["POST"])
+@login_obrigatorio
+def agente_grupo():
+    """v5.94: o agente cria e mexe nos grupos de consolidação dos seus processos (mesmas regras da aba Importação)."""
+    if g.usuario["perfil"] != "agente":
+        abort(403)
+    acao = request.form.get("acao")
+    ativos = invoices_do_agente(g.usuario["agente_nome"])
+    meus = {r["id"]: r for r in ativos}
+    nome = " ".join((request.form.get("grupo") or "").split())
+    visiveis = {chave_grupo(x["nome"]) for x in grupos_do_agente(ativos)}
+    volta = redirect(url_for("agente") + (ancora_grupo(nome) if nome else ""))
+    db = get_db()
+    if acao == "criar":
+        nome = proximo_grupo()
+        db.execute("INSERT INTO grupos_consolidacao (nome, criado_por, criado_em) VALUES (?, ?, ?)", (nome, g.usuario["id"], agora()))
+        db.commit()
+        flash(f"Grupo de consolidação {nome} criado. Adicione os processos a ele.", "ok")
+        return redirect(url_for("agente") + ancora_grupo(nome))
+    if chave_grupo(nome) not in visiveis:
+        abort(404)
+    if acao == "adicionar":
+        r = meus.get(request.form.get("invoice_id", type=int) or 0)
+        if r is None or not invoices_para_grupo([r]):
+            flash("Este processo não pode entrar no grupo: já tem ETD planejado ou já está em outro grupo.", "erro")
+            return volta
+        db.execute("UPDATE invoices SET grupo_consolidacao = ? WHERE id = ?", (nome, r["id"]))
+        registrar_evento(r["id"], "Invoice adicionado ao grupo de consolidação", f"Grupo {nome}")
+        db.commit()
+        flash(f"{r['numero']} adicionado ao grupo {nome}.", "ok")
+    elif acao == "remover":
+        r = meus.get(request.form.get("invoice_id", type=int) or 0)
+        if r is None or chave_grupo(r["grupo_consolidacao"]) != chave_grupo(nome):
+            abort(404)
+        if not db.execute("SELECT 1 FROM grupos_consolidacao WHERE nome = ?", (nome,)).fetchone():
+            db.execute("INSERT INTO grupos_consolidacao (nome, criado_por, criado_em) VALUES (?, ?, ?)", (nome, g.usuario["id"], agora()))
+        db.execute("UPDATE invoices SET grupo_consolidacao = NULL WHERE id = ?", (r["id"],))
+        registrar_evento(r["id"], "Invoice retirado do grupo de consolidação", f"Grupo {nome}")
+        db.commit()
+        flash(f"{r['numero']} retirado do grupo {nome}.", "ok")
+    elif acao == "excluir":
+        if nome in grupos_vazios() and db.execute("SELECT 1 FROM grupos_consolidacao WHERE nome = ? AND criado_por = ?",
+                                                  (nome, g.usuario["id"])).fetchone():
+            db.execute("DELETE FROM grupos_consolidacao WHERE nome = ?", (nome,))
+            db.commit()
+            flash(f"Grupo de consolidação {nome} excluído.", "ok")
+            return redirect(url_for("agente"))
+        flash("Só um grupo sem processos, criado por você, pode ser excluído.", "erro")
+    elif acao == "preencher":
+        membros = membros_grupo(ativos, chave_grupo(nome))
+        erro, atualizados, pulados = preencher_grupo(membros, request.form)
+        if erro:
+            flash(erro, "erro")
+        elif atualizados:
+            flash(f"Grupo {nome}: datas aplicadas em {len(atualizados)} processo(s): {', '.join(atualizados)}.", "ok")
+        else:
+            flash(f"Grupo {nome}: nenhuma alteração (os processos já tinham essas datas).", "ok")
+        if pulados:
+            flash(f"Não atualizados (cadastro em andamento na Quinelato): {', '.join(pulados)}.", "erro")
+    else:
+        abort(400)
+    return volta
 
 
 @app.route("/agente/<int:id>/salvar", methods=["POST"])
@@ -3323,10 +3424,13 @@ def agente_salvar(id):
     """O agente salva o aeroporto e os campos de Coleta e Embarque (mesmas regras e histórico da Importação)."""
     if g.usuario["perfil"] != "agente":
         abort(403)
-    r = next((x for x in invoices_do_agente(g.usuario["agente_nome"]) if x["id"] == id), None)
+    nome = g.usuario["agente_nome"]
+    todos = todos_do_agente(nome)
+    permitidos = invoices_do_agente(nome, todos) + concluidos_do_agente(nome, todos)
+    r = next((x for x in permitidos if x["id"] == id), None)
     if r is None:
         abort(404)
-    volta = redirect(url_for("agente", aberto=id) + f"#inv-{id}")
+    volta = redirect(url_for("agente", aberto=id, concluidos=1 if r["eta_real"] else None) + f"#inv-{id}")
     falta_cadastro = criacao_faltando(r)
     if falta_cadastro:
         flash(f"{r['numero']}: o cadastro ainda está em andamento na Quinelato; tente mais tarde.", "erro")
@@ -3339,6 +3443,12 @@ def agente_salvar(id):
         db.execute("UPDATE invoices SET aeroporto_chegada = ? WHERE id = ?", (aeroporto, id))
         registrar_evento(id, "Aeroporto de chegada informado", f"{r['aeroporto_chegada'] or '—'} → {aeroporto or '—'}")
         db.commit()
+    if "obs_agente" in request.form:  # v5.94: observação livre do agente (a equipe interna também vê)
+        obs = request.form.get("obs_agente", "").replace("\r\n", "\n").strip()[:2000] or None
+        if obs != r["obs_agente"]:
+            db.execute("UPDATE invoices SET obs_agente = ? WHERE id = ?", (obs, id))
+            registrar_evento(id, "Observação do agente atualizada", obs or "— (apagada)")
+            db.commit()
     erros = []
     for etapa in ETAPAS_AGENTE:
         erro, _novos = aplicar_etapa(r, etapa, request.form)
@@ -3347,7 +3457,10 @@ def agente_salvar(id):
     for e in erros:
         flash(f"{r['numero']}: {e} Nada desta etapa foi salvo.", "erro")
     if not erros:
-        flash(f"{r['numero']} salvo.", "ok")
+        concluiu = carregar_invoice(id)["eta_real"] and not r["eta_real"]
+        flash(f"{r['numero']} salvo." + (" Com o ETA real preenchido, o processo foi para Concluídos." if concluiu else ""), "ok")
+    if carregar_invoice(id)["eta_real"]:
+        return redirect(url_for("agente", aberto=id, concluidos=1) + f"#inv-{id}")
     return volta
 
 
@@ -3726,17 +3839,31 @@ def importacao_grupo():
     if not membros:
         flash("Nenhum invoice em andamento neste grupo de consolidação.", "erro")
         return volta
+    erro, atualizados, pulados = preencher_grupo(membros, request.form)
+    if erro:
+        flash(erro, "erro")
+        return volta
+    grupo = membros[0]["grupo_consolidacao"].strip()
+    if atualizados:
+        flash(f"Grupo {grupo}: Coleta/Embarque atualizados em {len(atualizados)} invoice(s): {', '.join(atualizados)}.", "ok")
+    else:
+        flash(f"Grupo {grupo}: nenhuma alteração (os invoices já tinham essas datas).", "ok")
+    if pulados:
+        flash(f"Não atualizados por estarem com o cadastro incompleto: {', '.join(pulados)}.", "erro")
+    return volta
+
+
+def preencher_grupo(membros, form_in):
+    """Aplica as datas preenchidas (Coleta/Embarque) a todos os membros do grupo. → (erro, atualizados, pulados)."""
     informados = {}
     for _e, campo, rotulo in CAMPOS_GRUPO:
-        v = request.form.get(campo, "").strip()
+        v = form_in.get(campo, "").strip()
         if v:
             if not data_valida(v):
-                flash(f"{rotulo}: data inválida. Nada foi salvo.", "erro")
-                return volta
+                return f"{rotulo}: data inválida. Nada foi salvo.", [], []
             informados[campo] = data_valida(v)
     if not informados:
-        flash("Preencha ao menos uma data para aplicar ao grupo.", "erro")
-        return volta
+        return "Preencha ao menos uma data para aplicar ao grupo.", [], []
     atualizados, pulados = [], []
     for r in membros:
         if criacao_faltando(r):
@@ -3758,14 +3885,7 @@ def importacao_grupo():
                              f"Grupo {r['grupo_consolidacao'].strip()}")
             get_db().commit()
             atualizados.append(r["numero"])
-    grupo = membros[0]["grupo_consolidacao"].strip()
-    if atualizados:
-        flash(f"Grupo {grupo}: Coleta/Embarque atualizados em {len(atualizados)} invoice(s): {', '.join(atualizados)}.", "ok")
-    else:
-        flash(f"Grupo {grupo}: nenhuma alteração (os invoices já tinham essas datas).", "ok")
-    if pulados:
-        flash(f"Não atualizados por estarem com o cadastro incompleto: {', '.join(pulados)}.", "erro")
-    return volta
+    return None, atualizados, pulados
 
 
 @app.route("/importacao/<int:id>", methods=["POST"])

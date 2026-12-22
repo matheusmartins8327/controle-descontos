@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.93)
+# Controle de Invoices e Descontos (v5.94)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -521,6 +521,8 @@ v5.91: **Quantidade do invoice na tabela de itens** — na tela de relatórios d
 v5.92: **Uma linha por cota nos defeitos da qualidade** — nos relatórios de qualidade, uma falha do MEGA com várias cotas (ex.: "CORRIGIR COTA C, D, F") passa a virar um defeito para cada cota ("CORRIGIR COTA C", "CORRIGIR COTA D", "CORRIGIR COTA F"): na escolha do defeito de cada foto, na tabela de não conformidades e no PDF. Assim a foto da cota C vai para a linha da cota C. A tradução para o inglês vem da que já existe nos Termos de tradução ("Correct dimension C, D, F" → "Correct dimension C"), sem precisar cadastrar nada. O relatório de desconto continua igual.
 
 v5.93: **Perfil Agente de carga (parceiro externo)** — novo perfil de usuário para o agente de carga. Ao criar o usuário em Usuários, escolha o perfil "Agente de carga" e informe o nome do agente como a Importação escreve no campo "Agente de carga" do invoice (ex.: FOX). O agente entra direto na tela "Meus processos" e não acessa mais nada da plataforma. Ele vê só os processos em andamento em que a Importação informou o nome dele como agente de carga, com número do invoice, fornecedor, grupo de consolidação e situação (sem valores, itens, despachante, desembaraço ou transporte terrestre). Ele preenche o aeroporto de chegada e as datas de Coleta e Embarque, com as mesmas regras da aba Importação. Toda alteração fica no histórico do processo, visível para o agente e para a equipe interna. Em todo o sistema, o histórico das etapas passou a mostrar a data anterior e a nova (ex.: "Data real de coleta: 10/11/2026 → 12/11/2026").
+
+v5.94: **Agente de carga: concluídos, grupos de consolidação e observações** — na tela do agente, o processo passa para "Concluído" quando ele preenche o ETA real (data real de chegada). O botão "Ver concluídos" mostra esses processos, que ainda podem ser corrigidos. O agente também cria grupos de consolidação, adiciona e retira os seus processos, exclui um grupo vazio criado por ele e preenche as datas de Coleta e Embarque para o grupo todo. Cada processo ganhou o campo "Observações" do agente: a equipe interna vê o texto na tela do invoice e na aba Importação, e toda alteração entra no histórico.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
