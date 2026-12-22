@@ -37,6 +37,11 @@ CLASSE_SITUACAO = {PENDENTE: "q-pendente", DESATUALIZADO: "q-pendente", PREPARAC
 PRAZO_INSPECAO_DIAS = 60  # v5.64: prazo da inspeção a partir da data real de chegada na fábrica
 FALTA_MEDICAO = "Relatório de medição"
 FALTA_INSPECAO = "Inspeção de recebimento (Agregador MEGA)"
+# v5.90: só parte da quantidade do invoice foi inspecionada (o MEGA pode dividir o lote em blocos)
+FALTA_INSPECAO_PARCIAL = "Inspeção de recebimento incompleta"
+ROTULO_FALTA = {FALTA_MEDICAO: "medição", FALTA_INSPECAO: "inspeção de receb.", FALTA_INSPECAO_PARCIAL: "inspeção incompleta"}
+ROTULO_FALTA_LISTA = {FALTA_MEDICAO: "sem medição", FALTA_INSPECAO: "sem inspeção de recebimento",
+                      FALTA_INSPECAO_PARCIAL: "com inspeção incompleta"}
 
 
 def norm_produto(p):

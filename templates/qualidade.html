@@ -96,7 +96,7 @@
         {% set pr = c.get(qld.PREPARACAO, 0) + c.get(qld.DEVOLVIDO, 0) %}
         {% set ap = c.get(qld.PENDENTE, 0) %}
         <td>{% if c.get(qld.AGUARDANDO) %}<span class="q-sit q-espera">{{ c[qld.AGUARDANDO] }}</span>
-          <small>{% for f, n in (c.get('_faltas') or {}).items() %}{{ n }} sem {{ 'medição' if f == qld.FALTA_MEDICAO else 'inspeção de recebimento' }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</td>
+          <small>{% for f, n in (c.get('_faltas') or {}).items() %}{{ n }} {{ qld.ROTULO_FALTA_LISTA.get(f, f) }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</td>
         <td class="num">{% if pr %}<span class="q-sit q-preparo">{{ pr }}</span>{% endif %}{% if c.get(qld.DEVOLVIDO) %} <small title="Devolvidos ao CQR">({{ c[qld.DEVOLVIDO] }} dev.)</small>{% endif %}</td>
         <td class="num">{% if ap %}<span class="q-sit q-pendente">{{ ap }}</span>{% endif %}</td>
         <td class="num">{{ c.get(qld.ENVIADO) or '' }}{% if c.get(qld.APROVADO) %} <small class="q-sit q-ok" title="Aprovados, aguardando o envio ao fornecedor">{{ c[qld.APROVADO] }} aprovado(s)</small>{% endif %}</td>

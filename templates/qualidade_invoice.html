@@ -47,7 +47,7 @@
           {% if pode_fotos and it.situacao != qld.ENVIADO %}<label><input type="checkbox" data-produto="{{ it.produto }}" class="q-inspecionar" {{ 'checked' if it.inspecionar }}> {{ 'Sim' if it.inspecionar else 'Não' }}</label>
           {% else %}{{ 'Sim' if it.inspecionar else 'Não' }}{% endif %}</td>
         <td data-filtro="{{ it.situacao }}"><span class="q-sit {{ it.classe }}" {% if it.bloqueios %}title="{{ it.bloqueios|join(' · ') }}"{% endif %}>{{ it.situacao }}</span>
-          {% if it.situacao == qld.AGUARDANDO %}<br><small title="{{ it.faltando|join(', ') }}">Falta: {% for f in it.faltando %}{{ 'medição' if f == qld.FALTA_MEDICAO else 'inspeção de receb.' }}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</td>
+          {% if it.situacao == qld.AGUARDANDO %}<br><small title="{{ it.faltando|join(', ') }}">Falta: {% for f in it.faltando %}{{ qld.ROTULO_FALTA.get(f, f) }}{% if f == qld.FALTA_INSPECAO_PARCIAL and it.insp_parcial %} ({{ it.insp_parcial[0]|qtd }} de {{ it.insp_parcial[1]|qtd }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</td>
         <td class="acoes-lanc"><a class="btn pequeno {{ 'primario' if (it.situacao == qld.PENDENTE and admin) or (it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO) and pode_fotos and not admin) }}" href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}">Abrir</a>
           {% if it.gera %}<a class="btn pequeno" href="{{ url_for('qualidade_pdf', iid=r.id, produto=it.produto) }}" target="_blank">PDF</a>{% endif %}</td>
       </tr>
@@ -85,7 +85,7 @@ document.querySelectorAll('.q-inspecionar').forEach((c) => c.addEventListener('c
     sit.innerHTML = '';
     const sp = document.createElement('span'); sp.className = 'q-sit ' + d.classe; sp.textContent = d.situacao; sit.appendChild(sp);
     if (d.faltando.length) {
-      const sm = document.createElement('small'); sm.title = d.faltando.join(', '); sm.textContent = 'Falta: ' + d.faltando.map((f) => f === '{{ qld.FALTA_MEDICAO }}' ? 'medição' : 'inspeção de receb.').join(', ');
+      const sm = document.createElement('small'); sm.title = d.faltando.join(', '); const rot = {{ qld.ROTULO_FALTA|tojson }}; sm.textContent = 'Falta: ' + d.faltando.map((f) => rot[f] || f).join(', ');
       sit.appendChild(document.createElement('br')); sit.appendChild(sm);
     }
     const marca = tr.querySelector('.q-marca');

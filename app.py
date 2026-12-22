@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.89"
+VERSAO = "5.90"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10773,6 +10773,14 @@ def q_item(r, produto, eventos=None, historico=False):
     faltando = []
     if not evs:
         faltando.append(qld.FALTA_INSPECAO)
+    # v5.90: o relatório só é liberado quando toda a quantidade do item no invoice foi inspecionada
+    qtd_inv = sum((x["quantidade"] or 0) for x in r["itens"] if qld.norm_produto(x["codigo"] or "") == produto) if item_inv else 0
+    insp_parcial = None
+    if evs and qtd_inv and bruto["inspecionado"] < qtd_inv - 1e-9:
+        insp_parcial = (bruto["inspecionado"], qtd_inv)
+        faltando.append(qld.FALTA_INSPECAO_PARCIAL)
+        avisos.append(f"Inspecionadas {fmt_qtd(bruto['inspecionado'])} de {fmt_qtd(qtd_inv)} peça(s) do invoice: o relatório só é "
+                      "liberado quando a quantidade toda for inspecionada no MEGA")
     if not rcq and not (rel and rel["medicao_dispensada_em"]):
         faltando.append(qld.FALTA_MEDICAO)
     nao_inspecionar = bool(rel and rel["sem_inspecao_em"])  # v5.70: item desmarcado = não será inspecionado
@@ -10808,7 +10816,7 @@ def q_item(r, produto, eventos=None, historico=False):
            "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
            "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora, "faltando": faltando,
-           "inspecionar": not nao_inspecionar,
+           "inspecionar": not nao_inspecionar, "insp_parcial": insp_parcial,
            # bloqueios que o CQR resolve (a tradução dos termos é da Engenharia de Processos e só trava a aprovação)
            "bloqueios_cqr": [b for b in bloqueios if not b.startswith("Termo(s) sem tradução")],
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}
