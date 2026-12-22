@@ -63,6 +63,9 @@
     <span class="seta">▾</span>
   </summary>
   <div class="pl-corpo">
+    {# v5.95: o agente vê o documento do invoice #}
+    <p class="pl-link">Documento do invoice:
+      {% for a in r.invoice_arquivos %}<a href="{{ url_for('arquivo_ver', aid=a.id) }}" target="_blank" rel="noopener">📄 {{ a.nome }}</a>{{ ' · ' if not loop.last }}{% else %}<span class="vazio">ainda não anexado pela Quinelato</span>{% endfor %}</p>
     {% if r.situacao == 'CRIACAO' %}
     <div class="aviso-box">O cadastro deste processo ainda está em andamento na Quinelato. Os campos ficam disponíveis assim que ele for concluído.</div>
     {% else %}

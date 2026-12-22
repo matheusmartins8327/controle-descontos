@@ -5,7 +5,7 @@
   <div>
     <h1 class="ver-nome">{{ a.nome }}</h1>
     <p class="sub">{{ origem[:1]|upper }}{{ origem[1:] }}{% if descricao and descricao != origem %} · {{ descricao }}{% endif %}
-      {% if invoice_id %} · invoice <a href="{{ url_for('invoice_detalhe', id=invoice_id) }}">{{ invoice_numero }}</a>{% endif %}
+      {% if invoice_id %} · invoice <a href="{{ url_for('agente', aberto=invoice_id) ~ '#inv-' ~ invoice_id if g.usuario.perfil == 'agente' else url_for('invoice_detalhe', id=invoice_id) }}">{{ invoice_numero }}</a>{% endif %}
       · {{ a.tamanho|tamanho }} · anexado por {{ a.usuario or '—' }} em {{ a.enviado_em|data }}</p>
   </div>
   <a class="btn primario" href="{{ url_for('arquivo_baixar', aid=a.id, baixar=1) }}">

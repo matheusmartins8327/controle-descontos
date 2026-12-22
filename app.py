@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.94"
+VERSAO = "5.95"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1275,10 +1275,27 @@ ENDPOINTS_AGENTE = {"agente", "agente_salvar", "agente_grupo", "logout", "minha_
                     "adicionar_conta", "remover_conta_salva"}
 
 
+ENDPOINTS_ARQUIVO_AGENTE = {"arquivo_baixar", "arquivo_ver"}
+
+
+def arquivo_do_agente(aid):
+    """v5.95: o agente abre só o documento do invoice (anexo da etapa de cadastro) dos seus processos."""
+    a = get_db().execute("SELECT origem, origem_id FROM arquivos WHERE id = ?", (aid,)).fetchone()
+    if a is None or a["origem"] != "invoice":
+        return False
+    nome = g.usuario["agente_nome"]
+    todos = todos_do_agente(nome)
+    return any(r["id"] == a["origem_id"] for r in invoices_do_agente(nome, todos) + concluidos_do_agente(nome, todos))
+
+
 @app.before_request
 def restringir_agente():
     if g.usuario is None or g.usuario["perfil"] != "agente" or (request.endpoint or "") in ENDPOINTS_AGENTE:
         return None
+    if request.endpoint in ENDPOINTS_ARQUIVO_AGENTE and request.method == "GET":
+        if arquivo_do_agente((request.view_args or {}).get("aid") or 0):
+            return None
+        abort(404)
     if request.method == "POST":
         abort(403)
     return redirect(url_for("agente"))
