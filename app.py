@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.90"
+VERSAO = "5.91"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -10817,6 +10817,7 @@ def q_item(r, produto, eventos=None, historico=False):
            "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora, "faltando": faltando,
            "inspecionar": not nao_inspecionar, "insp_parcial": insp_parcial,
+           "qtd_invoice": qtd_inv if item_inv else None,  # v5.91: quantidade do item no invoice (comparação na tela)
            # bloqueios que o CQR resolve (a tradução dos termos é da Engenharia de Processos e só trava a aprovação)
            "bloqueios_cqr": [b for b in bloqueios if not b.startswith("Termo(s) sem tradução")],
            "pct_cd": (q["C"] + q["D"]) / c["inspecionado"] if c["inspecionado"] else None}

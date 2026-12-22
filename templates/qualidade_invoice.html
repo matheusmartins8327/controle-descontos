@@ -27,6 +27,7 @@
   <table class="tabela-filtro q-itens" data-rotulo="itens">
     <thead><tr>{% if admin or pode_fotos %}<th data-filtro="nenhum"><input type="checkbox" title="Marcar todos" onclick="document.querySelectorAll('.q-marca').forEach(c => c.checked = this.checked)"></th>{% endif %}
       <th data-filtro="texto">Item</th><th data-filtro="texto">Descrição</th>
+      <th class="num" data-filtro="nenhum" data-tipo="numero" title="Quantidade do item no invoice">Qtd. no invoice</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero">Inspecio&shy;nadas</th>
       <th class="num" data-filtro="nenhum">A</th><th class="num" data-filtro="nenhum">B</th><th class="num" data-filtro="nenhum">C</th><th class="num" data-filtro="nenhum">D</th>
       <th class="num" data-filtro="nenhum" data-tipo="numero">Fotos</th>
@@ -39,7 +40,8 @@
         {% if admin or pode_fotos %}<td>{% if (admin and it.situacao == qld.PENDENTE) or (pode_fotos and it.situacao in (qld.PREPARACAO, qld.DEVOLVIDO)) %}<input type="checkbox" class="q-marca" name="produto" value="{{ it.produto }}">{% endif %}</td>{% endif %}
         <td><a href="{{ url_for('qualidade_item', iid=r.id, produto=it.produto) }}"><strong>{{ it.produto }}</strong></a></td>
         <td>{{ it.descricao or it.descricao_mega or '—' }}</td>
-        <td class="num" data-ordem="{{ it.c.inspecionado }}">{{ it.c.inspecionado|qtd if it.eventos else '—' }}</td>
+        <td class="num" data-ordem="{{ it.qtd_invoice or 0 }}">{{ it.qtd_invoice|qtd if it.qtd_invoice else '—' }}</td>
+        <td class="num{{ ' q-insp-parcial' if it.insp_parcial }}" data-ordem="{{ it.c.inspecionado }}"{% if it.insp_parcial %} title="Inspeção incompleta: faltam {{ (it.insp_parcial[1] - it.insp_parcial[0])|qtd }} peça(s)"{% endif %}>{{ it.c.inspecionado|qtd if it.eventos else '—' }}</td>
         {% for c in ['A','B','C','D'] %}<td class="num">{{ q[c]|qtd if q[c] else '' }}</td>{% endfor %}
         <td class="num">{{ it.fotos|length or '' }}</td>
         <td class="num" title="{{ it.medidas_qtd|qtd if it.medidas_qtd else '' }} peça(s) medida(s)">{{ it.rcq|length or '' }}{% if it.med_fora %} <span class="q-sit q-pendente">fora</span>{% endif %}</td>
