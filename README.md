@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.91)
+# Controle de Invoices e Descontos (v5.92)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -517,6 +517,8 @@ v5.89: **Item 100% A também tem relatório de qualidade** — nos Relatórios d
 v5.90: **Relatório de qualidade só com o item inspecionado por completo** — como o MEGA pode dividir o lote de um item em vários blocos, o relatório de qualidade de um item só é liberado quando a quantidade inspecionada alcança a quantidade do item no invoice. Até lá o item fica em "Aguardando dados" com "Falta: inspeção incompleta (50 de 100)", e na lista dos invoices aparece "N com inspeção incompleta". Quando os blocos restantes são importados do MEGA, o item segue sozinho para "Em preparação". Itens que não estão cadastrados no invoice (sem quantidade para comparar) não são travados.
 
 v5.91: **Quantidade do invoice na tabela de itens** — na tela de relatórios de qualidade do invoice, a nova coluna "Qtd. no invoice" (à esquerda de "Inspecionadas") mostra a quantidade de cada item no invoice para comparar com o que já foi inspecionado. Quando a inspeção ainda está incompleta, o número de inspecionadas fica em laranja (passe o mouse para ver quantas peças faltam).
+
+v5.92: **Uma linha por cota nos defeitos da qualidade** — nos relatórios de qualidade, uma falha do MEGA com várias cotas (ex.: "CORRIGIR COTA C, D, F") passa a virar um defeito para cada cota ("CORRIGIR COTA C", "CORRIGIR COTA D", "CORRIGIR COTA F"): na escolha do defeito de cada foto, na tabela de não conformidades e no PDF. Assim a foto da cota C vai para a linha da cota C. A tradução para o inglês vem da que já existe nos Termos de tradução ("Correct dimension C, D, F" → "Correct dimension C"), sem precisar cadastrar nada. O relatório de desconto continua igual.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

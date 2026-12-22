@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.91"
+VERSAO = "5.92"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -819,6 +819,15 @@ def init_db():
                     db.execute("INSERT OR IGNORE INTO qualidade_ocultos_termos (invoice_id, produto, termo, criado_por, criado_em)"
                                " VALUES (?, ?, ?, ?, ?)", (iid, prod, k, por, em))
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v492_termos', datetime('now'))")
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v592_cotas'").fetchone() is None:
+            # v5.92: defeito oculto com várias cotas ("CORRIGIR COTA C, D, F") passa a ocultar cada cota
+            for x in db.execute("SELECT * FROM qualidade_ocultos_termos").fetchall():
+                partes = [k for _t, k in qld.termos(x["termo"])]
+                if len(partes) > 1:
+                    for k in partes:
+                        db.execute("INSERT OR IGNORE INTO qualidade_ocultos_termos (invoice_id, produto, termo, criado_por, criado_em)"
+                                   " VALUES (?, ?, ?, ?, ?)", (x["invoice_id"], x["produto"], k, x["criado_por"], x["criado_em"]))
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v592_cotas', '1')")
         # versão 3.1: código do item
         if "codigo" not in {r[1] for r in db.execute("PRAGMA table_info(invoice_itens)")}:
             db.execute("ALTER TABLE invoice_itens ADD COLUMN codigo TEXT")
@@ -10667,7 +10676,7 @@ def q_rel_salvar(iid, produto, **campos):
 
 def q_glossario():
     if "q_glos" not in g:
-        g.q_glos = glossario()
+        g.q_glos = qld.GlossarioQualidade(glossario())  # v5.92: tradução de cada cota a partir do termo com várias cotas
     return g.q_glos
 
 
@@ -10933,7 +10942,7 @@ def q_termos_base():
     uso, textos = Counter(), {}
     for e in get_db().execute("SELECT COALESCE(comentario_original, comentario) AS com, COUNT(*) AS n FROM inspecao_eventos"
                               " WHERE COALESCE(categoria_original, categoria) IN ('B', 'C', 'D') GROUP BY com"):
-        for texto, k in insp.termos(e["com"]):
+        for texto, k in qld.termos(e["com"]):  # v5.92: um termo por cota
             if k not in insp.SEM_DEFEITO:
                 uso[k] += e["n"]
                 textos.setdefault(k, Counter())[texto] += e["n"]

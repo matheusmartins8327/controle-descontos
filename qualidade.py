@@ -53,6 +53,65 @@ def chave(texto):
 
 
 # ---------------------------------------------------------------------------
+# v5.92: termos com várias cotas ("CORRIGIR COTA C, D, F") viram um defeito por cota ("CORRIGIR COTA C", "… D", "… F"),
+# para cada foto ir à cota certa. A tradução vem do glossário: a do termo da cota sozinha, se existir, senão a do termo
+# com várias cotas ("Correct dimension C, D, F" → "Correct dimension C").
+# ---------------------------------------------------------------------------
+_SEP_COTAS = r"\s*(?:,|\bE\b|&|\bAND\b)\s*"
+RE_COTAS_PT = re.compile(r"^(.*\bCOTA)S?\s+([A-Z0-9]{1,3}(?:" + _SEP_COTAS + r"[A-Z0-9]{1,3})+)$")
+RE_COTA_PT = re.compile(r"^(.*\bCOTA)S?\s+([A-Z0-9]{1,3})$")
+RE_COTAS_EN = re.compile(r"^(.*?)\s+([A-Z0-9]{1,3}(?:" + _SEP_COTAS + r"[A-Z0-9]{1,3})*)$", re.I)
+
+
+def _letras(txt):
+    return [x for x in re.split(_SEP_COTAS, txt.upper()) if x]
+
+
+def termos(comentario):
+    """Como inspecoes.termos, mas com um termo por cota."""
+    saida = []
+    for texto, k in insp.termos(comentario):
+        m = RE_COTAS_PT.match(k)
+        if not m:
+            saida.append((texto, k))
+            continue
+        for L in _letras(m.group(2)):
+            novo = f"{m.group(1)} {L}"
+            saida.append((novo, insp.chave_termo(novo)))
+    return saida
+
+
+class GlossarioQualidade(dict):
+    """Glossário dos relatórios de qualidade: acha a tradução da cota sozinha a partir do termo com várias cotas."""
+    def __init__(self, base):
+        super().__init__(base)
+        self.prefixos = {}  # "CORRIGIR COTA" -> "Correct dimension"
+        for k, en in base.items():
+            m = RE_COTAS_PT.match(k) or RE_COTA_PT.match(k)
+            n = RE_COTAS_EN.match(str(en or "").strip())
+            if m and n and _letras(n.group(2)) == _letras(m.group(2)):
+                self.prefixos.setdefault(m.group(1), n.group(1))
+
+    def get(self, k, padrao=None):
+        v = dict.get(self, k)
+        if v:
+            return v
+        m = RE_COTA_PT.match(k or "")
+        if m and m.group(1) in self.prefixos:
+            return f"{self.prefixos[m.group(1)]} {m.group(2)}"
+        return padrao
+
+    def __getitem__(self, k):
+        v = self.get(k)
+        if v is None:
+            raise KeyError(k)
+        return v
+
+    def __contains__(self, k):
+        return self.get(k) is not None
+
+
+# ---------------------------------------------------------------------------
 # Contagem
 # ---------------------------------------------------------------------------
 def contar(eventos, ocultos=()):
@@ -77,7 +136,7 @@ def contar(eventos, ocultos=()):
             continue
         ids = set()
         em_ordem = []  # v5.71: ordem em que a falha foi escrita no MEGA (para o conjunto de defeitos)
-        for texto, k in insp.termos(e.get("comentario")):
+        for texto, k in termos(e.get("comentario")):
             if k not in insp.SEM_DEFEITO:
                 ids.add(k)
                 textos.setdefault(k, texto)
@@ -104,7 +163,7 @@ def termos_do_item(eventos):
     out = {}
     for e in eventos:
         if e.get("categoria") in ("B", "C", "D"):
-            for texto, k in insp.termos(e.get("comentario")):
+            for texto, k in termos(e.get("comentario")):
                 if k not in insp.SEM_DEFEITO:
                     out.setdefault(k, texto)
     return out
