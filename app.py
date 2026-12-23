@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.99"
+VERSAO = "6.00"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -879,6 +879,12 @@ def init_db():
             db.execute("UPDATE invoices SET pasta_rede_pendente = 1 WHERE data_desembaraco IS NOT NULL AND data_chegada IS NULL"
                        " AND pasta_rede_criada_em IS NULL AND COALESCE(historico, 0) = 0 AND cancelado_em IS NULL")
             db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v580_pastas_desembaraco', '1')")
+        if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v600_mega_somar'").fetchone() is None:
+            # v6.00: as importações anteriores substituíam o período; relidos somando, os arquivos da pasta devolvem o que faltar
+            # (o que já está na base não entra de novo)
+            db.execute("DELETE FROM mega_dados_vistos")
+            db.execute("DELETE FROM mega_dados_arquivos")
+            db.execute("INSERT INTO configuracoes (chave, valor) VALUES ('v600_mega_somar', '1')")
         # v5.53: momento em que a data real de chegada foi preenchida (vale para qualquer tela que grave a data). Só os
         # invoices com chegada registrada a partir da v5.53 entram nos relatórios de qualidade.
         db.execute("CREATE TRIGGER IF NOT EXISTS inv_chegada_registrada AFTER UPDATE OF data_chegada ON invoices"
@@ -5117,16 +5123,61 @@ def plano_importacao(eventos):
     return linhas
 
 
-def gravar_eventos(grupo, eventos, importacao_id, janela=None):
+def chave_comparavel(assin, internos):
+    """v6.00: assinatura sem os defeitos internos. Os eventos gravados antes de o defeito interno ser retirado da base
+    guardam a chave com o texto antigo do MEGA; sem isto, o mesmo evento pareceria novo."""
+    p = assin.split("|")
+    if len(p) < 8 or not internos:
+        return assin
+    com, crit = "|".join(p[4:-3]), p[3]
+    cat = insp.categoria_do_criterio(crit)
+    novo, nova_cat, mudou = insp.retirar_defeitos(com, cat, internos)
+    if not mudou:
+        return assin
+    if crit and nova_cat != cat:
+        crit = "15"
+    return "|".join([*p[:3], crit, str(novo or "").strip(), *p[-3:]])
+
+
+def eventos_a_somar(grupo, eventos):
+    """v6.00: [(evento, chave)] da planilha que ainda não estão na base. O arquivo diário do MEGA traz só as novidades: nada
+    da base é apagado. Eventos iguais são contados (2 iguais na planilha e 1 na base = falta 1); um evento dividido numa
+    reclassificação parcial conta uma vez."""
+    internos = defeitos_internos()
+    na_base, usadas = {}, set()
+    for e in get_db().execute("SELECT * FROM inspecao_eventos WHERE grupo = ?", (grupo,)):
+        chave = e["chave_origem"] or f"{assinatura_evento(e)}#id{e['id']}"
+        if chave in usadas:
+            continue
+        usadas.add(chave)
+        k = chave_comparavel(chave.rsplit("#", 1)[0], internos)
+        na_base[k] = na_base.get(k, 0) + 1
+    novos = []
+    for e in eventos:
+        assin = assinatura_evento(e)
+        k = chave_comparavel(assin, internos)
+        if na_base.get(k, 0) > 0:
+            na_base[k] -= 1
+            continue
+        n = 0
+        while f"{assin}#{n}" in usadas:
+            n += 1
+        usadas.add(f"{assin}#{n}")
+        novos.append((e, f"{assin}#{n}"))
+    return novos
+
+
+def gravar_eventos(grupo, eventos, importacao_id, janela=None, chaves=None):
     """Troca os eventos do grupo pelos da extração, reaproveitando as reclassificações do mesmo evento.
-    v4.75: só troca os eventos com laudo no período da planilha (janela); os anteriores ficam como estão."""
+    v4.75: só troca os eventos com laudo no período da planilha (janela); os anteriores ficam como estão.
+    v6.00: com chaves (de eventos_a_somar), só acrescenta os eventos: nada é apagado."""
     from collections import defaultdict
     db = get_db()
     # partes de cada evento original (um evento dividido numa reclassificação parcial tem várias partes)
     antigos = defaultdict(list)
     apagar, maior_ordem = [], -1
     for e in db.execute("SELECT * FROM inspecao_eventos WHERE grupo = ? ORDER BY ordem, id", (grupo,)):
-        if na_janela(e["report_date"], janela):
+        if chaves is None and na_janela(e["report_date"], janela):
             antigos[e["chave_origem"] or assinatura_evento(e) + "#0"].append(e)
             apagar.append(e["id"])
         else:
@@ -5139,7 +5190,7 @@ def gravar_eventos(grupo, eventos, importacao_id, janela=None):
                " reclass_em, reclass_motivo, importacao_id, ordem, chave_origem, comentario_original")
     for ordem, e in enumerate(eventos):
         assin = assinatura_evento(e)
-        chave = f"{assin}#{vistos[assin]}"
+        chave = chaves[ordem] if chaves is not None else f"{assin}#{vistos[assin]}"
         vistos[assin] += 1
         outros = json.dumps({k: e.get(k) for k in ("bu", "grupo_estoque", "qtde_pedida", "usuario_inclusao",
                                                    "item_inspecionado", "status_lote", "vlr_item_nf", "data_nf")},
@@ -5466,8 +5517,7 @@ def inspecoes_importar():
     ja = arquivo_mega_lido(h)
     if ja and ja["situacao"] == "IMPORTADO":  # v5.88: o mesmo arquivo já entrou (pela pasta ou por aqui)
         avisos.insert(0, f"Atenção: este mesmo arquivo já foi importado em {fmt_data(ja['lido_em'])} ({ja['nome']}). "
-                         "Importar de novo não duplica os eventos (os do período da planilha são trocados), mas só "
-                         "confirme se for de propósito.")
+                         "Importar de novo não duplica os eventos.")
     os.makedirs(PASTA_IMPORTACOES, exist_ok=True)
     for antigo in glob.glob(os.path.join(PASTA_IMPORTACOES, "*.json")):  # prévias abandonadas
         try:
@@ -5515,22 +5565,44 @@ def eventos_que_sairiam(eventos, plano):
     return saem
 
 
-def aplicar_importacao_mega(arquivo, eventos, plano, escolhidos, termos_novos):
-    """Grava os invoices escolhidos do plano (só os novos e os com mudança). Devolve (resumo, id da importação, eventos)."""
+def completar_plano(eventos, plano):
+    """v6.00: em cada invoice do plano, quantos eventos a planilha acrescenta (somar) e quantos sairiam da base (substituir)."""
+    por_grupo = {}
+    for e in eventos:
+        por_grupo.setdefault(e["grupo"], []).append(e)
+    saem = eventos_que_sairiam(eventos, plano)
+    for p in plano:
+        p["somar"] = len(eventos_a_somar(p["grupo"], por_grupo[p["grupo"]]))
+        p["saem"] = saem.get(p["grupo"], 0)
+    return plano
+
+
+def aplicar_importacao_mega(arquivo, eventos, plano, escolhidos, termos_novos, substituir=False):
+    """Grava os invoices escolhidos do plano (só os novos e os com mudança). Devolve (resumo, id da importação, eventos).
+    v6.00: por padrão só acrescenta o que falta; substituir=True troca os eventos do período de laudos da planilha."""
     db = get_db()
     por_grupo = {}
     for e in eventos:
         por_grupo.setdefault(e["grupo"], []).append(e)
     aplicar = [p for p in plano if p["grupo"] in escolhidos and p["acao"] in ("novo", "atualizar")]
-    n_ev = sum(p["eventos"] for p in aplicar)
+    somar = {}
+    if not substituir:
+        somar = {p["grupo"]: eventos_a_somar(p["grupo"], por_grupo[p["grupo"]]) for p in aplicar}
+        aplicar = [p for p in aplicar if somar[p["grupo"]]]
+    gravados = {p["grupo"]: p["eventos"] if substituir else len(somar[p["grupo"]]) for p in aplicar}
+    n_ev = sum(gravados.values())
     mid = db.execute("INSERT INTO inspecao_importacoes (arquivo, eventos, grupos, resumo, criado_por, criado_em)"
                      " VALUES (?, ?, ?, ?, ?, ?)", (arquivo, n_ev, len(aplicar), None, g.usuario["id"], agora())).lastrowid
     janela = janela_laudos(eventos)
     for p in aplicar:
-        gravar_eventos(p["grupo"], por_grupo[p["grupo"]], mid, janela)
+        if substituir:
+            gravar_eventos(p["grupo"], por_grupo[p["grupo"]], mid, janela)
+        else:
+            gravar_eventos(p["grupo"], [e for e, _c in somar[p["grupo"]]], mid, chaves=[c for _e, c in somar[p["grupo"]]])
         if p["invoice_id"]:
             registrar_evento(p["invoice_id"], "Inspeção de recebimento importada do Agregador MEGA",
-                             f"{p['eventos']} evento(s)" + (" (atualizados)" if p["acao"] == "atualizar" else ""))
+                             f"{gravados[p['grupo']]} evento(s)" + ("" if p["acao"] == "novo" else " (atualizados)" if substituir
+                                                                    else " acrescentados"))
     if termos_novos:
         db.executemany("INSERT OR IGNORE INTO traducao_termos (chave, texto_pt, texto_en, origem, atualizado_por,"
                        " atualizado_em) VALUES (?, ?, ?, 'planilha', ?, ?)",
@@ -5558,15 +5630,17 @@ def inspecoes_previa(token):
     if dados is None:
         return redirect(url_for("inspecoes"))
     eventos = dados["eventos"]
+    religar_grupos()  # v6.00: a comparação é por invoice: antes, liga ao invoice o que já dá para ligar
     avisos = dados["avisos"] + vincular_eventos(eventos)
-    plano = plano_importacao(eventos)
+    plano = completar_plano(eventos, plano_importacao(eventos))
     termos_planilha = insp.termos_das_traducoes(dados["traducoes"]) if dados["traducoes"] else {}
     existentes = set(glossario())
     termos_novos = {k: v for k, v in termos_planilha.items() if k not in existentes}
     if request.method == "POST":
         db = get_db()
         resumo, mid, n_ev = aplicar_importacao_mega(dados["arquivo"], eventos, plano, set(request.form.getlist("grupo")),
-                                                    termos_novos if request.form.get("termos") else {})
+                                                    termos_novos if request.form.get("termos") else {},
+                                                    substituir=request.form.get("modo") == "substituir")
         n_termos = resumo["termos"]
         if dados.get("hash"):  # v5.88: o arquivo fica registrado como lido (a leitura da pasta não o importa de novo)
             registrar_arquivo_mega(dados["arquivo"], dados.get("tamanho"), None, dados["hash"], "IMPORTADO",
@@ -5588,8 +5662,8 @@ def inspecoes_previa(token):
 # A pasta (ex.: OneDrive › Inspeção de Recebimento › Dados) fica no computador do usuário: o servidor não a enxerga, então o
 # navegador de quem a autorizou (Engenharia) confere a pasta e envia só os arquivos ainda não vistos, um por vez, do mais
 # antigo para o mais novo. Cada arquivo entra uma única vez: o conteúdo (SHA-256) já importado nunca é importado de novo,
-# mesmo com outro nome ou importado à mão; um arquivo do mesmo nome com conteúdo novo (extração refeita) é importado e,
-# como toda importação, troca os eventos do período de laudos dele (não duplica).
+# mesmo com outro nome ou importado à mão; um arquivo do mesmo nome com conteúdo novo (extração refeita) é lido e só
+# acrescenta o que ainda não está na base (v6.00: o arquivo diário traz só as novidades; nada é apagado).
 MEGA_LEITURA_MIN_PADRAO = 15
 RE_ARQUIVO_MEGA = re.compile(r"^(?!~\$).+\.xls[xm]$", re.I)
 
@@ -5681,27 +5755,20 @@ def inspecoes_pasta_enviar():
             situacao, msg = "ERRO", " ".join(erros)
             db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ? WHERE hash = ?", (situacao, msg, h))
         else:
+            religar_grupos()
             vincular_eventos(eventos)
-            plano = plano_importacao(eventos)
-            saem = eventos_que_sairiam(eventos, plano)
-            if saem:  # v5.99: sem prévia, a leitura da pasta nunca apaga eventos: o arquivo fica para conferência
-                nomes = [str(p["invoice"] or p["grupo"].split(":", 1)[-1]) for p in plano if p["grupo"] in saem]
-                msg = (f"não importado: {sum(saem.values())} evento(s) que já estão na base não aparecem neste arquivo e seriam apagados "
-                       f"(invoice {', '.join(nomes[:5])}{'…' if len(nomes) > 5 else ''}). Pode ser um arquivo mais antigo que o último "
-                       "importado; se for para valer, use \"Importar (com prévia)\"")
-                db.execute("UPDATE mega_dados_arquivos SET situacao = 'CONFERIR', mensagem = ? WHERE hash = ?", (msg, h))
-                visto()
-                db.commit()
-                return jsonify({"nome": nome, "situacao": "CONFERIR", "mensagem": msg})
+            plano = completar_plano(eventos, plano_importacao(eventos))
             termos = insp.termos_das_traducoes(traducoes) if traducoes else {}
             existentes = set(glossario())
             termos = {k: v for k, v in termos.items() if k not in existentes}
             resumo, mid, n_ev = aplicar_importacao_mega(nome, eventos, plano, {p["grupo"] for p in plano}, termos)
-            bloqueados = sum(1 for p in plano if p["acao"] == "bloqueado")
+            presos = [p for p in plano if p["acao"] == "bloqueado" and p["somar"]]  # v6.00: novidades que não entraram
+            ja_na_base = len(eventos) - n_ev - sum(p["somar"] for p in presos)
             situacao = "IMPORTADO"
-            msg = (f"{n_ev} evento(s): {resumo['novos']} invoice(s) novo(s), {resumo['atualizados']} atualizado(s)"
-                   + (f", {bloqueados} com relatório já enviado (não alterados)" if bloqueados else "")
-                   + (f", {sum(1 for p in plano if p['acao'] == 'igual')} sem mudança" if any(p["acao"] == "igual" for p in plano) else ""))
+            msg = (f"{n_ev} evento(s) acrescentado(s): {resumo['novos']} invoice(s) novo(s), {resumo['atualizados']} atualizado(s)"
+                   + (f"; {ja_na_base} já estava(m) na base" if ja_na_base else "")
+                   + (f"; {sum(p['somar'] for p in presos)} não entrou(aram), relatório já enviado: "
+                      + ", ".join(str(p["invoice"]) for p in presos) if presos else ""))
             db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ?, importacao_id = ? WHERE hash = ?",
                        (situacao, msg, mid, h))
         visto()

@@ -37,8 +37,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
   senão o aviso do topo (`aviso_pastas_rede`, `static/pastas_rede.js`, File System Access API) cria pelo navegador.
 - Dados diários do MEGA (v5.88): `static/mega_pasta.js` (navegador da Engenharia, pasta lembrada `mega`) → rotas
   `inspecoes_pasta_conferir`/`inspecoes_pasta_enviar`; cada conteúdo entra uma vez (`mega_dados_arquivos.hash` UNIQUE, nomes vistos em
-  `mega_dados_vistos`); importação sem prévia por `preparar_planilha_mega` + `aplicar_importacao_mega` (as mesmas da importação manual). v5.99: se apagaria eventos da
-  base (`eventos_que_sairiam`), o arquivo não entra (`CONFERIR`).
+  `mega_dados_vistos`); importação sem prévia por `preparar_planilha_mega` + `aplicar_importacao_mega` (as mesmas da importação manual).
+  v6.00: o arquivo diário só tem novidades, então a importação só acrescenta (`eventos_a_somar`); "Substituir o período" é opção da prévia.
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 
@@ -52,8 +52,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
   engenharia; rotas `@somente_engenharia` × `@somente_admin`. Relatórios por setor (v5.60): `AREAS_RELATORIO`,
   `areas_relatorio()` (importacao→importação, engenharia→qualidade, financeiro→financeiro; admin/consulta→todas). Nas pendências o setor da Engenharia continua com a chave `admin`.
 - Inspeção: eventos em `inspecao_eventos`, agrupados por `grupo` = `inv:<id>` (ligado ao invoice) ou `xls:<invoice do Excel>`.
-  Vínculo pela NF de entrada ou pelo número (`vincular_eventos`, `religar_grupos`, `conferir_vinculos`). A importação semanal
-  troca só os eventos no período de laudos do arquivo (`janela_laudos`). Reclassificações em `inspecao_reclass`.
+  Vínculo pela NF de entrada ou pelo número (`vincular_eventos`, `religar_grupos`, `conferir_vinculos`). A importação só
+  acrescenta (v6.00); a opção de substituir troca os eventos no período de laudos do arquivo (`janela_laudos`). Reclassificações em `inspecao_reclass`.
 - Desconto: `calcular_desconto_inspecao(r)` (política por fornecedor; `original=True` = categorias do MEGA); versões em
   `relatorios_versoes`; envio/registro aplica a versão ao desconto (`aplicar_versao_no_desconto`).
 - Invoices `historico=1` (carga de histórico) não geram pendências de cadastro/logística.

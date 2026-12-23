@@ -13,7 +13,7 @@
   const bloco = document.querySelector(".mega-pasta");  // só na tela Inspeções de recebimento
   const status = bloco && bloco.querySelector(".mega-status");
   const linhas = bloco && bloco.querySelector(".mega-linhas");
-  const ROTULO = { IMPORTADO: "Importado", JA_LIDO: "Já lido antes", ERRO: "Problema", CONFERIR: "Conferir" };
+  const ROTULO = { IMPORTADO: "Importado", JA_LIDO: "Já lido antes", ERRO: "Problema" };
 
   function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : t; return d.innerHTML; }
   function ultima() { try { return Number(localStorage.getItem(CHAVE)) || 0; } catch (e) { return 0; } }
@@ -111,7 +111,7 @@
         saida.textContent = "Lendo a pasta…";
         marcar();
         const res = await ler(raiz, true);
-        const n = res.filter((x) => x.situacao === "IMPORTADO").length, c = res.filter((x) => x.situacao === "CONFERIR" || x.situacao === "ERRO").length;
+        const n = res.filter((x) => x.situacao === "IMPORTADO").length, c = res.filter((x) => x.situacao === "ERRO").length;
         d.innerHTML = `Pasta do MEGA lida: ${n} arquivo(s) importado(s)${c ? `, ${c} para conferir` : ""} · <a href="${cfg.inspecoes}">ver os arquivos</a>`;
         setTimeout(() => d.remove(), 10000);
       } catch (e) {

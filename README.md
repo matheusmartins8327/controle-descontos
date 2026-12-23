@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.99)
+# Controle de Invoices e Descontos (v6.00)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -533,6 +533,8 @@ v5.97: **Agente da conta externa escolhido numa lista** — no cadastro de usuá
 v5.98: **Correção de invoice já pago** — corrigir os itens para o total bater com o valor pago não é mais bloqueado por engano. (1) O total da tela de edição agora é calculado como o sistema grava: antes ela arredondava cada linha e podia mostrar centavos a mais ou a menos. (2) Se o invoice tem valor segurado e o novo total cobre o que já foi pago, o segurado diminui até o que sobra, com aviso e registro no histórico; o desconto por qualidade continua inteiro para dedução. (3) Quando o novo total fica mesmo abaixo do pago, a mensagem mostra a conta e a diferença. (4) O preço unitário mantém até 6 casas decimais na edição, na carga por planilha e na tela do invoice: antes a edição mostrava 2 casas e salvar arredondava o preço.
 
 v5.99: **Leitura da pasta do MEGA mais segura** — a leitura automática nunca apaga eventos: se um arquivo da pasta (por exemplo, mais antigo que o último importado) fosse retirar da base eventos que não estão nele, ele não é importado e aparece como "Conferir" na lista de arquivos lidos, com o motivo; para valer, use "Importar (com prévia)". E quando o navegador perde a autorização da pasta, aparece um aviso em qualquer tela com o botão "Autorizar e ler agora" (antes a leitura parava sem avisar).
+
+v6.00: **Arquivos do MEGA só acrescentam** — como o arquivo diário traz só as novidades, a importação (pela pasta e à mão) passa a acrescentar apenas os eventos que ainda não estão na base: nada é apagado, a ordem dos arquivos não importa e o que já existe não entra de novo. Na prévia da importação manual há a opção "Substituir o período", só para extrações completas, mostrando quantos eventos sairiam. Na primeira leitura depois da atualização, os arquivos da pasta são relidos para devolver o que alguma importação anterior tenha retirado.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
