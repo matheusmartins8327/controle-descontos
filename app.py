@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.00"
+VERSAO = "6.01"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -11890,7 +11890,7 @@ def qualidade():
         x["finalizado"] = (any(v for k, v in cont.items() if k != "_faltas")
                            and not any(cont.get(k) for k in abertos))
     return render_template("qualidade.html", lista=lista, todos=todos, qld=qld,
-                           admin=eh_engenharia(), pode_fotos=pode("cqr"),
+                           admin=eh_engenharia(), ver_pastas=eh_engenharia(),  # v6.01: o CQR não vê o quadro das pastas
                            pastas={"medicoes": pasta_invoices_rede(), "fotos": pasta_fotos_rede()},
                            pasta_servidor={"medicoes": bool(q_pasta_servidor("medicoes")), "fotos": bool(q_pasta_servidor("fotos"))},
                            pasta_problemas=db.execute("SELECT * FROM qualidade_pasta WHERE situacao = 'ERRO'"

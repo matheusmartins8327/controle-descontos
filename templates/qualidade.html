@@ -2,8 +2,7 @@
 {% block titulo %}Relatórios de Qualidade{% endblock %}
 {% block conteudo %}
 <h1>Relatórios de Qualidade</h1>
-<p class="sub">Um relatório por item do invoice, em inglês, para o fornecedor: só os itens com peça B, C ou D (ou medida fora da
-  especificação). O CQR envia as fotos dos defeitos na hora da inspeção; os dados vêm da base de inspeção do MEGA; a Engenharia de
+<p class="sub">Um relatório por item do invoice, em inglês, para o fornecedor (inclusive os itens 100% A). O CQR envia as fotos dos defeitos na hora da inspeção; os dados vêm da base de inspeção do MEGA; a Engenharia de
   Processos revisa e aprova.</p>
 
 <div class="linha-form insp-topo">
@@ -20,7 +19,7 @@
 <p class="sub"><small>Envio diário automático dos relatórios aprovados aos fornecedores: <strong>desativado</strong> (previsto para uma
   próxima versão). Por enquanto, baixe os PDFs aprovados e marque cada item como enviado.</small></p>
 
-{% if pode_fotos %}
+{% if ver_pastas %}
 <section class="bloco" id="pasta-medicoes">
   <h2>Medições e fotos da pasta da rede</h2>
   <div class="q-pastas">
@@ -112,7 +111,7 @@
 </section>
 {% endblock %}
 {% block scripts %}
-{% if pode_fotos %}
+{% if ver_pastas %}
 <script src="{{ url_for('static', filename='pastas_comum.js') }}"></script>
 <script>window.QPASTA = {csrf: '{{ csrf_token() }}', conferir: '{{ url_for('qualidade_pasta_conferir') }}',
   enviar: '{{ url_for('qualidade_pasta_enviar') }}'};</script>
