@@ -37,7 +37,7 @@ from functools import lru_cache, wraps
 
 from markupsafe import escape
 
-from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
+from flask import (Flask, Response, abort, flash, g, has_app_context, jsonify, redirect, render_template, request,
                    send_file, session, url_for)
 
 import duimp as leitor_duimp  # leitura do extrato da DUIMP (PDF) para o fator de importação
@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.01"
+VERSAO = "6.02"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -730,6 +730,19 @@ CREATE TABLE IF NOT EXISTS notificacoes_agente (   -- v5.96: alterações feitas
     observacao TEXT,
     criado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS erros_automaticos (   -- v6.02: falhas dos fluxos automáticos (sino das contas escolhidas em Sistema)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chave TEXT NOT NULL,                  -- identifica o problema: enquanto estiver em aberto, não gera outro aviso
+    fluxo TEXT NOT NULL,                  -- chave de FLUXOS_ERRO
+    titulo TEXT NOT NULL,
+    detalhe TEXT,
+    vezes INTEGER NOT NULL DEFAULT 1,
+    criado_em TEXT NOT NULL,
+    ultima_em TEXT NOT NULL,
+    resolvido_em TEXT,
+    resolvido_por INTEGER REFERENCES usuarios(id)   -- vazio = o próprio fluxo voltou a funcionar
+);
+CREATE INDEX IF NOT EXISTS idx_erros_auto_chave ON erros_automaticos(chave, resolvido_em);
 CREATE TABLE IF NOT EXISTS blocos_notas (   -- v5.36: bloco de notas pessoal (por usuário e tela), sem ligação com invoice
     usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
     area TEXT NOT NULL,
@@ -788,6 +801,8 @@ def init_db():
         # v5.68: menu lateral fixo (preferência de cada usuário)
         if "agente_notif_visto" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v5.96
             db.execute("ALTER TABLE usuarios ADD COLUMN agente_notif_visto INTEGER NOT NULL DEFAULT 0")
+        if "erros_visto" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v6.02
+            db.execute("ALTER TABLE usuarios ADD COLUMN erros_visto INTEGER NOT NULL DEFAULT 0")
         if "agente_nome" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:  # v5.93
             db.execute("ALTER TABLE usuarios ADD COLUMN agente_nome TEXT")
         if "menu_fixo" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:
@@ -1126,13 +1141,174 @@ app.jinja_env.globals["notif_agente"] = notif_agente
 
 @app.route("/notificacoes-agente/lidas", methods=["POST"])
 def notif_agente_lidas():
+    """Abrir o sino marca como lidas as alterações dos agentes e (v6.02) os erros automáticos, cada um para quem os vê."""
     u = g.get("usuario")
-    if u is None or u["perfil"] not in PERFIS_NOTIF_AGENTE:
+    ve_agentes, ve_erros = u is not None and u["perfil"] in PERFIS_NOTIF_AGENTE, recebe_erros(u)
+    if not ve_agentes and not ve_erros:
         abort(403)
-    ultimo = get_db().execute("SELECT COALESCE(MAX(id), 0) FROM notificacoes_agente").fetchone()[0]
-    get_db().execute("UPDATE usuarios SET agente_notif_visto = ? WHERE id = ?", (ultimo, u["id"]))
+    for ve, tabela, coluna in ((ve_agentes, "notificacoes_agente", "agente_notif_visto"),
+                               (ve_erros, "erros_automaticos", "erros_visto")):
+        if ve:
+            get_db().execute(f"UPDATE usuarios SET {coluna} = (SELECT COALESCE(MAX(id), 0) FROM {tabela}) WHERE id = ?", (u["id"],))
     get_db().commit()
     return {"ok": True}
+
+
+# ---------- v6.02: erros dos fluxos automáticos (sino) ----------
+# Cada problema tem uma chave: enquanto está em aberto, repetições só atualizam a hora e a contagem (sem novo aviso). Quando o
+# fluxo volta a funcionar, resolver_erro fecha o problema sozinho; se falhar de novo depois, vira um aviso novo.
+FLUXOS_ERRO = {  # fluxo: (nome, tela, âncora, só o Administrador abre a tela)
+    "emails": ("E-mails automáticos", "emails_config", "", True),
+    "mega": ("Leitura dos dados do MEGA", "inspecoes", "", False),
+    "qualidade": ("Leitura das medições e fotos", "qualidade", "", False),
+    "pastas": ("Criação das pastas na rede", "sistema", "#rede", True),
+    "duimp": ("Leitura da DUIMP", "importacao", "", False),
+    "backup": ("Backup do banco", "sistema", "", True),
+    "atualizacao": ("Atualização automática", "sistema", "", True),
+}
+
+
+def registrar_erro(chave, fluxo, titulo, detalhe=None, por_linha=False):
+    """Registra uma falha de fluxo automático. Nunca derruba quem chamou. por_linha: o detalhe é uma lista (uma linha por
+    arquivo); linha nova num problema já em aberto gera um novo aviso. Não confirma uma transação já aberta por quem chamou."""
+    if not has_app_context():  # tarefa diária chamada direto pelo terminal
+        with app.app_context():
+            return registrar_erro(chave, fluxo, titulo, detalhe, por_linha)
+    try:
+        db = get_db()
+        em_transacao = db.in_transaction
+        detalhe = str(detalhe or "").strip()[:4000] or None
+        aberto = db.execute("SELECT * FROM erros_automaticos WHERE chave = ? AND resolvido_em IS NULL ORDER BY id DESC",
+                            (chave,)).fetchone()
+        if aberto and por_linha and set((detalhe or "").splitlines()) - set((aberto["detalhe"] or "").splitlines()):
+            db.execute("DELETE FROM erros_automaticos WHERE id = ?", (aberto["id"],))  # substituído pela lista atual
+            aberto = None
+        if aberto:
+            db.execute("UPDATE erros_automaticos SET titulo = ?, detalhe = ?, vezes = vezes + 1, ultima_em = ? WHERE id = ?",
+                       (titulo, detalhe, agora(), aberto["id"]))
+        else:
+            db.execute("INSERT INTO erros_automaticos (chave, fluxo, titulo, detalhe, criado_em, ultima_em)"
+                       " VALUES (?, ?, ?, ?, ?, ?)", (chave, fluxo, titulo, detalhe, agora(), agora()))
+            db.execute("DELETE FROM erros_automaticos WHERE resolvido_em < ?", (somar_dias(hoje(), -90),))
+        if not em_transacao:
+            db.commit()
+    except Exception:
+        app.logger.exception("Falha ao registrar o erro automático %s", chave)
+
+
+def resolver_erro(*chaves):
+    """O fluxo voltou a funcionar: fecha os problemas em aberto destas chaves (só grava se houver algum)."""
+    if not has_app_context():
+        with app.app_context():
+            return resolver_erro(*chaves)
+    try:
+        db = get_db()
+        marcas = ",".join("?" * len(chaves))
+        if db.execute(f"SELECT 1 FROM erros_automaticos WHERE resolvido_em IS NULL AND chave IN ({marcas})", chaves).fetchone():
+            em_transacao = db.in_transaction
+            db.execute(f"UPDATE erros_automaticos SET resolvido_em = ? WHERE resolvido_em IS NULL AND chave IN ({marcas})",
+                       (agora(), *chaves))
+            if not em_transacao:
+                db.commit()
+    except Exception:
+        app.logger.exception("Falha ao resolver os erros automáticos %s", chaves)
+
+
+def usuarios_erros():
+    """Contas que recebem os erros automáticos: as escolhidas em Sistema; sem escolha, a conta ADM e a do Matheus Alvim."""
+    if "usuarios_erros" not in g:
+        ativos = get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil != 'agente'").fetchall()
+        escolhidos = config("erros_auto_usuarios")
+        if escolhidos:
+            g.usuarios_erros = {u["id"] for u in ativos} & set(json.loads(escolhidos))
+        else:
+            def palavras(u):
+                t = unicodedata.normalize("NFKD", u["nome"]).encode("ascii", "ignore").decode().lower()
+                return set(re.findall(r"[a-z]+", t))
+            adm = {u["id"] for u in ativos if len(palavras(u)) == 1 and palavras(u) & {"adm", "admin", "administrador"}} \
+                or {u["id"] for u in ativos if u["perfil"] == "admin" and palavras(u) & {"adm", "admin", "administrador"}} \
+                or {u["id"] for u in ativos if u["perfil"] == "admin"}
+            g.usuarios_erros = adm | {u["id"] for u in ativos if {"matheus", "alvim"} <= palavras(u)}
+    return g.usuarios_erros
+
+
+def recebe_erros(u=None):
+    u = u if u is not None else g.get("usuario")
+    return u is not None and u["id"] in usuarios_erros()
+
+
+def notif_erros():
+    """Erros automáticos para o sino: os em aberto e os resolvidos nos últimos 7 dias (None = o usuário não recebe)."""
+    u = g.get("usuario")
+    if not recebe_erros(u):
+        return None
+    db = get_db()
+    itens = []
+    for e in db.execute("SELECT * FROM erros_automaticos WHERE resolvido_em IS NULL OR resolvido_em >= ?"
+                        " ORDER BY resolvido_em IS NOT NULL, id DESC LIMIT 40", (somar_dias(hoje(), -7),)):
+        nome, tela, ancora, so_admin = FLUXOS_ERRO.get(e["fluxo"], (e["fluxo"], None, "", False))
+        pode_abrir = tela and (not so_admin or u["perfil"] == "admin") and not bloqueado_financeiro(tela)
+        itens.append(dict(e, fluxo_nome=nome, link=url_for(tela) + ancora if pode_abrir else None))
+    abertos, nao_lidas = db.execute("SELECT COUNT(*), COALESCE(SUM(id > ?), 0) FROM erros_automaticos WHERE resolvido_em IS NULL",
+                                    (u["erros_visto"],)).fetchone()
+    return {"itens": itens, "abertos": abertos, "nao_lidas": nao_lidas, "visto": u["erros_visto"]}
+
+
+app.jinja_env.globals["notif_erros"] = notif_erros
+
+
+@app.route("/erros-automaticos/<int:id>/resolver", methods=["POST"])
+def erro_auto_resolver(id):
+    if not recebe_erros():
+        abort(403)
+    get_db().execute("UPDATE erros_automaticos SET resolvido_em = ?, resolvido_por = ? WHERE id = ? AND resolvido_em IS NULL",
+                     (agora(), g.usuario["id"], id))
+    get_db().commit()
+    return {"ok": True}
+
+
+# O que o navegador faz sozinho (o servidor não enxerga as pastas): ele avisa quando falha.
+# origem: (fluxo, título, quem pode avisar). As "autorizacao" só contam se nenhum navegador leu a pasta nas últimas 24 horas.
+ERROS_NAVEGADOR = {
+    "mega:leitura": ("mega", "A pasta dos dados do MEGA não pôde ser lida", lambda: eh_engenharia()),
+    "mega:arquivo": ("mega", "Arquivo do MEGA não foi importado", lambda: eh_engenharia()),
+    "mega:autorizacao": ("mega", "O navegador perdeu a autorização da pasta do MEGA", lambda: eh_engenharia()),
+    "qualidade:medicoes:leitura": ("qualidade", "A pasta das medições não pôde ser lida", lambda: pode("cqr")),
+    "qualidade:medicoes:autorizacao": ("qualidade", "O navegador perdeu a autorização da pasta das medições", lambda: pode("cqr")),
+    "qualidade:medicoes:arquivo": ("qualidade", "Medição não foi enviada", lambda: pode("cqr")),
+    "qualidade:fotos:arquivo": ("qualidade", "Foto não foi enviada", lambda: pode("cqr")),
+    "qualidade:fotos:leitura": ("qualidade", "A pasta das fotos não pôde ser lida", lambda: pode("cqr")),
+    "qualidade:fotos:autorizacao": ("qualidade", "O navegador perdeu a autorização da pasta das fotos", lambda: pode("cqr")),
+    "pastas:criacao": ("pastas", "As pastas dos invoices não puderam ser criadas na rede", lambda: responsavel_pastas_rede()),
+    "pastas:autorizacao": ("pastas", "O navegador perdeu a autorização para criar as pastas na rede", lambda: responsavel_pastas_rede()),
+}
+
+
+@app.route("/erros-automaticos/relatar", methods=["POST"])
+def erro_auto_relatar():
+    if g.get("usuario") is None:
+        abort(403)
+    origem = request.form.get("origem", "")
+    if origem not in ERROS_NAVEGADOR:
+        abort(400)
+    fluxo, titulo, permitido = ERROS_NAVEGADOR[origem]
+    if not permitido():
+        abort(403)
+    item = request.form.get("item", "").strip()[:200]
+    chave = f"{origem}:{item}" if item else origem
+    if origem.endswith(":autorizacao") and (config("leitura_ok:" + origem.rsplit(":", 1)[0]) or "") > somar_minutos_agora(-24 * 60):
+        return {"ok": True, "ignorado": True}  # outro navegador está lendo: o fluxo não parou
+    msg = request.form.get("mensagem", "").strip()[:500]
+    registrar_erro(chave, fluxo, titulo + (f": {item}" if item else ""),
+                   " · ".join(x for x in (msg, f"navegador de {g.usuario['nome']}") if x))
+    return {"ok": True}
+
+
+def pasta_lida(origem):
+    """O navegador conseguiu ler a pasta: guarda a hora e fecha os avisos de leitura e de autorização."""
+    salvar_config("leitura_ok:" + origem, agora())
+    resolver_erro(origem + ":leitura", origem + ":autorizacao")
+    get_db().commit()
 
 
 def config(chave, padrao=None):
@@ -1225,7 +1401,8 @@ def pode(perfil_necessario):
     return g.usuario["perfil"] in ("admin", perfil_necessario)
 
 
-ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta", "adicionar_conta", "remover_conta_salva"}
+ENDPOINTS_CQR = {"logout", "minha_senha", "static", "login", "menu_fixo", "trocar_conta", "adicionar_conta", "remover_conta_salva",
+                 "notif_agente_lidas", "erro_auto_resolver", "erro_auto_relatar"}  # v6.02: sino e avisos de falha
 
 
 def fator_ativo():
@@ -5645,6 +5822,7 @@ def inspecoes_previa(token):
         if dados.get("hash"):  # v5.88: o arquivo fica registrado como lido (a leitura da pasta não o importa de novo)
             registrar_arquivo_mega(dados["arquivo"], dados.get("tamanho"), None, dados["hash"], "IMPORTADO",
                                    f"{n_ev} evento(s) em {resumo['novos'] + resumo['atualizados']} invoice(s)", mid, "manual")
+            resolver_erro(f"mega:arquivo:{dados['arquivo']}")
         db.commit()
         try:
             os.remove(caminho)
@@ -5705,6 +5883,7 @@ def inspecoes_pasta_conferir():
         if v and v["tamanho"] == a.get("tamanho") and v["modificado"] == a.get("modificado"):
             continue
         enviar.append(nome)
+    pasta_lida("mega")  # v6.02
     enviar.sort(key=lambda n: (re.sub(r"\D", "", n)[:8] or "99999999", n))  # pela data do nome: do mais antigo ao mais novo
     return jsonify({"enviar": enviar, "ignorados": ignorados})
 
@@ -5771,6 +5950,9 @@ def inspecoes_pasta_enviar():
                       + ", ".join(str(p["invoice"]) for p in presos) if presos else ""))
             db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ?, importacao_id = ? WHERE hash = ?",
                        (situacao, msg, mid, h))
+            resolver_erro(f"mega:arquivo:{nome}")
+            if presos:
+                registrar_erro(f"mega:presos:{nome}", "mega", f"Eventos do MEGA que não entraram: {nome}", msg)
         visto()
         db.commit()
     except Exception as e:
@@ -5780,6 +5962,8 @@ def inspecoes_pasta_enviar():
         db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ? WHERE hash = ?", (situacao, msg, h))
         visto()
         db.commit()
+    if situacao == "ERRO":  # v6.02
+        registrar_erro(f"mega:arquivo:{nome}", "mega", f"Arquivo do MEGA não foi importado: {nome}", msg)
     return jsonify({"nome": nome, "situacao": situacao, "mensagem": msg})
 
 
@@ -8170,13 +8354,16 @@ def backup_banco(sufixo=""):
             with sqlite3.connect(DB_PATH) as origem, sqlite3.connect(destino) as copia:
                 origem.backup(copia)
             limpar_backups()
+            resolver_erro("backup")
             return destino
-        except (sqlite3.Error, OSError):
+        except (sqlite3.Error, OSError) as e:
+            erro = e
             app.logger.exception("Falha no backup do banco (tentativa %d)", tentativa + 1)
             try:
                 os.remove(destino)  # cópia pela metade ocupa espaço e não serve
             except OSError:
                 pass
+    registrar_erro("backup", "backup", "O backup do banco não foi feito", erro)
     return None
 
 
@@ -8214,9 +8401,12 @@ def instalar_atualizacao(volta="sistema"):
         if sys.prefix == getattr(sys, "base_prefix", sys.prefix):
             cmd.insert(4, "--user")
         try:
-            subprocess.run(cmd, capture_output=True, timeout=300)
-        except Exception:
+            subprocess.run(cmd, capture_output=True, timeout=300, check=True)
+            resolver_erro("atualizacao:dependencias")
+        except Exception as e:
             app.logger.exception("Falha ao instalar as dependências")
+            saida_pip = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip()[-600:]
+            registrar_erro("atualizacao:dependencias", "atualizacao", "A atualização não instalou as bibliotecas novas", saida_pip or e)
     wsgi = arquivo_wsgi()
     if wsgi:
         os.utime(wsgi, None)
@@ -8268,6 +8458,8 @@ def sistema():
                            mega_pasta=config("mega_pasta_dados") or "", mega_cfg=mega_leitura(),
                            usuarios_pastas=get_db().execute("SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil IN ('admin', 'engenharia', 'importacao', 'cqr')"
                                                             " ORDER BY nome").fetchall(),
+                           erros_usuarios=usuarios_erros(), contas_erros=get_db().execute(
+                               "SELECT id, nome, perfil FROM usuarios WHERE ativo = 1 AND perfil != 'agente' ORDER BY nome").fetchall(),
                            pastas_fotos_pendentes=pastas_fotos_pendentes(),
                            pasta_invoices=pasta_invoices_rede(), pasta_invoices_acesso=bool(pasta_invoices_servidor()),
                            pastas_pendentes=pastas_rede_pendentes(),
@@ -8275,6 +8467,20 @@ def sistema():
                            pastas_padrao={o: pasta_padrao(o) for o in SETOR_DOCUMENTO}, NOME_DOCUMENTO=NOME_DOCUMENTO,
                            docs_contagem={k: n for k, n in get_db().execute(
                                "SELECT status, COUNT(*) FROM documentos GROUP BY status")})
+
+
+@app.route("/sistema/erros-automaticos", methods=["POST"])
+@somente_admin
+def sistema_erros_auto():
+    """v6.02: contas que recebem no sino os erros dos fluxos automáticos."""
+    ids = [int(x) for x in request.form.getlist("usuarios") if x.isdigit()]
+    if not ids:
+        flash("Escolha ao menos uma conta para receber os erros dos fluxos automáticos.", "erro")
+    else:
+        salvar_config("erros_auto_usuarios", json.dumps(ids))
+        get_db().commit()
+        flash("Contas que recebem os erros automáticos salvas.", "ok")
+    return redirect(url_for("sistema") + "#erros-auto")
 
 
 @app.route("/sistema/fator", methods=["POST"])
@@ -8982,6 +9188,7 @@ def duimp_dados(id):
                          (f"Taxa {fmt_num(dados['taxa_cambio'], 4)}" if dados["taxa_cambio"] else "")
                          + (" · lançamentos: " + "; ".join(feitos) if feitos else ""))
         db.commit()
+        resolver_erro(f"duimp:{id}")
         flash("Dados da DUIMP salvos." + (f" Lançamentos financeiros: {'; '.join(feitos)}." if feitos else ""), "ok")
         return redirect(voltar_seguro(url_for("invoice_detalhe", id=id) + "#fator"))
     # GET: lê o PDF escolhido (ou mostra os dados já salvos)
@@ -8997,8 +9204,10 @@ def duimp_dados(id):
         else:
             try:
                 lidos, avisos = leitor_duimp.ler_pdf(caminho_anexo(a))
+                resolver_erro(f"duimp:{id}")
             except Exception as e:
                 app.logger.warning("Falha ao ler a DUIMP %s: %s", arquivo_id, e)
+                registrar_erro(f"duimp:{id}", "duimp", f"A DUIMP do invoice {r['numero']} não pôde ser lida", f"{a['nome']}: {e}")
                 avisos.append("Não foi possível ler este PDF: preencha os dados manualmente.")
         if lidos and lidos.get("moeda") and lidos["moeda"] != r["moeda"]:
             avisos.append(f"A moeda da DUIMP ({lidos['moeda']}) é diferente da moeda do invoice ({r['moeda']}).")
@@ -9453,6 +9662,9 @@ def enfileirar_email(fluxo, r, assunto_extra, linhas, obs=None, anexos=None):
     else:
         status, erro = "PENDENTE", None
         g.ha_emails_na_fila = True
+        resolver_erro(f"emails:config:{fluxo}")
+    if status == "NAO_ENVIADO" and c and c.get("ativo"):  # v6.02: fluxo ligado que não consegue enviar (desativado não é erro)
+        registrar_erro(f"emails:config:{fluxo}", "emails", f"E-mail \"{titulo}\" não enviado", erro)
     get_db().execute("INSERT INTO emails (fluxo, invoice_id, assunto, corpo, para, cc, status, erro, criado_em, anexos)"
                      " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (fluxo, r["id"] if r is not None else None, assunto, corpo, para, cc, status, erro, agora(),
@@ -9706,6 +9918,20 @@ def gerar_resumo(tipo):
     return f"{nome.capitalize()} gerado com {total} pendência(s)."
 
 
+def resumo_seguro(tipo):
+    """v6.02: uma falha no resumo vira aviso no sino e não impede o outro resumo nem a fila de e-mails."""
+    try:
+        msg = gerar_resumo(tipo)
+        resolver_erro(f"emails:resumo:{tipo}")
+        return msg
+    except Exception as e:
+        app.logger.exception("Falha no resumo %s", tipo)
+        get_db().rollback()
+        nome = "diário" if tipo == "diario" else "semanal"
+        registrar_erro(f"emails:resumo:{tipo}", "emails", f"O resumo {nome} do Financeiro não foi gerado", f"{type(e).__name__}: {e}")
+        return f"Falha no resumo {nome}."
+
+
 def executar_resumos(pelo_agendador=False):
     """Gera os resumos do dia (uma vez por dia; o semanal só às segundas-feiras).
     Pelo agendador o horário é o dele; no acesso ao sistema (reserva), só a partir das 8h."""
@@ -9714,17 +9940,21 @@ def executar_resumos(pelo_agendador=False):
     if pelo_agendador:
         salvar_config("agendador_ultimo", br.strftime("%Y-%m-%d %H:%M:%S"))
         get_db().commit()
+        resolver_erro("emails:agendador")
     elif br.hour < HORA_RESUMOS:
         return []
+    elif config("agendador_ultimo") and config("agendador_ultimo") < somar_minutos_agora(-36 * 60):  # v6.02
+        registrar_erro("emails:agendador", "emails", "O agendador diário parou de chamar o sistema",
+                       f"Última chamada: {fmt_data(config('agendador_ultimo'))}. Os resumos só saem quando alguém abre o sistema.")
     msgs = []
     if config("resumo_ultimo") != dia:
         salvar_config("resumo_ultimo", dia)
         get_db().commit()
-        msgs.append(gerar_resumo("diario"))
+        msgs.append(resumo_seguro("diario"))
     if br.weekday() == 0 and config("resumo_semanal_ultimo") != dia:
         salvar_config("resumo_semanal_ultimo", dia)
         get_db().commit()
-        msgs.append(gerar_resumo("semanal"))
+        msgs.append(resumo_seguro("semanal"))
     return msgs or ["Os resumos de hoje já tinham sido processados."]
 
 
@@ -9865,7 +10095,10 @@ def enviar_fila():
             db.execute("UPDATE emails SET tentativas = ?, erro = ?, status = ? WHERE id = ?",
                        (tent, f"Falha ao conectar: {e}", "ERRO" if tent >= 3 else "PENDENTE", em["id"]))
         db.commit()
+        registrar_erro("emails:conexao", "emails", "Os e-mails automáticos não estão saindo",
+                       f"Falha ao conectar na conta de envio ({len(fila)} e-mail(s) na fila): {e}")
         return 0
+    resolver_erro("emails:conexao")
     try:
         for em in fila:
             try:
@@ -9879,6 +10112,14 @@ def enviar_fila():
                 db.execute("UPDATE emails SET tentativas = ?, erro = ?, status = ? WHERE id = ?",
                            (tent, str(e), "ERRO" if tent >= 3 else "PENDENTE", em["id"]))
             db.commit()
+        # v6.02: um aviso só, com a lista do que continua sem sair (até 30 dias); fecha quando não sobra nenhum
+        presos = db.execute("SELECT assunto, erro FROM emails WHERE status IN ('PENDENTE', 'ERRO') AND erro IS NOT NULL AND criado_em >= ?"
+                            " ORDER BY id DESC", (somar_dias(hoje(), -30),)).fetchall()
+        if presos:
+            registrar_erro("emails:envio", "emails", f"{len(presos)} e-mail(s) automático(s) não enviado(s)",
+                           "\n".join(f"{p['assunto'].replace('[Invoices] ', '', 1)}: {p['erro']}" for p in presos[:15]), por_linha=True)
+        else:
+            resolver_erro("emails:envio")
     finally:
         try:
             srv.quit()
@@ -9894,8 +10135,11 @@ def tarefas_em_segundo_plano(resumo=True):
             if resumo:
                 executar_resumos()
             enviar_fila()
-        except Exception:
+            resolver_erro("emails:tarefas")
+        except Exception as e:
             app.logger.exception("Falha nas tarefas de e-mail")
+            get_db().rollback()
+            registrar_erro("emails:tarefas", "emails", "Falha no envio automático dos e-mails", f"{type(e).__name__}: {e}")
 
 
 def tarefa_diaria():
@@ -9915,7 +10159,8 @@ def notificacoes_linha_de_base():
 
 # v5.81: telas que só mexem na conta do usuário (não alteram invoices): não recalculam as notificações
 ENDPOINTS_SO_CONTA = {"login", "logout", "menu_fixo", "minha_senha", "trocar_conta", "adicionar_conta", "notif_agente_lidas",
-                      "remover_conta_salva"}
+                      "remover_conta_salva", "erro_auto_resolver", "erro_auto_relatar", "inspecoes_pasta_conferir",
+                      "qualidade_pasta_conferir"}
 
 
 @app.after_request
@@ -9947,8 +10192,12 @@ def tarefas_depois_da_resposta(usuario, base, notificar, fila, resumo):
         if notificar:
             try:
                 processar_notificacoes()
-            except Exception:
+                resolver_erro("emails:notificacoes")
+            except Exception as e:
                 app.logger.exception("Falha ao processar notificações")
+                get_db().rollback()
+                registrar_erro("emails:notificacoes", "emails", "Falha ao gerar os e-mails das alterações dos invoices",
+                               f"{type(e).__name__}: {e}")
         if fila or resumo or g.get("ha_emails_na_fila"):
             tarefas_em_segundo_plano(resumo=resumo)
 
@@ -10194,8 +10443,10 @@ def redefinir_senha():
                            ("[Invoices] Código para redefinir a senha", "<p>Código de redefinição de senha "
                             "(não guardado no histórico).</p>", email, agora(), agora()))
                 db.commit()
+                resolver_erro("emails:senha")
             except Exception as e:
                 app.logger.exception("Falha ao enviar o código de redefinição de senha")
+                registrar_erro("emails:senha", "emails", "O código de redefinição de senha não foi enviado", e)
                 flash(f"Não foi possível enviar o e-mail agora ({e}). Tente novamente ou peça ao "
                       "Administrador para redefinir sua senha.", "erro")
                 return render_template("redefinir_senha.html", email=email)
@@ -10913,9 +11164,11 @@ def criar_pastas_fotos_no_servidor(ids=None):
             dir_inv, nome_inv = _subpasta(dir_forn, p["pasta_invoice"])
             for sub in p["subpastas"]:
                 _subpasta(dir_inv, sub)
-        except OSError:
+        except OSError as e:
             app.logger.exception("Não foi possível criar a pasta das fotos do invoice %s", p["numero"])
+            registrar_erro(f"pastas:fotos:{p['id']}", "pastas", f"Não foi possível criar a pasta das fotos do invoice {p['numero']}", e)
             continue
+        resolver_erro(f"pastas:fotos:{p['id']}")
         marcar_pasta_fotos_criada(p["id"], nome_forn, nome_inv, "criada pelo servidor")
         feitas += 1
     get_db().commit()
@@ -10936,9 +11189,11 @@ def criar_pastas_no_servidor(ids=None):
         try:
             dir_forn, nome_forn = _subpasta(raiz, p["pasta_fornecedor"])
             _dir_inv, nome_inv = _subpasta(dir_forn, p["pasta_invoice"])
-        except OSError:
+        except OSError as e:
             app.logger.exception("Não foi possível criar a pasta do invoice %s", p["numero"])
+            registrar_erro(f"pastas:invoices:{p['id']}", "pastas", f"Não foi possível criar a pasta do invoice {p['numero']}", e)
             continue
+        resolver_erro(f"pastas:invoices:{p['id']}")
         marcar_pasta_criada(p["id"], nome_forn, nome_inv, "criada pelo servidor")
         feitas += 1
     get_db().commit()
@@ -11001,6 +11256,13 @@ def pastas_rede_criadas():
                f"criada pelo navegador de {g.usuario['nome']}")
         n += 1
     get_db().commit()
+    chave = "pastas:navegador:" + ("fotos" if fotos else "invoices")  # v6.02
+    erros = request.form.get("erros", "").strip()
+    if erros:
+        registrar_erro(chave, "pastas", "Pastas das fotos não criadas na rede" if fotos else "Pastas dos invoices não criadas na rede",
+                       erros, por_linha=True)
+    else:
+        resolver_erro(chave, "pastas:criacao", "pastas:autorizacao")
     return jsonify({"marcadas": n})
 
 
@@ -11744,7 +12006,29 @@ def qualidade_pasta_conferir():
             enviar.append(caminho)
         else:
             prontos.append(res)
+    if request.form.get("auto") == "1":
+        pasta_lida("qualidade:" + tipo)
+        q_avisar_erros_da_pasta(tipo, [r for r in prontos if r["situacao"] == "ERRO"])
     return jsonify({"enviar": enviar, "resultados": prontos, "outros": outros})
+
+
+def q_avisar_erros_da_pasta(tipo, com_erro):
+    """v6.02: um aviso no sino por pasta de invoice com arquivos que a leitura automática não conseguiu usar. A conferência traz a
+    lista completa a cada rodada: pasta sem problema (corrigido ou relatório encerrado) tem o aviso fechado sozinho."""
+    prefixo = f"qualidade:{tipo}:pasta:"
+    por_pasta = {}
+    for r in com_erro:
+        partes = [x for x in re.split(r"[\\/]", r["caminho"]) if x]
+        msg = (r["mensagem"] or "").replace(" (sem mudança desde a última leitura)", "")
+        por_pasta.setdefault(" › ".join(partes[:-1][:3]) or "pasta", []).append(f"{partes[-1] if partes else ''}: {msg}")
+    for pasta, linhas in por_pasta.items():
+        registrar_erro(prefixo + pasta, "qualidade", f"{'Fotos' if tipo == 'fotos' else 'Medições'} com problema em {pasta}",
+                       "\n".join(sorted(linhas)), por_linha=True)
+    abertas = [x["chave"] for x in get_db().execute(
+        "SELECT chave FROM erros_automaticos WHERE resolvido_em IS NULL AND substr(chave, 1, ?) = ?", (len(prefixo), prefixo))]
+    fechar = [c for c in abertas if c[len(prefixo):] not in por_pasta]
+    if fechar:
+        resolver_erro(*fechar)
 
 
 # ---------- v5.86: leitura automática das pastas (medições e fotos) pelo navegador ----------
@@ -11820,6 +12104,9 @@ def qualidade_pasta_enviar():
         else:
             resultados.append(q_importar_da_pasta(caminho, conteudo, tam, mod))
     get_db().commit()
+    if caminhos:  # v6.02: chegaram desta vez
+        tipo = "fotos" if request.form.get("tipo") == "fotos" else "medicoes"
+        resolver_erro(*(f"qualidade:{tipo}:arquivo:{c.strip()[:200]}" for c in caminhos))
     return jsonify({"resultados": resultados})
 
 

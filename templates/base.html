@@ -112,15 +112,30 @@
     </button>
     <a class="marca" href="{{ inicio }}"><img src="{{ url_for('static', filename='img/logo-quinelato.png') }}" alt="Quinelato">
       <span><strong>Controle de Invoices</strong></span></a>
-    {# v5.96: sino da Importação — alterações feitas pelas contas de agente de carga #}
-    {% set na = notif_agente() %}
-    {% if na is not none %}
+    {# v5.96: alterações feitas pelas contas de agente de carga; v6.02: erros dos fluxos automáticos (contas escolhidas em Sistema) #}
+    {% set na = notif_agente() %}{% set ne = notif_erros() %}
+    {% if na is not none or ne is not none %}
+    {% set novas = (na.nao_lidas if na else 0) + (ne.nao_lidas if ne else 0) %}
     <details class="notif-agente" id="notif-agente" data-url="{{ url_for('notif_agente_lidas') }}" data-csrf="{{ csrf_token() }}">
-      <summary title="Alterações feitas pelos agentes de carga" aria-label="Notificações dos agentes de carga{{ ': ' ~ na.nao_lidas ~ ' nova(s)' if na.nao_lidas }}">
+      <summary title="Notificações" aria-label="Notificações{{ ': ' ~ novas ~ ' nova(s)' if novas }}">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
-        {% if na.nao_lidas %}<span class="notif-badge">{{ na.nao_lidas if na.nao_lidas < 100 else '99+' }}</span>{% endif %}
+        {% if novas %}<span class="notif-badge">{{ novas if novas < 100 else '99+' }}</span>{% endif %}
       </summary>
       <div class="notif-menu">
+        {% if ne is not none %}
+        <div class="notif-cab"><strong>Erros dos fluxos automáticos</strong>{% if ne.abertos %} <small>· {{ ne.abertos }} em aberto</small>{% endif %}</div>
+        {% for e in ne.itens %}
+        <div class="notif-item notif-erro {{ 'resolvido' if e.resolvido_em else ('nova' if e.id > ne.visto) }}">
+          <small>{{ e.fluxo_nome }} · {{ e.criado_em[:10]|data }} {{ e.criado_em[11:16] }}{% if e.vezes > 1 %} · repetiu {{ e.vezes }} vezes, a última em {{ e.ultima_em[:10]|data }} {{ e.ultima_em[11:16] }}{% endif %}</small>
+          <strong>{{ e.titulo }}</strong>
+          {% if e.detalhe and not e.resolvido_em %}<span class="notif-detalhe">{{ e.detalhe|truncate(400) }}</span>{% endif %}
+          {% if e.resolvido_em %}<small>✔ Resolvido em {{ e.resolvido_em[:10]|data }} {{ e.resolvido_em[11:16] }}</small>
+          {% else %}<span class="notif-acoes">{% if e.link %}<a href="{{ e.link }}">Abrir a tela</a>{% endif %}
+            <button type="button" data-resolver="{{ url_for('erro_auto_resolver', id=e.id) }}">Marcar como resolvido</button></span>{% endif %}
+        </div>
+        {% else %}<p class="vazio">Nenhum erro nos fluxos automáticos.</p>{% endfor %}
+        {% endif %}
+        {% if na is not none %}
         <div class="notif-cab"><strong>Alterações dos agentes de carga</strong></div>
         {% for n in na.itens %}
         <a class="notif-item {{ 'nova' if n.id > na.visto }}" href="{{ url_for('importacao', aberto=n.invoice_id) ~ '#inv-' ~ n.invoice_id }}">
@@ -129,15 +144,25 @@
           <span>{{ n.acao }}{% if n.observacao %}: {{ n.observacao }}{% endif %}</span>
         </a>
         {% else %}<p class="vazio">Nenhuma alteração de agente ainda.</p>{% endfor %}
+        {% endif %}
       </div>
     </details>
     <script>
       (function () {
         const d = document.getElementById('notif-agente'); if (!d) return;
+        const enviar = url => { const fd = new FormData(); fd.append('csrf_token', d.dataset.csrf); return fetch(url, { method: 'POST', body: fd }); };
         d.addEventListener('toggle', () => {
           if (!d.open || !d.querySelector('.notif-badge')) return;
-          const fd = new FormData(); fd.append('csrf_token', d.dataset.csrf);
-          fetch(d.dataset.url, { method: 'POST', body: fd }).then(r => { if (r.ok) d.querySelector('.notif-badge').remove(); });
+          enviar(d.dataset.url).then(r => { if (r.ok) d.querySelector('.notif-badge').remove(); });
+        });
+        d.addEventListener('click', e => {
+          const b = e.target.closest('[data-resolver]'); if (!b) return;
+          b.disabled = true;
+          enviar(b.dataset.resolver).then(r => {
+            if (!r.ok) { b.disabled = false; return; }
+            const it = b.closest('.notif-item'); it.classList.remove('nova'); it.classList.add('resolvido');
+            b.parentElement.textContent = '✔ Resolvido';
+          }).catch(() => { b.disabled = false; });
         });
         document.addEventListener('click', e => { if (d.open && !d.contains(e.target)) d.open = false; });
       })();
@@ -185,7 +210,7 @@
   {% with msgs = get_flashed_messages(with_categories=true) %}
     {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
   {% endwith %}
-  {% if g.usuario %}{% set apr = aviso_pastas_rede() %}{% if apr %}
+  {% if g.usuario %}<div id="erros-auto-cfg" hidden data-url="{{ url_for('erro_auto_relatar') }}" data-csrf="{{ csrf_token() }}"></div>{% set apr = aviso_pastas_rede() %}{% if apr %}
   <div class="flash aviso-box aviso-pastas" data-url="{{ url_for('pastas_rede_criadas') }}" hidden
        data-csrf="{{ csrf_token() }}" data-grupos='{{ apr.grupos|tojson }}'>
     <strong>{{ apr.total }} pasta(s) a criar na rede</strong> — as pastas são criadas automaticamente quando este navegador

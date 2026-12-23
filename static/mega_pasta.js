@@ -46,6 +46,7 @@
       dados.append("csrf_token", csrf); dados.append("arquivo", f, f.name);
       dados.append("tamanho", String(f.size)); dados.append("modificado", String(f.lastModified));
       const r = await fetch(cfg.enviar, { method: "POST", body: dados });
+      if (!r.ok) window.ErrosAuto.falhou("mega:arquivo", "falha no envio (" + r.status + ")", f.name);
       resultados.push(r.ok ? await r.json() : { nome: f.name, situacao: "ERRO", mensagem: "falha no envio (" + r.status + ")" });
     }
     const novos = resultados.filter((x) => x.situacao === "IMPORTADO").length;
@@ -77,6 +78,7 @@
       if (trava === null) return;  // outra aba deste navegador já está lendo
       marcar();
       const raiz = await PR.raizSemPedir("mega", "read");
+      if (!raiz && await PR.nomeLembrado("mega")) window.ErrosAuto.falhou("mega:autorizacao", "abra as Inspeções de recebimento e autorize a pasta");
       if (!raiz) { if (bloco) autorizado(false); else await pedirAutorizacao(); return; }
       if (bloco) autorizado(true);
       try {
@@ -84,7 +86,7 @@
         const n = res.filter((x) => x.situacao === "IMPORTADO").length;
         if (n && !bloco) avisar(n);
         if (n && bloco) mostrar(status.textContent + " · atualize a tela para ver os invoices");
-      } catch (e) { mostrar("Leitura automática: " + e.message); }
+      } catch (e) { mostrar("Leitura automática: " + e.message); window.ErrosAuto.falhou("mega:leitura", e.message); }
     };
     try {
       if (navigator.locks) await navigator.locks.request("mega-leitura", { ifAvailable: true }, rodar);

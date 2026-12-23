@@ -57,3 +57,23 @@ window.PastasRede = (function () {
   }
   return { obterRaiz, raizSemPedir, nomeLembrado, suportado: !!window.showDirectoryPicker };
 })();
+
+// v6.02: avisa o sistema quando algo automático do navegador falha (sino das contas escolhidas em Sistema). O servidor fecha o
+// aviso sozinho quando a leitura volta a funcionar.
+window.ErrosAuto = (function () {
+  const cfg = document.getElementById("erros-auto-cfg");
+  let saindo = false;  // trocar de tela no meio de uma leitura a interrompe: não é falha
+  window.addEventListener("pagehide", () => { saindo = true; });
+  window.addEventListener("pageshow", () => { saindo = false; });
+  function falhou(origem, mensagem, item) {
+    if (!cfg) return;
+    setTimeout(() => {
+      if (saindo) return;
+      const dados = new FormData();
+      dados.append("csrf_token", cfg.dataset.csrf);
+      dados.append("origem", origem); dados.append("mensagem", mensagem || ""); dados.append("item", item || "");
+      fetch(cfg.dataset.url, { method: "POST", body: dados }).catch(() => { /* sistema fora do ar: tenta na próxima falha */ });
+    }, 1500);
+  }
+  return { falhou };
+})();

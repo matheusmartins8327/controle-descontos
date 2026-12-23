@@ -15,6 +15,11 @@ localizar_wsgi() {
 WSGI="${WSGI:-$(localizar_wsgi || true)}"
 set -e
 cd "$DIR"
+# v6.02: se a atualização parar no meio, avisa no sino do sistema
+avisar_falha() {
+  $PY -c "import app; app.registrar_erro('atualizacao:diaria', 'atualizacao', 'A atualização diária não foi concluída', 'Veja o registro da tarefa agendada no PythonAnywhere.')" || true
+}
+trap avisar_falha ERR
 
 $PY -c "import app; print('Backup:', app.backup_banco('-diario'))" || true  # sem backup, a atualização segue
 # resumo diário de pendências do Financeiro e reenvio de e-mails na fila
@@ -30,3 +35,4 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
 else
   echo "Sem atualizações."
 fi
+$PY -c "import app; app.resolver_erro('atualizacao:diaria')" || true

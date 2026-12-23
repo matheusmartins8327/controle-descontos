@@ -44,8 +44,12 @@
       corpo.append("csrf_token", caixa.dataset.csrf);
       corpo.append("tipo", gr.tipo);
       corpo.append("feitas", JSON.stringify(feitas));
+      corpo.append("erros", erros.join("\n"));  // v6.02: aviso no sino
       const resp = await fetch(caixa.dataset.url, { method: "POST", body: corpo });
-      if (!resp.ok) erros.push("o sistema não registrou as pastas criadas");
+      if (!resp.ok) {
+        erros.push("o sistema não registrou as pastas criadas");
+        window.ErrosAuto.falhou("pastas:criacao", "o sistema não registrou as pastas criadas (" + resp.status + ")");
+      }
       textos.push(`Pasta ${nomeGrupo}: ${Object.keys(feitas).length} pronta(s).` + (erros.length ? " Não foi possível criar: " + erros.join("; ") : ""));
       if (erros.length) tudoOk = false; else gr.feito = true;
     }
@@ -61,6 +65,7 @@
     if (!PR || !PR.suportado) return mostrar("Este navegador não cria pastas sozinho: use o Chrome ou o Edge.");
     try {
       const falta = await proximaSemAutorizacao();
+      if (falta && await PR.nomeLembrado(falta.tipo)) window.ErrosAuto.falhou("pastas:autorizacao", `autorize a pasta ${nomes[falta.tipo]} no aviso do topo da tela`);
       if (!Object.keys(raizesOk).length) return mostrar();
       const r = await criar(raizesOk);
       if (!falta && r.tudoOk) {  // criado sem perguntar nada: só uma confirmação discreta, que some sozinha
@@ -75,6 +80,7 @@
       }
     } catch (e) {
       mostrar("Erro ao criar as pastas automaticamente: " + e.message);
+      window.ErrosAuto.falhou("pastas:criacao", e.message);
     }
   }
 

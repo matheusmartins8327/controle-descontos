@@ -20,6 +20,17 @@
   <ul class="historico">{% for b in backups %}<li>{{ b }}</li>{% endfor %}</ul>
   {% else %}<p class="vazio">Nenhum backup ainda. Eles são criados a cada atualização e diariamente no servidor.</p>{% endif %}
 </section>
+<section class="bloco" id="erros-auto">
+  <h2>Erros dos fluxos automáticos</h2>
+  <p>Quando algo automático falha (e-mails e resumos, leitura da pasta do MEGA, leitura das medições e fotos, criação das pastas na
+    rede, leitura da DUIMP, backup ou atualização), o aviso aparece no sino, no alto da tela, para as contas marcadas:</p>
+  <form method="post" action="{{ url_for('sistema_erros_auto') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="erros-contas">{% for u in contas_erros %}<label class="check"><input type="checkbox" name="usuarios" value="{{ u.id }}" {{ 'checked' if u.id in erros_usuarios }}>
+      {{ u.nome }} <small>· {{ PERFIS[u.perfil] }}</small></label>{% endfor %}</div>
+    <button class="btn">Salvar contas</button>
+  </form>
+</section>
 <section class="bloco" id="fator">
   <h2>Fator de importação</h2>
   {% if fator_ativo() %}

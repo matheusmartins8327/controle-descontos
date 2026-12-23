@@ -57,6 +57,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - Desconto: `calcular_desconto_inspecao(r)` (política por fornecedor; `original=True` = categorias do MEGA); versões em
   `relatorios_versoes`; envio/registro aplica a versão ao desconto (`aplicar_versao_no_desconto`).
 - Invoices `historico=1` (carga de histórico) não geram pendências de cadastro/logística.
+- Erros dos fluxos automáticos (v6.02): `registrar_erro(chave, fluxo, …)` / `resolver_erro(chave)` gravam em `erros_automaticos` e aparecem no
+  sino para `usuarios_erros()` (config `erros_auto_usuarios`); o navegador avisa por `ErrosAuto.falhou` (`ERROS_NAVEGADOR`). Todo fluxo automático novo deve usar os dois.
 - Notificações por e-mail comparam "fotografias" do invoice (`processar_notificacoes`).
 
 ## Regras que o usuário pediu (manter)

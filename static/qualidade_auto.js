@@ -27,14 +27,19 @@
     for (const [tipo, raizTipo] of Object.entries(cfg.tipos)) {
       const raiz = await PR.raizSemPedir(raizTipo, "read");
       if (window.QPastaAutorizada) window.QPastaAutorizada(tipo, !!raiz);
+      const origem = "qualidade:" + tipo;
+      if (!raiz && await PR.nomeLembrado(raizTipo)) window.ErrosAuto.falhou(origem + ":autorizacao", "abra os Relatórios de qualidade e autorize a pasta");
       if (!raiz) continue;  // pasta não autorizada neste navegador (ou permissão vencida)
       try {
         const arquivos = await QL.listarAtivos(raiz, cfg);
         const r = await QL.enviar(tipo, arquivos, cfg, { auto: true });
-        if (!r) continue;
+        if (!r) { window.ErrosAuto.falhou(origem + ":leitura", "falha ao conferir a pasta"); continue; }
+        r.resultados.filter((x) => x.situacao === "ERRO" && /^falha no envio/.test(x.mensagem || "")).slice(0, 5)
+          .forEach((x) => window.ErrosAuto.falhou(origem + ":arquivo", x.mensagem, x.caminho));
         lidos[tipo] = r.resultados.filter((x) => x.situacao === "IMPORTADO").length;
         if (window.QPastaMostrar) window.QPastaMostrar(tipo, r, true);
       } catch (e) {
+        window.ErrosAuto.falhou(origem + ":leitura", e.message);
         if (window.QPastaMostrar) window.QPastaMostrar(tipo, null, true, e.message);
       }
     }
