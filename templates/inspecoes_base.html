@@ -4,7 +4,7 @@
 <p class="voltar"><a href="{{ url_for('descontos') }}">← Descontos</a> · <a href="{{ url_for('inspecoes') }}">Inspeções por invoice</a></p>
 <h1>Base de dados de inspeção</h1>
 <p class="sub">Todos os eventos importados do Agregador MEGA, de todos os invoices. Filtre e marque os eventos para reclassificar
-  (só a Engenharia de Processos). A reclassificação é interna: o fornecedor recebe só a categoria final.</p>
+  ou apagar (só a Engenharia de Processos e o Administrador). A reclassificação é interna: o fornecedor recebe só a categoria final.</p>
 
 <form method="get" class="bloco filtros-base">
   <div class="grade">
@@ -23,6 +23,7 @@
   </div>
   <div class="linha-form"><button class="btn primario">Filtrar</button>{% if filtrado %}<a class="btn link" href="{{ url_for('inspecoes_base') }}">Limpar</a>{% endif %}
     <a class="btn" id="exportar-base" href="{{ url_for('inspecoes_base_xlsx', **args_preenchidos) }}" title="Excel com todos os eventos do filtro (todas as páginas). Com filtros de coluna ativos na tabela, só as linhas visíveis.">Exportar Excel</a>
+    {% if admin %}<a class="btn" href="{{ url_for('inspecoes_apagados') }}">Eventos apagados</a>{% endif %}
     <span class="sub"><strong>{{ total }}</strong> evento(s) · {{ pecas|qtd }} peça(s){% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</span></div>
 </form>
 
@@ -39,6 +40,8 @@
       <label class="cresce">Motivo *<input name="motivo" placeholder="Ex.: erro interno de classificação"></label>
     <datalist id="falhas-conhecidas">{% for t in falhas_conhecidas %}<option value="{{ t }}">{% endfor %}</datalist>
       <button class="btn primario">Reclassificar</button>
+      <button class="btn perigo" name="acao" value="apagar" title="Apaga da base os eventos marcados (o motivo é obrigatório). Eles não voltam na próxima importação do MEGA.">Apagar eventos</button>
+      <label class="flag-etapa"><input type="checkbox" name="enviados" value="1"> apagar também de invoices com relatório já enviado</label>
       {% if filtrado and total > linhas|length %}<label class="flag-etapa"><input type="checkbox" name="todos_do_filtro" value="1" id="todos-filtro"> aplicar a todos os {{ total }} eventos do filtro</label>{% endif %}
     </div>
     {% endif %}
@@ -124,7 +127,17 @@
   if (f) f.addEventListener('submit', ev => {
     const todos = document.getElementById('todos-filtro');
     const n = todos && todos.checked ? {{ total }} : evs().filter(c => c.checked).length;
-    if (!n) { ev.preventDefault(); alert('Marque os eventos a reclassificar.'); return; }
+    const apagar = !!(ev.submitter && ev.submitter.value === 'apagar');  // v6.06
+    if (!n) { ev.preventDefault(); alert('Marque os eventos a ' + (apagar ? 'apagar' : 'reclassificar') + '.'); return; }
+    if (apagar) {
+      const mot = f.querySelector('input[name=motivo]');
+      if (!mot.value.trim()) { ev.preventDefault(); alert('Informe o motivo para apagar os eventos.'); mot.focus(); return; }
+      const ocultos = evs().filter(c => c.checked && c.closest('tr').hidden).length;
+      const txt = todos && todos.checked ? 'Apagar da base TODOS os ' + n + ' eventos do filtro de cima (todas as páginas; os filtros das colunas não contam)?'
+        : 'Apagar da base ' + n + ' evento(s) marcado(s)?' + (ocultos ? ' ATENÇÃO: ' + ocultos + ' deles estão escondidos pelos filtros das colunas.' : '');
+      if (!confirm(txt + ' Os eventos são apagados inteiros e não voltam na próxima importação do MEGA.')) ev.preventDefault();
+      return;
+    }
     const parcial = validarParcial(ev); if (!parcial) return;
     if (parcial !== 'parcial' && !confirm('Reclassificar ' + n + ' evento(s)?')) ev.preventDefault();
   });

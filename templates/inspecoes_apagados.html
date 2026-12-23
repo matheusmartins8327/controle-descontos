@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Eventos de inspeção apagados{% endblock %}
+{% block conteudo %}
+<p class="voltar"><a href="{{ url_for('inspecoes_base') }}">← Base de dados de inspeção</a></p>
+<h1>Eventos apagados</h1>
+<p class="sub">Eventos apagados à mão da base de inspeção. Eles não contam em nenhum cálculo e não voltam nas importações do MEGA.
+  Para trazer um evento de volta, marque e clique em Restaurar.</p>
+<section class="bloco">
+  {% if linhas %}
+  <form method="post" onsubmit="return confirm('Restaurar os eventos marcados na base?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="linha-form"><button class="btn primario">Restaurar marcados</button>
+      <span class="sub"><strong>{{ total }}</strong> evento(s) apagado(s){% if total > linhas|length %} · mostrando os {{ linhas|length }} mais recentes{% endif %}</span></div>
+    <div class="rolagem">
+    <table class="tabela-filtro" data-rotulo="eventos">
+      <thead><tr><th data-filtro="nenhum"><input type="checkbox" id="marcar-todos" title="Marcar os eventos visíveis"></th>
+        <th data-filtro="lista">Fornecedor</th><th data-filtro="lista">Invoice</th><th data-filtro="lista">Item</th>
+        <th class="num" data-filtro="nenhum" data-tipo="numero">Qtd.</th><th data-filtro="lista">Cat.</th><th data-filtro="texto">Comentário (MEGA)</th>
+        <th data-filtro="texto" data-tipo="data">Report date</th><th data-filtro="texto">Motivo</th><th data-filtro="lista">Apagado por</th>
+        <th data-filtro="texto" data-tipo="data">Apagado em</th></tr></thead>
+      <tbody>
+      {% for l in linhas %}{% set e = l.e %}
+        <tr><td><input type="checkbox" name="apagado" value="{{ l.x.id }}" class="sel-ap"></td>
+          <td><small>{{ l.fornecedor or '—' }}</small></td><td>{{ l.invoice or '—' }}</td><td>{{ e.produto or '—' }}</td>
+          <td class="num" data-ordem="{{ e.quantidade or 0 }}">{{ e.quantidade|qtd }}</td>
+          <td data-filtro="{{ e.categoria or '' }}"><span class="cat cat-{{ (e.categoria or '')|lower }}">{{ e.categoria or '—' }}</span></td>
+          <td><small>{{ e.comentario or '' }}</small></td>
+          <td data-ordem="{{ e.report_date or '' }}">{{ e.report_date[:10]|data if e.report_date else '—' }}</td>
+          <td><small>{{ l.x.motivo }}</small></td><td><small>{{ l.x.usuario or '—' }}</small></td>
+          <td data-ordem="{{ l.x.apagado_em }}">{{ l.x.apagado_em|data }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </form>
+  {% else %}<p class="vazio">Nenhum evento apagado.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const m = document.getElementById('marcar-todos');
+  if (m) m.addEventListener('change', () => document.querySelectorAll('.sel-ap').forEach(c => { if (!c.closest('tr').hidden) c.checked = m.checked; }));
+})();
+</script>
+{% endblock %}

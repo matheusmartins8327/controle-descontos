@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.05"
+VERSAO = "6.06"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -392,6 +392,15 @@ CREATE TABLE IF NOT EXISTS mega_dados_arquivos (
 );
 CREATE TABLE IF NOT EXISTS mega_dados_vistos (   -- último estado de cada arquivo da pasta (pelo nome), para não reenviar
     nome TEXT PRIMARY KEY, tamanho INTEGER, modificado INTEGER, hash TEXT, visto_em TEXT
+);
+-- v6.06: eventos apagados à mão da base de inspeção: não voltam na próxima importação e podem ser restaurados
+CREATE TABLE IF NOT EXISTS inspecao_apagados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    documento TEXT NOT NULL,              -- NF de entrada (ou o invoice do Excel, sem NF)
+    assinatura TEXT NOT NULL,             -- assinatura do evento na extração do MEGA
+    bloqueia INTEGER NOT NULL DEFAULT 1,  -- 0 = só parte de um evento dividido (o resto continua na base)
+    dados TEXT NOT NULL,                  -- a linha inteira de inspecao_eventos (JSON), para restaurar
+    motivo TEXT NOT NULL, apagado_por INTEGER REFERENCES usuarios(id), apagado_em TEXT NOT NULL
 );
 -- versão 4.56: fechamento do relatório de desconto (reclassificações, políticas, ajustes e versões do cálculo)
 CREATE TABLE IF NOT EXISTS inspecao_reclass (
@@ -5369,6 +5378,65 @@ def eventos_a_somar(grupo, eventos):
     return novos
 
 
+def documento_evento(e):
+    """NF de entrada do evento (ou, sem ela, o invoice do Excel): identifica a origem mesmo que o vínculo mude."""
+    nf = str(e["numero_nf"] or "").strip().lstrip("0")
+    return f"NF {nf}" if nf else "INV " + " ".join(str(e["invoice_excel"] or "").split()).upper()
+
+
+def apagar_eventos(eventos, motivo):
+    """v6.06: apaga eventos da base e guarda cada um em inspecao_apagados. Devolve (eventos, peças). Não faz commit."""
+    db = get_db()
+    db.executemany("DELETE FROM inspecao_eventos WHERE id = ?", [(e["id"],) for e in eventos])
+    momento, vistos, por_invoice, soltos = agora(), set(), {}, []
+    for e in eventos:
+        chave, bloqueia = e["chave_origem"], 1
+        if chave:  # evento dividido numa reclassificação parcial: só bloqueia quando a última parte sai
+            k = (e["grupo"], chave)
+            if k in vistos or db.execute("SELECT 1 FROM inspecao_eventos WHERE grupo = ? AND chave_origem = ?", k).fetchone():
+                bloqueia = 0
+            vistos.add(k)
+        assin = chave.rsplit("#", 1)[0] if chave else assinatura_evento(e)
+        novo = db.execute("INSERT INTO inspecao_apagados (documento, assinatura, bloqueia, dados, motivo, apagado_por, apagado_em)"
+                          " VALUES (?, ?, ?, ?, ?, ?, ?)", (documento_evento(e), assin, bloqueia,
+                                                           json.dumps(dict(e), ensure_ascii=False), motivo, g.usuario["id"], momento)).lastrowid
+        if chave and bloqueia:
+            soltos.append((novo, e["grupo"], chave, documento_evento(e), assin))
+        if e["invoice_id"]:
+            x = por_invoice.setdefault(e["invoice_id"], [0, 0])
+            x[0] += 1
+            x[1] += e["quantidade"] or 0
+    # o evento saiu inteiro: a chave dele fica livre para outro igual da base, então os apagados passam a ter chave própria
+    for novo, grupo, chave, doc, assin in soltos:
+        for x in db.execute("SELECT id, dados FROM inspecao_apagados WHERE documento = ? AND assinatura = ?", (doc, assin)).fetchall():
+            d = json.loads(x["dados"])
+            if d["chave_origem"] == chave and d["grupo"] == grupo:
+                d["chave_origem"] = f"{assin}#a{novo}"
+                db.execute("UPDATE inspecao_apagados SET dados = ? WHERE id = ?", (json.dumps(d, ensure_ascii=False), x["id"]))
+    for iid, (n, q) in por_invoice.items():
+        registrar_evento(iid, "Inspeção: evento(s) apagado(s) da base", f"{n} evento(s), {fmt_qtd(q)} peça(s) · {motivo}")
+    return len(eventos), sum(e["quantidade"] or 0 for e in eventos)
+
+
+def sem_apagados(eventos):
+    """v6.06: tira da planilha os eventos apagados à mão (cada apagado tira um igual). Usar depois de vincular_eventos.
+    Devolve (eventos que ficam, quantos saíram)."""
+    from collections import Counter
+    internos = defeitos_internos()
+    apagados = Counter((x["documento"], chave_comparavel(x["assinatura"], internos)) for x in get_db().execute(
+        "SELECT documento, assinatura FROM inspecao_apagados WHERE bloqueia = 1"))
+    if not apagados:
+        return eventos, 0
+    ficam = []
+    for e in eventos:
+        k = (documento_evento(e), chave_comparavel(assinatura_evento(e), internos))
+        if apagados.get(k, 0) > 0:
+            apagados[k] -= 1
+        else:
+            ficam.append(e)
+    return ficam, len(eventos) - len(ficam)
+
+
 def gravar_eventos(grupo, eventos, importacao_id, janela=None, chaves=None):
     """Troca os eventos do grupo pelos da extração, reaproveitando as reclassificações do mesmo evento.
     v4.75: só troca os eventos com laudo no período da planilha (janela); os anteriores ficam como estão.
@@ -5834,6 +5902,10 @@ def inspecoes_previa(token):
     eventos = dados["eventos"]
     religar_grupos()  # v6.00: a comparação é por invoice: antes, liga ao invoice o que já dá para ligar
     avisos = dados["avisos"] + vincular_eventos(eventos)
+    eventos, n_apagados = sem_apagados(eventos)
+    if n_apagados:
+        avisos.append(f"{n_apagados} evento(s) da planilha não entram: foram apagados da base à mão"
+                      " (para trazer de volta: Base de dados → Eventos apagados).")
     plano = completar_plano(eventos, plano_importacao(eventos))
     termos_planilha = insp.termos_das_traducoes(dados["traducoes"]) if dados["traducoes"] else {}
     existentes = set(glossario())
@@ -5961,6 +6033,7 @@ def inspecoes_pasta_enviar():
         else:
             religar_grupos()
             vincular_eventos(eventos)
+            eventos, n_apagados = sem_apagados(eventos)
             plano = completar_plano(eventos, plano_importacao(eventos))
             termos = insp.termos_das_traducoes(traducoes) if traducoes else {}
             existentes = set(glossario())
@@ -5971,6 +6044,7 @@ def inspecoes_pasta_enviar():
             situacao = "IMPORTADO"
             msg = (f"{n_ev} evento(s) acrescentado(s): {resumo['novos']} invoice(s) novo(s), {resumo['atualizados']} atualizado(s)"
                    + (f"; {ja_na_base} já estava(m) na base" if ja_na_base else "")
+                   + (f"; {n_apagados} apagado(s) da base à mão não voltou(aram)" if n_apagados else "")
                    + (f"; {sum(p['somar'] for p in presos)} não entrou(aram), relatório já enviado: "
                       + ", ".join(str(p["invoice"]) for p in presos) if presos else ""))
             db.execute("UPDATE mega_dados_arquivos SET situacao = ?, mensagem = ?, importacao_id = ? WHERE hash = ?",
@@ -6378,6 +6452,33 @@ def inspecoes_base():
         f = request.form
         filtros = {k: f.get("f_" + k, "") for k in FILTROS_BASE}
         volta = redirect(url_for("inspecoes_base", **{k: v for k, v in filtros.items() if v}, pagina=f.get("pagina", 1)))
+        if f.get("acao") == "apagar":  # v6.06
+            motivo = " ".join(f.get("motivo", "").split())[:300]
+            if not motivo:
+                flash("Informe o motivo para apagar os eventos.", "erro")
+                return volta
+            if f.get("todos_do_filtro") and any(filtros.values()):
+                where, params = consulta_base(filtros)
+                eventos = db.execute(f"SELECT e.* {SQL_BASE} WHERE {where}", params).fetchall()
+            else:
+                ids = [int(x) for x in f.getlist("evento") if x.isdigit()]
+                eventos = db.execute(f"SELECT * FROM inspecao_eventos WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else []
+            if not eventos:
+                flash("Marque os eventos a apagar.", "erro")
+                return volta
+            presos = 0
+            if f.get("enviados") != "1":
+                enviados = {i for i in {e["invoice_id"] for e in eventos} if relatorio_enviado(i)}
+                presos = sum(1 for e in eventos if e["invoice_id"] in enviados)
+                eventos = [e for e in eventos if e["invoice_id"] not in enviados]
+            if eventos:
+                n, q = apagar_eventos(eventos, motivo)
+                db.commit()
+                flash(f"{n} evento(s) apagado(s) da base ({fmt_qtd(q)} peça(s)). Dá para restaurar em \"Eventos apagados\".", "ok")
+            if presos:
+                flash(f"{presos} evento(s) não foram apagados: o relatório do invoice já foi enviado ao fornecedor."
+                      " Para apagar mesmo assim, marque a opção ao lado do botão.", "erro")
+            return volta
         para, motivo, qtd, comentario, erro = ler_reclassificacao(f)
         if erro:
             flash(erro, "erro")
@@ -6421,6 +6522,47 @@ def inspecoes_base():
                            opcoes_invoice=opcoes, opcoes_fornecedor=fornecedores, falhas_conhecidas=falhas_conhecidas(args.get("invoice") or None),
                            paginas=paginas, admin=admin, filtrado=any(args.values()),
                            args_preenchidos={k: v for k, v in args.items() if v})
+
+
+@app.route("/inspecoes-base/apagados", methods=["GET", "POST"])
+@somente_engenharia
+def inspecoes_apagados():
+    """v6.06: eventos apagados à mão da base de inspeção, com restauração."""
+    db = get_db()
+    if request.method == "POST":
+        ids = [int(x) for x in request.form.getlist("apagado") if x.isdigit()]
+        linhas = db.execute(f"SELECT * FROM inspecao_apagados WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else []
+        if not linhas:
+            flash("Marque os eventos a restaurar.", "erro")
+            return redirect(url_for("inspecoes_apagados"))
+        colunas = {c[1] for c in db.execute("PRAGMA table_info(inspecao_eventos)")} - {"id"}
+        por_invoice = {}
+        for x in linhas:
+            e = {k: v for k, v in json.loads(x["dados"]).items() if k in colunas}
+            if not e["invoice_id"] or not db.execute("SELECT 1 FROM invoices WHERE id = ?", (e["invoice_id"],)).fetchone():
+                copia = dict(e)  # sem vínculo, ou o invoice foi excluído depois: procura o vínculo de novo
+                vincular_eventos([copia])
+                e["grupo"], e["invoice_id"] = copia["grupo"], copia["invoice_id"]
+            db.execute(f"INSERT INTO inspecao_eventos ({', '.join(e)}) VALUES ({', '.join('?' * len(e))})", list(e.values()))
+            db.execute("DELETE FROM inspecao_apagados WHERE id = ?", (x["id"],))
+            if e["invoice_id"]:
+                por_invoice[e["invoice_id"]] = por_invoice.get(e["invoice_id"], 0) + 1
+        for iid, n in por_invoice.items():
+            registrar_evento(iid, "Inspeção: evento(s) restaurado(s) na base", f"{n} evento(s)")
+        db.commit()
+        flash(f"{len(linhas)} evento(s) restaurado(s) na base.", "ok")
+        return redirect(url_for("inspecoes_apagados"))
+    total = db.execute("SELECT COUNT(*) FROM inspecao_apagados").fetchone()[0]
+    numeros = {i["id"]: i for i in db.execute("SELECT i.id, i.numero, f.nome AS fornecedor FROM invoices i"
+                                              " JOIN fornecedores f ON f.id = i.fornecedor_id")}
+    mapa, linhas = mapa_fornecedor_mega(), []
+    for x in db.execute("SELECT a.*, u.nome AS usuario FROM inspecao_apagados a LEFT JOIN usuarios u ON u.id = a.apagado_por"
+                        " ORDER BY a.id DESC LIMIT 300"):
+        e = json.loads(x["dados"])
+        inv = numeros.get(e.get("invoice_id"))
+        linhas.append({"x": x, "e": e, "invoice": inv["numero"] if inv else e.get("invoice_excel"),
+                       "fornecedor": inv["fornecedor"] if inv else fornecedor_sistema(e.get("fornecedor_excel"), mapa)})
+    return render_template("inspecoes_apagados.html", linhas=linhas, total=total)
 
 
 @app.route("/inspecoes-base.xlsx")
@@ -8532,7 +8674,7 @@ def sistema_qualidade():
 
 # Tabelas com dados de invoices (na ordem de exclusão). Usuários, fornecedores, configurações (e-mails,
 # destinatários, agendador) e a conta de envio são mantidos.
-TABELAS_INVOICES = ["relatorios_versoes", "desconto_ajustes", "inspecao_reclass", "inspecao_eventos", "duimp_dados", "revisoes_desconto", "deducoes", "deducoes_avulsas", "descontos", "pagamentos", "invoice_itens", "condicao_parcelas",
+TABELAS_INVOICES = ["relatorios_versoes", "desconto_ajustes", "inspecao_reclass", "inspecao_eventos", "inspecao_apagados", "duimp_dados", "revisoes_desconto", "deducoes", "deducoes_avulsas", "descontos", "pagamentos", "invoice_itens", "condicao_parcelas",
                     "anexos", "lancamento_anexos", "lancamentos", "eventos", "notificacoes_estado", "invoices"]
 
 

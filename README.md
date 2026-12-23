@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v6.05)
+# Controle de Invoices e Descontos (v6.06)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -545,6 +545,8 @@ v6.03: **Sino dos agentes só para a Importação** — o sino com as alteraçõ
 v6.04: **Leitura automática de medições e fotos corrigida** — trocar de tela durante a leitura a cancelava e ela só recomeçava no intervalo seguinte; agora recomeça na tela seguinte (vale também para a pasta do MEGA). A leitura ficou mais rápida: só abre as pastas dos fornecedores com invoice em andamento, várias ao mesmo tempo. Quando o navegador perde a autorização das pastas, a Engenharia vê um aviso em qualquer tela, com o botão para autorizar. O quadro das pastas mostra o andamento da leitura e avisa quando não há arquivos nas pastas dos invoices em andamento.
 
 v6.05: **A Importação pode apagar um invoice** — nas contas de Importação há o botão "Apagar invoice" no topo da tela do invoice e, na aba Importação, ao abrir o processo. Para confirmar é preciso digitar o número do invoice; um backup do banco é feito antes. A Importação não apaga invoices com pagamento, desconto por qualidade, dedução, inspeção ou lançamento já feito no MEGA: nesses casos, só o Administrador. Também foi corrigida a exclusão de invoices alterados por agentes de carga, que dava erro.
+
+v6.06: **Apagar eventos da base de inspeção** — na Base de dados de inspeção, a Engenharia de Processos e o Administrador marcam os eventos (ou todos os do filtro), informam o motivo e clicam em "Apagar eventos". Os eventos saem de todos os cálculos e não voltam nas próximas importações do MEGA, nem pela pasta nem à mão. O botão "Eventos apagados" mostra o que foi apagado, por quem, quando e por quê, e permite restaurar. Invoices com relatório já enviado ao fornecedor ficam protegidos: só entram marcando a opção ao lado do botão, e o desconto já enviado não muda. A exclusão e a restauração ficam no histórico do invoice.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
