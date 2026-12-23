@@ -37,7 +37,8 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
   senão o aviso do topo (`aviso_pastas_rede`, `static/pastas_rede.js`, File System Access API) cria pelo navegador.
 - Dados diários do MEGA (v5.88): `static/mega_pasta.js` (navegador da Engenharia, pasta lembrada `mega`) → rotas
   `inspecoes_pasta_conferir`/`inspecoes_pasta_enviar`; cada conteúdo entra uma vez (`mega_dados_arquivos.hash` UNIQUE, nomes vistos em
-  `mega_dados_vistos`); importação sem prévia por `preparar_planilha_mega` + `aplicar_importacao_mega` (as mesmas da importação manual).
+  `mega_dados_vistos`); importação sem prévia por `preparar_planilha_mega` + `aplicar_importacao_mega` (as mesmas da importação manual). v5.99: se apagaria eventos da
+  base (`eventos_que_sairiam`), o arquivo não entra (`CONFERIR`).
 - `templates/`: uma tela por arquivo; `rel_*.html` + `_rel_*.html` são a aba Relatórios. `static/style.css`, `filtros.js`
   (filtros de coluna: `data-filtro="lista|texto|nenhum"`), `graficos.js`.
 

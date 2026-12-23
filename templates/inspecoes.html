@@ -26,7 +26,8 @@
 <section class="bloco mega-pasta">
   <h2>Dados diários do Agregador MEGA (pasta)</h2>
   <p class="sub"><small>As planilhas salvas todo dia na pasta são importadas sozinhas, do arquivo mais antigo para o mais novo, sem
-    prévia (todos os invoices novos ou com mudança; os com relatório já enviado não mudam). Cada arquivo entra uma única vez: o mesmo
+    prévia (todos os invoices novos ou com mudança; os com relatório já enviado não mudam). Se o arquivo fosse apagar eventos que já estão na base, ele não
+    é importado e aparece como "Conferir". Cada arquivo entra uma única vez: o mesmo
     conteúdo nunca é importado de novo, nem com outro nome nem se já foi importado aqui em cima.</small></p>
   <p class="sub"><small>Pasta: {% if pasta_mega %}<code>{{ pasta_mega }}</code>{% else %}<em>não informada em Sistema (escolha a pasta)</em>{% endif %}
     · <span class="mega-lembrada"></span><span class="mega-auto"></span></small></p>
@@ -38,7 +39,7 @@
   <details class="mega-tabela"{{ ' hidden' if not arquivos_mega }}><summary>Arquivos lidos (os mais recentes)</summary>
     <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Resultado</th><th>Detalhe</th><th>Lido em</th><th>Por</th></tr></thead>
     <tbody class="mega-linhas">{% for a in arquivos_mega %}<tr><td>{{ a.nome }}</td>
-      <td>{{ {'IMPORTADO': 'Importado', 'ERRO': 'Problema', 'LENDO': 'Importando…'}.get(a.situacao, a.situacao) }}{{ ' (à mão)' if a.origem == 'manual' }}</td>
+      <td>{{ {'IMPORTADO': 'Importado', 'ERRO': 'Problema', 'CONFERIR': 'Conferir', 'LENDO': 'Importando…'}.get(a.situacao, a.situacao) }}{{ ' (à mão)' if a.origem == 'manual' }}</td>
       <td>{{ a.mensagem or '' }}</td><td>{{ a.lido_em|data }}</td><td>{{ a.usuario or '—' }}</td></tr>{% endfor %}</tbody></table></div>
   </details>
 </section>

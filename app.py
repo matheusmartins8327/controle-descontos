@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.98"
+VERSAO = "5.99"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -5494,6 +5494,27 @@ def carregar_previa(token):
         return json.load(fh), caminho
 
 
+def eventos_que_sairiam(eventos, plano):
+    """v5.99: {grupo: quantos eventos da base (no período de laudos da planilha) não estão nela}: a importação os apagaria.
+    Compara com as mesmas chaves de gravar_eventos (um evento dividido numa reclassificação conta uma vez)."""
+    janela = janela_laudos(eventos)
+    novas, vistos = {}, {}
+    for e in eventos:
+        assin = assinatura_evento(e)
+        n = vistos[(e["grupo"], assin)] = vistos.get((e["grupo"], assin), -1) + 1
+        novas.setdefault(e["grupo"], set()).add(f"{assin}#{n}")
+    saem = {}
+    for p in plano:
+        if p["acao"] != "atualizar":
+            continue
+        atuais = {e["chave_origem"] or assinatura_evento(e) + "#0" for e in get_db().execute(
+            "SELECT * FROM inspecao_eventos WHERE grupo = ?", (p["grupo"],)) if na_janela(e["report_date"], janela)}
+        falta = len(atuais - novas[p["grupo"]])
+        if falta:
+            saem[p["grupo"]] = falta
+    return saem
+
+
 def aplicar_importacao_mega(arquivo, eventos, plano, escolhidos, termos_novos):
     """Grava os invoices escolhidos do plano (só os novos e os com mudança). Devolve (resumo, id da importação, eventos)."""
     db = get_db()
@@ -5662,6 +5683,16 @@ def inspecoes_pasta_enviar():
         else:
             vincular_eventos(eventos)
             plano = plano_importacao(eventos)
+            saem = eventos_que_sairiam(eventos, plano)
+            if saem:  # v5.99: sem prévia, a leitura da pasta nunca apaga eventos: o arquivo fica para conferência
+                nomes = [str(p["invoice"] or p["grupo"].split(":", 1)[-1]) for p in plano if p["grupo"] in saem]
+                msg = (f"não importado: {sum(saem.values())} evento(s) que já estão na base não aparecem neste arquivo e seriam apagados "
+                       f"(invoice {', '.join(nomes[:5])}{'…' if len(nomes) > 5 else ''}). Pode ser um arquivo mais antigo que o último "
+                       "importado; se for para valer, use \"Importar (com prévia)\"")
+                db.execute("UPDATE mega_dados_arquivos SET situacao = 'CONFERIR', mensagem = ? WHERE hash = ?", (msg, h))
+                visto()
+                db.commit()
+                return jsonify({"nome": nome, "situacao": "CONFERIR", "mensagem": msg})
             termos = insp.termos_das_traducoes(traducoes) if traducoes else {}
             existentes = set(glossario())
             termos = {k: v for k, v in termos.items() if k not in existentes}

@@ -13,7 +13,7 @@
   const bloco = document.querySelector(".mega-pasta");  // só na tela Inspeções de recebimento
   const status = bloco && bloco.querySelector(".mega-status");
   const linhas = bloco && bloco.querySelector(".mega-linhas");
-  const ROTULO = { IMPORTADO: "Importado", JA_LIDO: "Já lido antes", ERRO: "Problema" };
+  const ROTULO = { IMPORTADO: "Importado", JA_LIDO: "Já lido antes", ERRO: "Problema", CONFERIR: "Conferir" };
 
   function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : t; return d.innerHTML; }
   function ultima() { try { return Number(localStorage.getItem(CHAVE)) || 0; } catch (e) { return 0; } }
@@ -77,7 +77,7 @@
       if (trava === null) return;  // outra aba deste navegador já está lendo
       marcar();
       const raiz = await PR.raizSemPedir("mega", "read");
-      if (!raiz) { if (bloco) autorizado(false); return; }
+      if (!raiz) { if (bloco) autorizado(false); else await pedirAutorizacao(); return; }
       if (bloco) autorizado(true);
       try {
         const res = await ler(raiz, true);
@@ -90,6 +90,34 @@
       if (navigator.locks) await navigator.locks.request("mega-leitura", { ifAvailable: true }, rodar);
       else await rodar(true);
     } catch (e) { /* tenta de novo na próxima volta */ }
+  }
+
+  // v5.99: a pasta já foi escolhida neste navegador, mas a permissão venceu (o Chrome/Edge a retira ao fechar as abas, até
+  // escolher "Permitir em todas as visitas"): avisa em qualquer tela, em vez de deixar de ler em silêncio.
+  async function pedirAutorizacao() {
+    if (document.querySelector(".mega-autorizar") || !(await PR.nomeLembrado("mega"))) return;
+    const d = document.createElement("div");
+    d.className = "flash aviso-box q-auto-aviso mega-autorizar";
+    d.innerHTML = `Os dados do Agregador MEGA não estão sendo lidos: o navegador precisa de autorização para a pasta. Escolha
+      <strong>"Permitir em todas as visitas"</strong> para não perguntar de novo.<br>
+      <button type="button" class="btn pequeno primario">Autorizar e ler agora</button> <span></span>`;
+    document.body.appendChild(d);
+    const botao = d.querySelector("button"), saida = d.querySelector("span");
+    botao.addEventListener("click", async () => {
+      botao.disabled = true;
+      try {
+        const raiz = await PR.obterRaiz("mega", cfg.raiz, "read");
+        if (!raiz) { saida.textContent = "Sem autorização."; return; }
+        saida.textContent = "Lendo a pasta…";
+        marcar();
+        const res = await ler(raiz, true);
+        const n = res.filter((x) => x.situacao === "IMPORTADO").length, c = res.filter((x) => x.situacao === "CONFERIR" || x.situacao === "ERRO").length;
+        d.innerHTML = `Pasta do MEGA lida: ${n} arquivo(s) importado(s)${c ? `, ${c} para conferir` : ""} · <a href="${cfg.inspecoes}">ver os arquivos</a>`;
+        setTimeout(() => d.remove(), 10000);
+      } catch (e) {
+        saida.textContent = e.name === "AbortError" ? "Nenhuma pasta escolhida." : "Erro: " + e.message;
+      } finally { botao.disabled = false; }
+    });
   }
 
   function autorizado(ok) {
