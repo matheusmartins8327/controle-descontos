@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.08"
+VERSAO = "6.09"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -11504,7 +11504,7 @@ def nao_encontrado(_e):
 # Relatórios de qualidade por item (v4.91; v4.92: defeitos = termos do MEGA, medições lidas dos PDFs RCQ 43)
 # - O CQR envia as fotos dos defeitos no momento da inspeção (invoice, item e defeito escolhidos em listas) e os PDFs
 #   "RCQ 43 - Registro de Inspeção" com as medições (um item pode ter vários: lotes/sequências diferentes).
-# - Os eventos do MEGA (categoria ORIGINAL; falha com a correção feita na base, v6.07) dão as quantidades; cada termo da falha é um defeito, com o nome em
+# - Os eventos do MEGA (categoria e falha ATUAIS da base, com as reclassificações, v6.09) dão as quantidades; cada termo da falha é um defeito, com o nome em
 #   inglês do glossário de tradução (o mesmo do relatório de desconto). Nada aqui altera o desconto, e vice-versa.
 # - A Engenharia de Processos oculta o que não vai ao fornecedor e aprova; o envio diário automático virá depois
 #   (por enquanto, PDFs baixados e "Marcar como enviado").
@@ -11521,17 +11521,17 @@ def q_alnum(t):
 
 def q_falha(comentario, original):
     """v6.07: falha que vale para a qualidade: a corrigida na base de inspeção (ex.: cota errada no MEGA). Se a correção não
-    diz nenhum defeito (ex.: "OK", numa reclassificação do desconto), vale a original, porque a categoria também é a original."""
+    diz nenhum defeito (ex.: "OK" numa peça que continua B/C/D), vale a original."""
     if original and not any(k not in insp.SEM_DEFEITO for _t, k in qld.termos(comentario)):
         return original
     return comentario
 
 
 def q_eventos_invoice(iid):
-    """{produto: [eventos]} com a categoria original do MEGA e a falha corrigida (q_falha)."""
+    """{produto: [eventos]} com a categoria (v6.09) e a falha atuais da base, já reclassificadas."""
     out = {}
     for e in get_db().execute(
-            "SELECT produto, descricao, quantidade, COALESCE(categoria_original, categoria) AS cat,"
+            "SELECT produto, descricao, quantidade, categoria AS cat,"
             " comentario, comentario_original FROM inspecao_eventos WHERE invoice_id = ? ORDER BY ordem, id", (iid,)):
         out.setdefault(qld.norm_produto(e["produto"]), []).append(
             {"categoria": e["cat"], "quantidade": e["quantidade"], "descricao": e["descricao"],
@@ -11736,7 +11736,7 @@ def q_historico_item(r, produto, n=qld.HISTORICO_LOTES):
     grupos = {}
     for e in db.execute(
             "SELECT e.grupo, e.invoice_id, e.invoice_excel, e.fornecedor_excel, e.quantidade, i.numero,"
-            " COALESCE(e.categoria_original, e.categoria) AS cat, e.comentario, e.comentario_original,"
+            " e.categoria AS cat, e.comentario, e.comentario_original,"
             " substr(COALESCE(e.report_date, e.data_inclusao), 1, 10) AS data"
             " FROM inspecao_eventos e LEFT JOIN invoices i ON i.id = e.invoice_id"
             " LEFT JOIN fornecedor_mega fm ON fm.nome_mega = trim(e.fornecedor_excel)"
@@ -11837,7 +11837,7 @@ def q_termos_base():
     from collections import Counter
     uso, textos = Counter(), {}
     for e in get_db().execute("SELECT comentario, comentario_original, COUNT(*) AS n FROM inspecao_eventos"
-                              " WHERE COALESCE(categoria_original, categoria) IN ('B', 'C', 'D') GROUP BY comentario, comentario_original"):
+                              " WHERE categoria IN ('B', 'C', 'D') GROUP BY comentario, comentario_original"):
         for texto, k in qld.termos(q_falha(e["comentario"], e["comentario_original"])):  # v5.92: um termo por cota
             if k not in insp.SEM_DEFEITO:
                 uso[k] += e["n"]

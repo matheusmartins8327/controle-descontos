@@ -54,7 +54,7 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
 - Inspeção: eventos em `inspecao_eventos`, agrupados por `grupo` = `inv:<id>` (ligado ao invoice) ou `xls:<invoice do Excel>`.
   Vínculo pela NF de entrada ou pelo número (`vincular_eventos`, `religar_grupos`, `conferir_vinculos`). A importação só
   acrescenta (v6.00); a opção de substituir troca os eventos no período de laudos do arquivo (`janela_laudos`). Reclassificações em `inspecao_reclass`.
-  Relatório de qualidade (v6.07): categoria original do MEGA, falha corrigida (`q_falha`).
+  Relatório de qualidade (v6.09): categoria e falha atuais da base, já reclassificadas (`q_falha`).
 - Desconto: `calcular_desconto_inspecao(r)` (política por fornecedor; `original=True` = categorias do MEGA); versões em
   `relatorios_versoes`; envio/registro aplica a versão ao desconto (`aplicar_versao_no_desconto`).
 - Invoices `historico=1` (carga de histórico) não geram pendências de cadastro/logística.

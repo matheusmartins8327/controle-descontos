@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v6.08)
+# Controle de Invoices e Descontos (v6.09)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -551,6 +551,8 @@ v6.06: **Apagar eventos da base de inspeção** — na Base de dados de inspeç�
 v6.07: **Falha corrigida vale no relatório de qualidade** — quando a Engenharia corrige a falha encontrada na base de inspeção (por exemplo, a cota cadastrada errada no MEGA), o relatório de qualidade, a lista de defeitos das fotos e o histórico do item passam a usar a falha corrigida. A categoria continua sendo a original do MEGA: reclassificar para o desconto não muda as porcentagens de A, B, C e D. A tradução de uma cota também serve para as outras quando a letra vem no meio do texto ("COTA F REFUGADA" → "COTA G REFUGADA").
 
 v6.08: **Ocultar a tabela de medições do fornecedor** — na tela do item, no quadro Aprovação, a Engenharia pode ocultar (ou voltar a mostrar) a tabela de medições no PDF. Os dados continuam no sistema. Num relatório já aprovado, a mudança pede nova aprovação; num já enviado, é preciso desfazer o envio antes. Se houver cota fora do especificado, a tela avisa.
+
+v6.09: **Relatório de qualidade segue a categoria reclassificada** — reclassificar a categoria (A, B, C, D) na base de inspeção passa a valer também no relatório de qualidade, no histórico do item e nas fotos, como já acontecia com a falha desde a v6.07. Relatórios já aprovados cujo conteúdo mudar voltam para aprovação. O que for ocultado no relatório de qualidade continua sem mudar o desconto.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

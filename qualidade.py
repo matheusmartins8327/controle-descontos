@@ -125,7 +125,7 @@ class GlossarioQualidade(dict):
 # Contagem
 # ---------------------------------------------------------------------------
 def contar(eventos, ocultos=()):
-    """eventos: [{categoria, quantidade, comentario}] (categoria original do MEGA; falha com a correção da base).
+    """eventos: [{categoria, quantidade, comentario}] (categoria e falha atuais da base, com as reclassificações).
     Cada defeito é um termo da falha do MEGA (chave normalizada, a mesma do glossário de tradução).
     ocultos: chaves que não vão ao fornecedor. Devolve {inspecionado, qtd{A..D}, defeitos{chave: {B, C, D}},
     textos{chave: texto original}, sem_defeito{B, C, D}, ocultas (peças que viraram A por ocultação)}."""
