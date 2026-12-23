@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.07"
+VERSAO = "6.08"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -838,7 +838,8 @@ def init_db():
         # v5.54: fluxo CQR → aprovação (envio para aprovação) e item sem relatório de medição
         col_rel = {r[1] for r in db.execute("PRAGMA table_info(qualidade_relatorios)")}
         for col, tipo in (("submetido_por", "INTEGER"), ("submetido_em", "TEXT"), ("medicao_dispensada_por", "INTEGER"),
-                          ("medicao_dispensada_em", "TEXT"), ("sem_inspecao_por", "INTEGER"), ("sem_inspecao_em", "TEXT")):
+                          ("medicao_dispensada_em", "TEXT"), ("sem_inspecao_por", "INTEGER"), ("sem_inspecao_em", "TEXT"),
+                          ("medicao_oculta_por", "INTEGER"), ("medicao_oculta_em", "TEXT")):  # v6.08
             if col not in col_rel:
                 db.execute(f"ALTER TABLE qualidade_relatorios ADD COLUMN {col} {tipo}")
         if db.execute("SELECT 1 FROM configuracoes WHERE chave = 'v492_termos'").fetchone() is None:
@@ -11663,6 +11664,13 @@ def q_item(r, produto, eventos=None, historico=False):
              "inspecionado": c["inspecionado"], "qtd": q, "defeitos": linhas, "medicoes": meds, "medidas_qtd": medidas_qtd,
              "conjuntos": conjuntos,
              "obs": (rel["obs"] if rel else "") or "", "solucao": qld.pede_solucao(q, c["inspecionado"])}
+    medicao_oculta = bool(rel and rel["medicao_oculta_em"])  # v6.08: a tabela de medições não vai ao fornecedor
+    if medicao_oculta:
+        dados.update(medicoes=[], medidas_qtd=None)
+        if med_fora:
+            avisos.append("A tabela de medições está oculta do fornecedor e há cota(s) fora do especificado")
+            if not tem_nc:  # o PDF não pode afirmar que não há não conformidades
+                dados["subtitulo_neutro"] = True
     assinatura = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
 
     # v5.54: o que falta para o item poder seguir (coluna "Aguardando dados")
@@ -11712,7 +11720,7 @@ def q_item(r, produto, eventos=None, historico=False):
            "sem_traducao": sem_traducao, "fotos": fotos, "fotos_pasta": fotos_pasta, "rcq": rcq, "medicoes": meds, "medidas_qtd": medidas_qtd,
            "valores_cota": valores_cota, "rel": rel, "dados": dados, "hash": assinatura, "situacao": situacao, "classe": qld.CLASSE_SITUACAO[situacao],
            "bloqueios": bloqueios, "avisos": avisos, "gera": gera, "med_fora": med_fora, "faltando": faltando,
-           "inspecionar": not nao_inspecionar, "insp_parcial": insp_parcial,
+           "medicao_oculta": medicao_oculta, "inspecionar": not nao_inspecionar, "insp_parcial": insp_parcial,
            "qtd_invoice": qtd_inv if item_inv else None,  # v5.91: quantidade do item no invoice (comparação na tela)
            # bloqueios que o CQR resolve (a tradução dos termos é da Engenharia de Processos e só trava a aprovação)
            "bloqueios_cqr": [b for b in bloqueios if not b.startswith("Termo(s) sem tradução")],
@@ -12654,6 +12662,20 @@ def qualidade_item(iid, produto):
                          medicao_dispensada_em=agora() if dispensa else None)
             db.commit()
             flash("Item marcado como sem relatório de medição." if dispensa else "O item volta a aguardar o relatório de medição.", "ok")
+            return volta
+        if acao in ("ocultar_medicoes", "mostrar_medicoes"):  # v6.08
+            if not admin:
+                abort(403)
+            if it["rel"] and it["rel"]["enviado_em"]:
+                flash("O relatório já foi enviado ao fornecedor: desfaça o envio antes de mudar a tabela de medições.", "erro")
+                return volta
+            oculta = acao == "ocultar_medicoes"
+            q_rel_salvar(iid, produto, medicao_oculta_por=g.usuario["id"] if oculta else None,
+                         medicao_oculta_em=agora() if oculta else None)
+            db.commit()
+            flash(("A tabela de medições não vai mais ao fornecedor (continua aqui no sistema)." if oculta
+                   else "A tabela de medições volta a ir ao fornecedor.")
+                  + (" Aprove o relatório de novo." if it["situacao"] == qld.APROVADO else ""), "ok")
             return volta
         if acao == "ocultar":
             marcados = set(request.form.getlist("oculto")) & set(it["termos"])

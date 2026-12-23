@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v6.07)
+# Controle de Invoices e Descontos (v6.08)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -549,6 +549,8 @@ v6.05: **A Importação pode apagar um invoice** — nas contas de Importação 
 v6.06: **Apagar eventos da base de inspeção** — na Base de dados de inspeção, a Engenharia de Processos e o Administrador marcam os eventos (ou todos os do filtro), informam o motivo e clicam em "Apagar eventos". Os eventos saem de todos os cálculos e não voltam nas próximas importações do MEGA, nem pela pasta nem à mão. O botão "Eventos apagados" mostra o que foi apagado, por quem, quando e por quê, e permite restaurar. Invoices com relatório já enviado ao fornecedor ficam protegidos: só entram marcando a opção ao lado do botão, e o desconto já enviado não muda. A exclusão e a restauração ficam no histórico do invoice.
 
 v6.07: **Falha corrigida vale no relatório de qualidade** — quando a Engenharia corrige a falha encontrada na base de inspeção (por exemplo, a cota cadastrada errada no MEGA), o relatório de qualidade, a lista de defeitos das fotos e o histórico do item passam a usar a falha corrigida. A categoria continua sendo a original do MEGA: reclassificar para o desconto não muda as porcentagens de A, B, C e D. A tradução de uma cota também serve para as outras quando a letra vem no meio do texto ("COTA F REFUGADA" → "COTA G REFUGADA").
+
+v6.08: **Ocultar a tabela de medições do fornecedor** — na tela do item, no quadro Aprovação, a Engenharia pode ocultar (ou voltar a mostrar) a tabela de medições no PDF. Os dados continuam no sistema. Num relatório já aprovado, a mudança pede nova aprovação; num já enviado, é preciso desfazer o envio antes. Se houver cota fora do especificado, a tela avisa.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

@@ -158,7 +158,7 @@
   </table></div>
   {% set edita_med = admin %}{# v5.70: a faixa especificada só é editada pela Engenharia de Processos (o CQR só vê) #}
   {% macro vnum(v) %}{{ ('%g'|format(v)).replace('.', ',') if v is not none else '' }}{% endmacro %}
-  <h3>Vai ao fornecedor (menor e maior valor encontrado em todos os relatórios)</h3>
+  <h3>{{ 'Oculta do fornecedor' if it.medicao_oculta else 'Vai ao fornecedor' }} (menor e maior valor encontrado em todos os relatórios)</h3>
   <p class="sub"><small>Só a <strong>faixa especificada</strong> pode ser corrigida à mão. Encontrado mín./máx., peças fora e peças
     medidas vêm das medições de cada peça nos PDFs; mudar a faixa refaz a contagem de peças fora (na tela e no PDF). Faixa ajustada
     à mão fica destacada (a dos PDFs aparece ao passar o mouse).</small></p>
@@ -235,6 +235,13 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="sub"><small>Antes de enviar: ligue as fotos aos defeitos, confira fotos e medições e revise o PDF.</small></p>
     <button class="btn primario" name="acao" value="submeter" {% if it.bloqueios_cqr %}disabled title="{{ it.bloqueios_cqr|join(' · ') }}"{% endif %}>Enviar para aprovação</button>
+  </form>
+  {% endif %}
+  {% if admin and it.gera and it.medicoes %}
+  <form method="post" class="q-aprovacao">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p>Tabela de medições no PDF: <strong>{{ 'oculta do fornecedor' if it.medicao_oculta else 'vai ao fornecedor' }}</strong>{% if it.medicao_oculta and rel.medicao_oculta_por %} <small>({{ usuarios.get(rel.medicao_oculta_por, '—') }}, {{ rel.medicao_oculta_em|data }})</small>{% endif %}
+    {% if not rel or not rel.enviado_em %}<button class="btn pequeno" name="acao" value="{{ 'mostrar_medicoes' if it.medicao_oculta else 'ocultar_medicoes' }}">{{ 'Mostrar ao fornecedor' if it.medicao_oculta else 'Ocultar do fornecedor' }}</button>{% endif %}</p>
   </form>
   {% endif %}
   {% if admin and it.gera %}
