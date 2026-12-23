@@ -60,6 +60,7 @@ def chave(texto):
 _SEP_COTAS = r"\s*(?:,|\bE\b|&|\bAND\b)\s*"
 RE_COTAS_PT = re.compile(r"^(.*\bCOTA)S?\s+([A-Z0-9]{1,3}(?:" + _SEP_COTAS + r"[A-Z0-9]{1,3})+)$")
 RE_COTA_PT = re.compile(r"^(.*\bCOTA)S?\s+([A-Z0-9]{1,3})$")
+RE_COTA_MEIO = re.compile(r"^(.*\bCOTA) ([A-K]) (\S.*)$")  # v6.07: "COTA F REFUGADA" (texto depois da letra)
 RE_COTAS_EN = re.compile(r"^(.*?)\s+([A-Z0-9]{1,3}(?:" + _SEP_COTAS + r"[A-Z0-9]{1,3})*)$", re.I)
 
 
@@ -86,7 +87,12 @@ class GlossarioQualidade(dict):
     def __init__(self, base):
         super().__init__(base)
         self.prefixos = {}  # "CORRIGIR COTA" -> "Correct dimension"
+        self.meios = {}  # v6.07: ("COTA", "REFUGADA") -> ("Dimension ", " out of spec")
         for k, en in base.items():
+            m = RE_COTA_MEIO.match(k)
+            partes = re.split(rf"\b{m.group(2)}\b", str(en or "").strip()) if m else []
+            if len(partes) == 2:
+                self.meios.setdefault((m.group(1), m.group(3)), partes)
             m = RE_COTAS_PT.match(k) or RE_COTA_PT.match(k)
             n = RE_COTAS_EN.match(str(en or "").strip())
             if m and n and _letras(n.group(2)) == _letras(m.group(2)):
@@ -99,6 +105,10 @@ class GlossarioQualidade(dict):
         m = RE_COTA_PT.match(k or "")
         if m and m.group(1) in self.prefixos:
             return f"{self.prefixos[m.group(1)]} {m.group(2)}"
+        m = RE_COTA_MEIO.match(k or "")
+        if m and (m.group(1), m.group(3)) in self.meios:
+            antes, depois = self.meios[(m.group(1), m.group(3))]
+            return f"{antes}{m.group(2)}{depois}"
         return padrao
 
     def __getitem__(self, k):
@@ -115,7 +125,7 @@ class GlossarioQualidade(dict):
 # Contagem
 # ---------------------------------------------------------------------------
 def contar(eventos, ocultos=()):
-    """eventos: [{categoria, quantidade, comentario}] (categoria e falha originais do MEGA).
+    """eventos: [{categoria, quantidade, comentario}] (categoria original do MEGA; falha com a correção da base).
     Cada defeito é um termo da falha do MEGA (chave normalizada, a mesma do glossário de tradução).
     ocultos: chaves que não vão ao fornecedor. Devolve {inspecionado, qtd{A..D}, defeitos{chave: {B, C, D}},
     textos{chave: texto original}, sem_defeito{B, C, D}, ocultas (peças que viraram A por ocultação)}."""
