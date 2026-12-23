@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v5.97)
+# Controle de Invoices e Descontos (v5.98)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -529,6 +529,8 @@ v5.95: **Agente de carga vê o documento do invoice** — ao abrir um processo n
 v5.96: **Master/House Number do agente e sino de alterações dos agentes** — na tela do agente de carga, abaixo do aeroporto, há dois campos de texto livre: "Master Number" e "House Number". A equipe interna vê os números na tela do invoice e na aba Importação. Para as contas de Importação (e o Administrador) há um sino à esquerda do nome do usuário logado. Ele lista tudo o que uma conta de agente adicionou ou alterou, no formato "valor anterior → valor novo", com o processo, o agente e a hora. O número em vermelho mostra quantas alterações ainda não foram vistas e some quando o sino é aberto. Clicar numa alteração abre o processo na aba Importação.
 
 v5.97: **Agente da conta externa escolhido numa lista** — no cadastro de usuário com perfil "Agente de carga", o campo "Nome do agente de carga" virou uma caixa de seleção. Ela lista os agentes já informados no campo "Agente de carga" dos invoices, com quantos invoices cada um tem, e evita erro de digitação.
+
+v5.98: **Correção de invoice já pago** — corrigir os itens para o total bater com o valor pago não é mais bloqueado por engano. (1) O total da tela de edição agora é calculado como o sistema grava: antes ela arredondava cada linha e podia mostrar centavos a mais ou a menos. (2) Se o invoice tem valor segurado e o novo total cobre o que já foi pago, o segurado diminui até o que sobra, com aviso e registro no histórico; o desconto por qualidade continua inteiro para dedução. (3) Quando o novo total fica mesmo abaixo do pago, a mensagem mostra a conta e a diferença. (4) O preço unitário mantém até 6 casas decimais na edição, na carga por planilha e na tela do invoice: antes a edição mostrava 2 casas e salvar arredondava o preço.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

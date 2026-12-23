@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "5.97"
+VERSAO = "5.98"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1374,6 +1374,14 @@ def fmt_num(valor, casas=2):
     return f"{valor:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def fmt_preco(valor):
+    """v5.98: preço unitário sem perder casas decimais (de 2 a 6), para a edição não arredondar o que foi digitado."""
+    if not isinstance(valor, (int, float)):
+        return ""
+    inteiro, dec = fmt_num(valor, 6).split(",")
+    return f"{inteiro},{dec.rstrip('0').ljust(2, '0')}"
+
+
 def fmt_moeda(valor, moeda="USD"):
     if not isinstance(valor, (int, float)):
         return "—"
@@ -1383,7 +1391,7 @@ def fmt_moeda(valor, moeda="USD"):
 def fmt_qtd(valor):
     if not isinstance(valor, (int, float)):
         return ""
-    return f"{valor:g}".replace(".", ",")
+    return f"{valor:.12g}".replace(".", ",")
 
 
 @lru_cache(maxsize=8192)  # v5.82: a mesma data aparece muitas vezes por tela; o resultado só depende do texto
@@ -1847,6 +1855,7 @@ app.jinja_env.globals.update(
 )
 app.jinja_env.filters["moeda"] = fmt_moeda
 app.jinja_env.filters["num"] = fmt_num
+app.jinja_env.filters["preco"] = fmt_preco
 app.jinja_env.filters["num4"] = lambda v: (f"{v:,.4f}".replace(",", "X").replace(".", ",").replace("X", ".")
                                            if isinstance(v, (int, float)) else "")
 app.jinja_env.filters["qtd"] = fmt_qtd
@@ -2793,7 +2802,7 @@ def importar_itens():
     itens, erros = ler_planilha(arquivo)
     for it in itens:
         it["quantidade_fmt"] = fmt_qtd(it["quantidade"])
-        it["valor_unit_fmt"] = fmt_num(it["valor_unit"])
+        it["valor_unit_fmt"] = fmt_preco(it["valor_unit"])
     return jsonify({"itens": itens, "erros": erros})
 
 
@@ -3038,11 +3047,29 @@ def invoice_editar(id):
                               (fid, dados["numero"], id)).fetchone():
             erros.append(f"O invoice {dados['numero']} deste fornecedor já está cadastrado.")
         total_itens = sum((it["quantidade"] or 0) * (it["valor_unit"] or 0) for it in itens)
+        novo_segurado = None
         if total_itens + TOLERANCIA < r["deducoes_aplicadas"]:
             erros.append("O valor dos itens não pode ficar menor que as deduções aplicadas neste invoice.")
-        elif total_itens - r["deducoes_aplicadas"] - r["segurado"] + TOLERANCIA < r["principal_pago"]:
-            erros.append(f"Com esses itens, o valor a pagar ficaria menor que o já pago "
-                         f"({fmt_moeda(r['principal_pago'], r['moeda'])}). Corrija primeiro o pagamento.")
+        else:
+            # v5.98: compara os valores já em centavos, aceita 1 centavo de arredondamento e mostra a conta na mensagem.
+            # O segurado é a parte ainda não paga do invoice: se o novo valor cobre o que já foi pago, ele só encolhe
+            # até o que sobra (o desconto por qualidade continua inteiro para dedução), como no pagamento integral.
+            sobra = max(round(round(total_itens, 2) - r["deducoes_aplicadas"] - r["principal_pago"], 2), 0)
+            if r["principal_pago"] > TOLERANCIA and r["segurado"] - sobra > TOLERANCIA and sobra >= r["liberado"] - TOLERANCIA:
+                novo_segurado = sobra
+            a_pagar = round(round(total_itens, 2) - r["deducoes_aplicadas"]
+                            - (r["segurado"] if novo_segurado is None else novo_segurado), 2)
+            if round(r["principal_pago"] - a_pagar, 2) > 0.01:
+                conta = f"valor dos itens {fmt_moeda(round(total_itens, 2), r['moeda'])}"
+                if r["deducoes_aplicadas"]:
+                    conta += f" − deduções aplicadas {fmt_moeda(r['deducoes_aplicadas'], r['moeda'])}"
+                if r["segurado"]:
+                    seg = r["segurado"] if novo_segurado is None else novo_segurado
+                    conta += f" − valor segurado {fmt_moeda(seg, r['moeda'])}"
+                erros.append(f"Com esses itens, o valor a pagar ficaria em {fmt_moeda(a_pagar, r['moeda'])} ({conta}), "
+                             f"menor que o já pago ({fmt_moeda(r['principal_pago'], r['moeda'])}): diferença de "
+                             f"{fmt_moeda(round(r['principal_pago'] - a_pagar, 2), r['moeda'])}. "
+                             "Ajuste os itens ou corrija primeiro o pagamento.")
         if not erros:
             mudancas = []
             if round(total_itens, 2) != r["itens_total"]:
@@ -3064,6 +3091,13 @@ def invoice_editar(id):
                 mudancas.insert(0, f"código do invoice informado: {dados['numero']} (era {r['numero']})")
             salvar_itens(id, itens)
             salvar_condicao(id, dados["condicao"])
+            if novo_segurado is not None:
+                db.execute("UPDATE descontos SET valor_segurado = ? WHERE id = ?", (novo_segurado, r["desconto"]["id"]))
+                troca = f"{fmt_moeda(r['segurado'], r['moeda'])} → {fmt_moeda(novo_segurado, r['moeda'])}"
+                mudancas.append(f"valor segurado {troca}")
+                flash(f"O valor segurado foi ajustado ({troca}), porque o novo total do invoice já está pago. O desconto "
+                      f"por qualidade de {fmt_moeda(r['desconto']['valor_final'], r['moeda'])} continua inteiro para "
+                      "dedução em outro invoice.", "ok")
             registrar_evento(id, "Dados do invoice corrigidos", "; ".join(mudancas) or None)
             db.commit()
             if conferir_vinculos(id):

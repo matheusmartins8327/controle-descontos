@@ -86,7 +86,7 @@
         <td><input name="item_codigo" value="{{ it.codigo or '' }}"></td>
         <td><input name="item_desc" value="{{ it.item or '' }}"></td>
         <td><input name="item_qtd" class="num" inputmode="decimal" value="{{ it.quantidade|qtd if it.quantidade is not none else '' }}"></td>
-        <td><input name="item_vu" class="num" inputmode="decimal" value="{{ it.valor_unit|num }}"></td>
+        <td><input name="item_vu" class="num" inputmode="decimal" value="{{ it.valor_unit|preco }}"></td>
         <td class="num total-item">—</td>
         <td class="num col-desc calc preco-desc" hidden>—</td><td class="num col-desc calc total-desc" hidden>—</td>
         <td><button type="button" class="btn pequeno link remover" title="Remover">✕</button></td>
@@ -229,8 +229,10 @@
     tbody.querySelectorAll('tr').forEach(tr => {
       const q = num(tr.querySelector('[name=item_qtd]').value), v = num(tr.querySelector('[name=item_vu]').value);
       const c = tr.querySelector('.total-item');
-      if (q !== null && v !== null) { const t = Math.round(q * v * 100) / 100; totalItens += t; c.textContent = fmt(t); } else c.textContent = '—';
+      if (q !== null && v !== null) { const t = Math.round(q * v * 100) / 100; totalItens += q * v; c.textContent = fmt(t); } else c.textContent = '—';
     });
+    // v5.98: soma sem arredondar cada linha, como o sistema grava (preços com 3 ou 4 casas davam centavos de diferença)
+    totalItens = Math.round(totalItens * 100) / 100;
     document.getElementById('total-itens').textContent = fmt(totalItens);
     const preenchidas = [...tbody.rows].filter(tr => [...tr.querySelectorAll('input')].some(i => i.value.trim()));
     const n = preenchidas.filter(tr => tr.querySelector('[name=item_codigo]').value.trim()).length, tx = preenchidas.length - n;

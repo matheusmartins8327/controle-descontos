@@ -99,7 +99,7 @@
     <tbody>
     {% for it in r.itens %}
       <tr><td>{% if (it.codigo or '').strip() %}{{ it.codigo }}{% else %}<span class="tag-taxa" title="Sem código: taxa extra do fornecedor. Entra no total do invoice, mas não no fator de importação nem nos pedidos.">taxa extra</span>{% endif %}</td><td>{{ it.item or '—' }}</td><td class="num">{{ it.quantidade|qtd if it.quantidade is not none else '—' }}</td>
-        <td class="num">{{ it.valor_unit|moeda(m) }}</td><td class="num">{{ ((it.quantidade or 0) * (it.valor_unit or 0))|moeda(m) if it.quantidade is not none and it.valor_unit is not none else '—' }}</td>
+        <td class="num">{{ MOEDAS[m] ~ " " ~ it.valor_unit|preco if it.valor_unit is not none else "—" }}</td><td class="num">{{ ((it.quantidade or 0) * (it.valor_unit or 0))|moeda(m) if it.quantidade is not none and it.valor_unit is not none else '—' }}</td>
         {% if com_desc %}{% set cd = r.itens_com_desconto[loop.index0] %}<td class="num calc">{{ MOEDAS[m] }} {{ cd.preco|num4 }}</td><td class="num calc">{{ cd.total|moeda(m) }}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
