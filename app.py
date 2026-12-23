@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.02"
+VERSAO = "6.03"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -1119,7 +1119,7 @@ def registrar_evento(invoice_id, acao, obs=None):
                          " VALUES (?, ?, ?, ?, ?)", (invoice_id, u["id"], acao, obs, agora()))
 
 
-PERFIS_NOTIF_AGENTE = ("importacao", "admin")
+PERFIS_NOTIF_AGENTE = ("importacao",)  # v6.03: só a Importação (o Administrador não recebe)
 
 
 def notif_agente():

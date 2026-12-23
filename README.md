@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v6.02)
+# Controle de Invoices e Descontos (v6.03)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -539,6 +539,8 @@ v6.00: **Arquivos do MEGA só acrescentam** — como o arquivo diário traz só 
 v6.01: **Quadro das pastas só para a Engenharia** — na aba Relatórios de Qualidade, o quadro "Medições e fotos da pasta da rede" (botões de leitura, escolha de pasta e arquivos com problema) não aparece mais para o perfil CQR. O envio de fotos e a escolha dos defeitos na tela do item continuam iguais.
 
 v6.02: **Erros dos processos automáticos no sino** — quando algo automático falha, o aviso aparece no sino, no alto da tela, para a conta ADM e a do Matheus Alvim (dá para mudar as contas em Sistema → "Erros dos fluxos automáticos"). São avisadas falhas em: e-mails automáticos e resumos do Financeiro (inclusive fluxo ligado sem destinatário e agendador diário parado), leitura da pasta do MEGA, leitura das medições e fotos, criação das pastas na rede, leitura da DUIMP, backup do banco e atualização. O mesmo problema repetido não gera outro aviso (só mostra quantas vezes repetiu), e o aviso é fechado sozinho quando o processo volta a funcionar; também há o botão "Marcar como resolvido". As alterações dos agentes de carga continuam no sino como antes.
+
+v6.03: **Sino dos agentes só para a Importação** — o sino com as alterações feitas pelos agentes de carga aparece apenas nas contas de Importação; a conta de Administrador não recebe mais essas notificações.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;
