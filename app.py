@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.04"
+VERSAO = "6.05"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -4862,7 +4862,7 @@ def excluir_invoice(iid):
     db.execute("DELETE FROM lancamento_anexos WHERE lancamento_id IN (SELECT id FROM lancamentos WHERE invoice_id = ?)",
                (iid,))
     for t in ("descontos", "pagamentos", "invoice_itens", "condicao_parcelas", "lancamentos", "eventos",
-              "notificacoes_estado", "anexos", "emails"):
+              "notificacoes_estado", "notificacoes_agente", "anexos", "emails"):
         db.execute(f"DELETE FROM {t} WHERE invoice_id = ?", (iid,))
     db.execute("DELETE FROM invoices WHERE id = ?", (iid,))
     db.commit()
@@ -4870,21 +4870,46 @@ def excluir_invoice(iid):
     return inv, ligadas, len(arquivos)
 
 
+def impedimentos_exclusao(r):
+    """v6.05: a Importação só apaga invoices sem trabalho dos outros setores; com isso, só o Administrador."""
+    db = get_db()
+    tem = lambda sql: db.execute(sql, (r["id"],)).fetchone() is not None
+    return [texto for texto, sim in (
+        ("pagamento registrado", bool(r["pagamentos"])),
+        ("desconto por qualidade", bool(r["desconto"])),
+        ("dedução de desconto aplicada", bool(r["deducoes_recebidas"] or r["deducoes_avulsas"])),
+        ("inspeção de recebimento", tem("SELECT 1 FROM inspecao_eventos WHERE invoice_id = ?")),
+        ("lançamento financeiro já lançado no MEGA",
+         tem("SELECT 1 FROM lancamentos WHERE invoice_id = ? AND lancado_erp = 1"))) if sim]
+
+
+app.jinja_env.globals["impedimentos_exclusao"] = impedimentos_exclusao
+
+
 @app.route("/invoices/<int:id>/excluir", methods=["POST"])
-@somente_admin
+@login_obrigatorio
 def invoice_excluir(id):
-    """Exclusão definitiva de um invoice pelo Administrador (backup do banco antes)."""
+    """Exclusão definitiva de um invoice (backup do banco antes): Administrador ou, v6.05, a Importação, que não apaga
+    invoices com dados dos outros setores."""
+    if not pode("importacao"):
+        abort(403)
     r = carregar_invoice(id)
+    if g.usuario["perfil"] != "admin":
+        impede = impedimentos_exclusao(r)
+        if impede:
+            flash(f"O invoice {r['numero']} não pode ser apagado pela Importação, porque tem: {', '.join(impede)}. "
+                  "Peça ao Administrador.", "erro")
+            return redirect(url_for("invoice_detalhe", id=id) + "#excluir")
     if request.form.get("confirmacao", "").strip().lower() != r["numero"].strip().lower():
         flash(f"Para excluir, digite exatamente o número do invoice ({r['numero']}).", "erro")
-        return redirect(url_for("invoice_detalhe", id=id) + "#admin")
+        return redirect(url_for("invoice_detalhe", id=id) + "#excluir")
     backup = backup_banco("-antes-de-excluir-invoice")
     inv, ligadas, n_arq = excluir_invoice(id)
     flash(f"Invoice {inv['numero']} ({r['fornecedor']}) excluído definitivamente"
           + (f", com {len(ligadas)} dedução(ões) ligada(s) a outros invoices" if ligadas else "")
           + (f" e {n_arq} arquivo(s)" if n_arq else "")
           + f". Backup do banco feito antes: {os.path.basename(backup) if backup else '—'}.", "ok")
-    return redirect(url_for("painel"))
+    return redirect(url_for("painel" if g.usuario["perfil"] == "admin" else "importacao"))
 
 
 def marcar_historico(iid, marcar):

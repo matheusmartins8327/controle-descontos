@@ -4,6 +4,25 @@
 {% block titulo %}{{ r.numero }} · {{ r.fornecedor }}{% endblock %}
 {% block conteudo %}
 {% set m = r.moeda %}
+{% macro excluir_definitivo() %}
+  <details class="excluir-invoice" id="excluir">
+    <summary>Excluir este invoice definitivamente</summary>
+    <p>Apaga o invoice <strong>{{ r.numero }}</strong> e tudo o que depende dele: itens, condição de pagamento, desconto e revalidações,
+      {{ r.pagamentos|length }} pagamento(s) com os Swifts, lançamentos financeiros e arquivos, DUIMP anexada, histórico e e-mails.
+      Um backup do banco é feito antes (os arquivos anexados não entram no backup).</p>
+    {% set ligadas = r.deducoes_recebidas|list + r.deducoes_do_desconto|list %}
+    {% if ligadas %}<div class="flash aviso-box"><strong>Atenção: {{ ligadas|length }} dedução(ões) ligam este invoice a outros e também serão removidas</strong>
+      (o valor desses invoices muda):
+      <ul>{% for x in r.deducoes_recebidas %}<li>{{ x.valor|moeda(m) }} do desconto do invoice {{ x.invoice_origem }}, deduzido aqui</li>{% endfor %}
+          {% for x in r.deducoes_do_desconto %}<li>{{ x.valor|moeda(m) }} deste desconto, deduzido no invoice {{ x.invoice_destino }}</li>{% endfor %}</ul></div>{% endif %}
+    <form method="post" action="{{ url_for('invoice_excluir', id=r.id) }}" class="linha-form"
+          onsubmit="return confirm('Excluir DEFINITIVAMENTE o invoice {{ r.numero|replace("'", "") }}? Esta ação não pode ser desfeita pela tela.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="cresce">Para confirmar, digite o número do invoice ({{ r.numero }})<input name="confirmacao" autocomplete="off" required></label>
+      <button class="btn perigo">Excluir invoice</button>
+    </form>
+  </details>
+{% endmacro %}
 {% set ativo = not r.cancelado_em %}
 {% set admin = eh_engenharia() %}
 {% set imp = pode('importacao') and ativo %}
@@ -20,6 +39,7 @@
     <small>Valor total do invoice · {{ r.itens|length }} item(ns)</small>
     <strong>{{ r.itens_total|moeda(m) }}</strong>
     {% if r.deducoes_aplicadas %}<small>− deduções {{ r.deducoes_aplicadas|moeda(m) }} = <strong>valor final {{ r.valor_invoice|moeda(m) }}</strong></small>{% endif %}
+    {% if g.usuario.perfil == 'importacao' %}<a class="btn pequeno perigo" href="#excluir">Apagar invoice</a>{% endif %}
   </div>
 </div>
 
@@ -628,30 +648,27 @@
     <button class="btn">{{ 'Voltar ao fluxo normal' if r.historico else 'Tratar como histórico' }}</button>
     <small>{{ 'Este invoice está sendo tratado como histórico: sem pendências e com as etapas até a chegada puladas.' if r.historico else 'Sem pendências; etapas até a chegada puladas; inspeção e desconto em diante preenchidos normalmente.' }}</small>
   </form>
-  <details class="excluir-invoice">
-    <summary>Excluir este invoice definitivamente</summary>
-    <p>Apaga o invoice <strong>{{ r.numero }}</strong> e tudo o que depende dele: itens, condição de pagamento, desconto e revalidações,
-      {{ r.pagamentos|length }} pagamento(s) com os Swifts, lançamentos financeiros e arquivos, DUIMP anexada, histórico e e-mails.
-      Um backup do banco é feito antes (os arquivos anexados não entram no backup).</p>
-    {% set ligadas = r.deducoes_recebidas|list + r.deducoes_do_desconto|list %}
-    {% if ligadas %}<div class="flash aviso-box"><strong>Atenção: {{ ligadas|length }} dedução(ões) ligam este invoice a outros e também serão removidas</strong>
-      (o valor desses invoices muda):
-      <ul>{% for x in r.deducoes_recebidas %}<li>{{ x.valor|moeda(m) }} do desconto do invoice {{ x.invoice_origem }}, deduzido aqui</li>{% endfor %}
-          {% for x in r.deducoes_do_desconto %}<li>{{ x.valor|moeda(m) }} deste desconto, deduzido no invoice {{ x.invoice_destino }}</li>{% endfor %}</ul></div>{% endif %}
-    <form method="post" action="{{ url_for('invoice_excluir', id=r.id) }}" class="linha-form"
-          onsubmit="return confirm('Excluir DEFINITIVAMENTE o invoice {{ r.numero|replace("'", "") }}? Esta ação não pode ser desfeita pela tela.')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="cresce">Para confirmar, digite o número do invoice ({{ r.numero }})<input name="confirmacao" autocomplete="off" required></label>
-      <button class="btn perigo">Excluir invoice</button>
-    </form>
-  </details>
+  {{ excluir_definitivo() }}
   {% endif %}
+</section>
+{% endif %}
+{# v6.05: a Importação também apaga, se o invoice não tiver dados dos outros setores #}
+{% if g.usuario.perfil == 'importacao' %}
+<section class="bloco admin">
+  <h2>Apagar invoice</h2>
+  {% set impede = impedimentos_exclusao(r) %}
+  {% if impede %}<p class="vazio" id="excluir">Este invoice não pode ser apagado pela Importação, porque tem: {{ impede|join(', ') }}. Se precisar mesmo apagar, peça ao Administrador.</p>
+  {% else %}{{ excluir_definitivo() }}{% endif %}
 </section>
 {% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
 (function () {
+  // v6.05: "Apagar invoice" leva direto ao quadro de exclusão, já aberto
+  const abrirExcluir = () => { const e = location.hash === '#excluir' && document.getElementById('excluir');
+    if (e) { e.open = true; e.scrollIntoView({block: 'center'}); } };
+  addEventListener('hashchange', abrirExcluir); abrirExcluir();
   const tem = document.getElementById('tem_desconto');
   if (tem) {
     const ajustar = () => document.querySelectorAll('.so-desconto').forEach(el => el.hidden = tem.value !== '1');

@@ -3,7 +3,7 @@
 {% from "_documentos.html" import arquivos, botao_anexar %}
 {% macro corpo(r) %}
 {% set volta = url_for('importacao', etapa=etapa, q=busca or None, item=item_busca or None, aberto=r.id) ~ '#inv-' ~ r.id %}
-    <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a> · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
+    <p class="pl-link"><a href="{{ url_for('invoice_detalhe', id=r.id) }}">Abrir o invoice</a>{% if g.usuario.perfil == 'importacao' %} · <a class="erro-texto" href="{{ url_for('invoice_detalhe', id=r.id) }}#excluir">Apagar invoice</a>{% endif %} · {{ r.moeda }} · assinatura {{ r.data_assinatura|data }}
       · agente {{ r.agente_carga or '—' }} · despachante {{ r.despachante or '—' }}
       {% if r.data_registro_br %} · DUIMP ao banco: <strong>{{ 'enviada' if r.duimp_banco_em else 'pendente (Financeiro)' }}</strong>{% endif %}</p>
     {% if r.master_number or r.house_number %}<p class="obs-agente-int"><strong>Informado pelo agente de carga:</strong>
