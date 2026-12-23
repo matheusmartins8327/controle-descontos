@@ -59,7 +59,7 @@ ANEXO_MAX_MB = 10                       # por arquivo
 EXTENSOES_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "xlsx", "xlsm", "xls", "csv", "docx", "doc", "xml", "txt",
                    "zip", "rar", "7z", "msg", "eml", "ofx"}
 MAX_USUARIOS = 20
-VERSAO = "6.03"
+VERSAO = "6.04"
 
 # ---------------------------------------------------------------------------
 # Perfis, moedas e etapas
@@ -12051,7 +12051,8 @@ def leitura_auto():
         return None
     return {"tipos": tipos, "minutos": leitura_auto_minutos(), "alvos": url_for("qualidade_pasta_alvos"),
             "conferir": url_for("qualidade_pasta_conferir"), "enviar": url_for("qualidade_pasta_enviar"),
-            "qualidade": url_for("qualidade")}
+            "qualidade": url_for("qualidade"), "avisar": eh_engenharia(),  # v6.04: o CQR não autoriza pastas (v6.01)
+            "raizes": {"medicoes": (pasta_invoices_rede() or "").split("\\")[-1], "fotos": (pasta_fotos_rede() or "").split("\\")[-1]}}
 
 
 def leitura_auto_minutos():
@@ -12071,9 +12072,19 @@ def qualidade_pasta_alvos():
         abort(403)
     try:
         pares = json.loads(request.form.get("pares") or "[]")
+        fornecedores = json.loads(request.form.get("fornecedores") or "[]")
     except ValueError:
         abort(400)
     ativos = q_invoices_ativos_cache()
+    if fornecedores:  # v6.04: 1º passo: só as pastas dos fornecedores com invoice em andamento são abertas
+        forn, invs = q_mapa_pastas()
+        com_ativo = {fid for fid, lista in invs.items() if any(i["id"] in ativos for i in lista)}
+        achados = []
+        for nome in fornecedores[:5000]:
+            f = forn.get(q_alnum(str(nome))) or forn.get(q_alnum(fornecedor_sistema(str(nome)) or ""))
+            if f is not None and f["id"] in com_ativo:
+                achados.append(nome)
+        return jsonify({"fornecedores": achados})
     alvos = []
     for p in pares[:20000]:
         if not isinstance(p, list) or len(p) != 2:

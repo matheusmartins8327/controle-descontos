@@ -77,3 +77,12 @@ window.ErrosAuto = (function () {
   }
   return { falhou };
 })();
+
+// v6.04: avisos automáticos no canto da tela, um embaixo do outro (antes ficavam sobrepostos)
+window.AvisosAuto = {
+  por(el) {
+    let c = document.getElementById("avisos-auto");
+    if (!c) { c = document.createElement("div"); c.id = "avisos-auto"; document.body.appendChild(c); }
+    c.appendChild(el);
+  },
+};

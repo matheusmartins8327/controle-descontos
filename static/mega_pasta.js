@@ -67,7 +67,7 @@
     const d = document.createElement("div");
     d.className = "flash ok q-auto-aviso";
     d.innerHTML = `Dados do Agregador MEGA: ${n} arquivo(s) novo(s) importado(s) · <a href="${cfg.inspecoes}">abrir as Inspeções de recebimento</a>`;
-    document.body.appendChild(d);
+    window.AvisosAuto.por(d);
     setTimeout(() => d.remove(), 8000);
   }
 
@@ -76,10 +76,11 @@
     if (!forcar && Date.now() - ultima() < cfg.minutos * 60 * 1000) return;
     const rodar = async (trava) => {
       if (trava === null) return;  // outra aba deste navegador já está lendo
-      marcar();
+      // v6.04: só conta como feita depois de terminar; a espera evita marcar quando foi a troca de tela que interrompeu
+      const feita = () => setTimeout(marcar, 1500);
       const raiz = await PR.raizSemPedir("mega", "read");
       if (!raiz && await PR.nomeLembrado("mega")) window.ErrosAuto.falhou("mega:autorizacao", "abra as Inspeções de recebimento e autorize a pasta");
-      if (!raiz) { if (bloco) autorizado(false); else await pedirAutorizacao(); return; }
+      if (!raiz) { feita(); if (bloco) autorizado(false); else await pedirAutorizacao(); return; }
       if (bloco) autorizado(true);
       try {
         const res = await ler(raiz, true);
@@ -87,6 +88,7 @@
         if (n && !bloco) avisar(n);
         if (n && bloco) mostrar(status.textContent + " · atualize a tela para ver os invoices");
       } catch (e) { mostrar("Leitura automática: " + e.message); window.ErrosAuto.falhou("mega:leitura", e.message); }
+      feita();
     };
     try {
       if (navigator.locks) await navigator.locks.request("mega-leitura", { ifAvailable: true }, rodar);
@@ -103,7 +105,7 @@
     d.innerHTML = `Os dados do Agregador MEGA não estão sendo lidos: o navegador precisa de autorização para a pasta. Escolha
       <strong>"Permitir em todas as visitas"</strong> para não perguntar de novo.<br>
       <button type="button" class="btn pequeno primario">Autorizar e ler agora</button> <span></span>`;
-    document.body.appendChild(d);
+    window.AvisosAuto.por(d);
     const botao = d.querySelector("button"), saida = d.querySelector("span");
     botao.addEventListener("click", async () => {
       botao.disabled = true;

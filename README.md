@@ -1,4 +1,4 @@
-# Controle de Invoices e Descontos (v6.03)
+# Controle de Invoices e Descontos (v6.04)
 
 Sistema único que controla o ciclo completo de cada invoice de fornecedor, da criação até o pagamento completo,
 reunindo **Importação**, **Engenharia de Processos** (inspeção e descontos) e **Financeiro** (pagamentos).
@@ -541,6 +541,8 @@ v6.01: **Quadro das pastas só para a Engenharia** — na aba Relatórios de Qua
 v6.02: **Erros dos processos automáticos no sino** — quando algo automático falha, o aviso aparece no sino, no alto da tela, para a conta ADM e a do Matheus Alvim (dá para mudar as contas em Sistema → "Erros dos fluxos automáticos"). São avisadas falhas em: e-mails automáticos e resumos do Financeiro (inclusive fluxo ligado sem destinatário e agendador diário parado), leitura da pasta do MEGA, leitura das medições e fotos, criação das pastas na rede, leitura da DUIMP, backup do banco e atualização. O mesmo problema repetido não gera outro aviso (só mostra quantas vezes repetiu), e o aviso é fechado sozinho quando o processo volta a funcionar; também há o botão "Marcar como resolvido". As alterações dos agentes de carga continuam no sino como antes.
 
 v6.03: **Sino dos agentes só para a Importação** — o sino com as alterações feitas pelos agentes de carga aparece apenas nas contas de Importação; a conta de Administrador não recebe mais essas notificações.
+
+v6.04: **Leitura automática de medições e fotos corrigida** — trocar de tela durante a leitura a cancelava e ela só recomeçava no intervalo seguinte; agora recomeça na tela seguinte (vale também para a pasta do MEGA). A leitura ficou mais rápida: só abre as pastas dos fornecedores com invoice em andamento, várias ao mesmo tempo. Quando o navegador perde a autorização das pastas, a Engenharia vê um aviso em qualquer tela, com o botão para autorizar. O quadro das pastas mostra o andamento da leitura e avisa quando não há arquivos nas pastas dos invoices em andamento.
 
 **Aba Relatórios (v4.66):** relatórios da importação, todos calculados a partir das datas dos processos (nada digitado à mão),
 com as mesmas regras de status da aba Importação e recalculados a cada abertura/download (tela, Excel e PDF nunca se contradizem;

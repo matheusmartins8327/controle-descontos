@@ -20,6 +20,7 @@
     resultados.forEach((x) => (cont[x.situacao] = (cont[x.situacao] || 0) + 1));
     bloco.querySelector(".q-pasta-resumo").innerHTML =
       (auto ? `Leitura automática às ${hora()}: ` : "") +
+      (auto && !resultados.length && !r.adiados ? "nenhum arquivo nas pastas dos invoices em andamento · " : "") +
       `<strong>${cont.IMPORTADO || 0}</strong> lido(s) agora · ${cont.JA_LIDO || 0} já lido(s) antes` +
       (cont.DUPLICADO ? ` · ${cont.DUPLICADO} repetido(s)` : "") +
       (cont.FORA ? ` · ${cont.FORA} de invoices sem relatório em andamento` : "") +
@@ -42,6 +43,9 @@
     if (!bloco) return;
     if (erro) { bloco.querySelector(".q-pasta-status").textContent = "Leitura automática: " + erro; return; }
     mostrar(bloco, r, auto);
+  };
+  window.QPastaStatus = function (tipo, texto) {
+    if (blocos[tipo]) blocos[tipo].querySelector(".q-pasta-status").textContent = texto;
   };
   window.QPastaAutorizada = function (tipo, ok) {
     const span = blocos[tipo] && blocos[tipo].querySelector(".q-pasta-auto");

@@ -5,12 +5,15 @@ window.QLeitura = (function () {
   const FOTO = /\.(jpe?g|png|webp)$/i;
   const ESTAVEL_MS = 60 * 1000;  // leitura automática: arquivo mexido há menos de 1 minuto pode estar sendo copiado
 
+  // v6.04: as subpastas são lidas ao mesmo tempo (na rede, uma de cada vez demorava demais)
   async function listarPasta(dir, prefixo, saida) {
+    const filhas = [];
     for await (const [nome, h] of dir.entries()) {
       const caminho = prefixo + "/" + nome;
-      if (h.kind === "directory") await listarPasta(h, caminho, saida);
+      if (h.kind === "directory") filhas.push([h, caminho]);
       else saida.push({ caminho, handle: h });
     }
+    await Promise.all(filhas.map(([h, caminho]) => listarPasta(h, caminho, saida)));
   }
 
   async function subpastas(dir) {
@@ -20,23 +23,29 @@ window.QLeitura = (function () {
   }
 
   // Só as pastas Fornecedor › Invoice dos invoices com relatórios de qualidade em andamento (o servidor decide quais).
+  // v6.04: primeiro os fornecedores, depois só os invoices deles, em vez de abrir as pastas de todos.
   async function listarAtivos(raiz, cfg) {
-    const pares = [], handles = {};
-    for (const [nf, hf] of await subpastas(raiz)) {
-      for (const [ni, hi] of await subpastas(hf)) {
+    async function perguntar(campo, lista) {
+      const dados = new FormData();
+      dados.append("csrf_token", cfg.csrf); dados.append(campo, JSON.stringify(lista));
+      const resp = await fetch(cfg.alvos, { method: "POST", body: dados });
+      if (!resp.ok) throw new Error("falha ao conferir as pastas (" + resp.status + ")");
+      return resp.json();
+    }
+    const forn = new Map(await subpastas(raiz));
+    if (!forn.size) return [];
+    const ativos = (await perguntar("fornecedores", [...forn.keys()])).fornecedores;
+    const pares = [], handles = new Map();
+    await Promise.all(ativos.map(async (nf) => {
+      for (const [ni, hi] of await subpastas(forn.get(nf))) {
         pares.push([nf, ni]);
-        handles[nf + "/" + ni] = hi;
+        handles.set(nf + "/" + ni, hi);
       }
-    }
+    }));
     if (!pares.length) return [];
-    const dados = new FormData();
-    dados.append("csrf_token", cfg.csrf); dados.append("pares", JSON.stringify(pares));
-    const resp = await fetch(cfg.alvos, { method: "POST", body: dados });
-    if (!resp.ok) throw new Error("falha ao conferir as pastas (" + resp.status + ")");
     const arquivos = [];
-    for (const [nf, ni] of (await resp.json()).alvos) {
-      await listarPasta(handles[nf + "/" + ni], raiz.name + "/" + nf + "/" + ni, arquivos);
-    }
+    await Promise.all((await perguntar("pares", pares)).alvos.map(([nf, ni]) =>
+      listarPasta(handles.get(nf + "/" + ni), raiz.name + "/" + nf + "/" + ni, arquivos)));
     return arquivos;
   }
 
@@ -60,9 +69,13 @@ window.QLeitura = (function () {
     const porCaminho = {}, lista = [];
     let ignorados = 0, adiados = 0;
     status(`Conferindo ${arquivos.length} arquivo(s)…`);
-    for (const a of arquivos) {
-      if (!filtro.test(a.caminho)) { ignorados++; continue; }
-      const f = a.file || await a.handle.getFile();
+    const uteis = arquivos.filter((a) => filtro.test(a.caminho));
+    ignorados = arquivos.length - uteis.length;
+    const abertos = [];  // v6.04: 16 arquivos por vez
+    for (let i = 0; i < uteis.length; i += 16) {
+      abertos.push(...await Promise.all(uteis.slice(i, i + 16).map(async (a) => [a, a.file || await a.handle.getFile()])));
+    }
+    for (const [a, f] of abertos) {
       if (op.auto && Date.now() - f.lastModified < ESTAVEL_MS) { adiados++; continue; }  // fica para a próxima rodada
       porCaminho[a.caminho] = f;
       lista.push({ caminho: a.caminho, tamanho: f.size, modificado: f.lastModified });

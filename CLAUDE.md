@@ -25,7 +25,7 @@ Sistema da Quinelato (Engenharia de Processos) para o ciclo de vida dos invoices
   v5.43: medições lidas da pasta dos invoices (`pasta_invoices_rede`); fotos da `pasta_fotos_rede` (Fornecedor/Invoice/Código/foto,
   `q_importar_foto_da_pasta`, `qualidade_fotos.origem = 'pasta'`, sem termo = não usada); JS `static/pastas_comum.js` (pastas lembradas) e `qualidade_pasta.js`.
   v5.86: leitura automática pelo navegador (`static/qualidade_leitura.js` compartilhado, `qualidade_auto.js` carregado no `base.html` via
-  `leitura_auto()`; rota `qualidade_pasta_alvos` filtra as pastas Fornecedor/Invoice dos invoices em andamento; config `qualidade_leitura_auto`/`_min`).
+  `leitura_auto()`; rota `qualidade_pasta_alvos` filtra as pastas Fornecedor/Invoice dos invoices em andamento; config `qualidade_leitura_auto`/`_min`; v6.04: a rodada só é marcada ao terminar; `alvos` em 2 passos: fornecedores, depois pares).
 - `pedidos.py` (v5.03/5.04): leitura do Excel do pedido de compra (`ler_pedido`, campos achados pelo rótulo; prévia editável: `ler_form`, `validar`) e consumo do saldo
   (`alocar`, do pedido de entrega mais antiga para o mais novo). No app.py: `calcular_saldos` (calculado na hora, nunca
   gravado), rotas `pedido*`; consumo só depois de ativado (`configuracoes.pedidos_consumo_desde`, invoices criados a partir
